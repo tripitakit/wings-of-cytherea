@@ -1,0 +1,1596 @@
+{
+  "meta": {
+    "name": "Venus VIRA cloud-layer profile (Wings of Cytherea PoC)",
+    "source": "Venus International Reference Atmosphere (VIRA, Seiff et al. 1985), rounded for gameplay",
+    "units": {
+      "alt_km": "km",
+      "temp_c": "degC",
+      "pressure_bar": "bar",
+      "density_kg_m3": "kg/m^3",
+      "wind_speed_ms": "m/s (zonal super-rotation, +X)",
+      "acid_intensity": "0..1 (H2SO4 droplet intensity)",
+      "fog_density": "Godot exponential fog density"
+    }
+  },
+  "constants": {
+    "altitude_min_km": 40.0,
+    "altitude_max_km": 70.0,
+    "world_y_per_km": 40.0,
+    "venus_gravity_ms2": 8.87,
+    "ref_density_kg_m3": 1.225,
+    "rarefaction_density_threshold": 0.25,
+    "balloon_equilibrium_alt_km": 53.0,
+    "lethal_heat_alt_km": 44.0,
+    "lethal_temp_c": 117.0,
+    "overheat_temp_threshold_c": 80.0,
+    "safety_floor_alt_km": 39.5,
+    "dock_max_speed_ms": 18.0
+  },
+  "layers": [
+    {
+      "alt_km": 40.0,
+      "temp_c": 143.0,
+      "pressure_bar": 3.55,
+      "density_kg_m3": 4.45,
+      "wind_speed_ms": 45.0,
+      "acid_intensity": 0.3,
+      "fog_color_hex": "#7a220c",
+      "fog_density": 0.014
+    },
+    {
+      "alt_km": 45.0,
+      "temp_c": 110.0,
+      "pressure_bar": 2.01,
+      "density_kg_m3": 2.73,
+      "wind_speed_ms": 55.0,
+      "acid_intensity": 0.75,
+      "fog_color_hex": "#9e4414",
+      "fog_density": 0.0105
+    },
+    {
+      "alt_km": 50.0,
+      "temp_c": 75.0,
+      "pressure_bar": 1.08,
+      "density_kg_m3": 1.62,
+      "wind_speed_ms": 65.0,
+      "acid_intensity": 0.95,
+      "fog_color_hex": "#c97e24",
+      "fog_density": 0.0075
+    },
+    {
+      "alt_km": 55.0,
+      "temp_c": 27.0,
+      "pressure_bar": 0.53,
+      "density_kg_m3": 0.94,
+      "wind_speed_ms": 75.0,
+      "acid_intensity": 0.65,
+      "fog_color_hex": "#dfc05a",
+      "fog_density": 0.0048
+    },
+    {
+      "alt_km": 60.0,
+      "temp_c": -10.0,
+      "pressure_bar": 0.24,
+      "density_kg_m3": 0.47,
+      "wind_speed_ms": 90.0,
+      "acid_intensity": 0.3,
+      "fog_color_hex": "#ece09a",
+      "fog_density": 0.0028
+    },
+    {
+      "alt_km": 65.0,
+      "temp_c": -30.0,
+      "pressure_bar": 0.1,
+      "density_kg_m3": 0.21,
+      "wind_speed_ms": 100.0,
+      "acid_intensity": 0.1,
+      "fog_color_hex": "#f4f0cc",
+      "fog_density": 0.0014
+    },
+    {
+      "alt_km": 70.0,
+      "temp_c": -43.0,
+      "pressure_bar": 0.04,
+      "density_kg_m3": 0.085,
+      "wind_speed_ms": 108.0,
+      "acid_intensity": 0.02,
+      "fog_color_hex": "#fbfbe8",
+      "fog_density": 0.0006
+    }
+  ],
+  "habitats": [
+    {
+      "id": "windward_rest",
+      "name": "Windward Rest",
+      "alt_km": 52.0,
+      "pos_xz": [
+        0.0,
+        0.0
+      ],
+      "style": "frontier_aerostat",
+      "is_spawn": true,
+      "description": "Home outpost of the skyrunners in the temperate band (~1 bar)."
+    },
+    {
+      "id": "lowgale",
+      "name": "Lowgale",
+      "alt_km": 46.0,
+      "pos_xz": [
+        320.0,
+        -240.0
+      ],
+      "style": "bio_harvester",
+      "is_spawn": false,
+      "description": "Skyrunner biological aerostat in the hot, acidic underclouds."
+    },
+    {
+      "id": "midchannel_post",
+      "name": "Midchannel Post",
+      "alt_km": 56.0,
+      "pos_xz": [
+        -360.0,
+        -280.0
+      ],
+      "style": "charter_relay",
+      "is_spawn": false,
+      "description": "Mid-altitude wind/solar station of the Charter."
+    },
+    {
+      "id": "highgale",
+      "name": "Highgale",
+      "alt_km": 61.5,
+      "pos_xz": [
+        120.0,
+        -620.0
+      ],
+      "style": "charter_aerostat",
+      "is_spawn": false,
+      "description": "Large upper administrative aerostat near the rarefaction limit."
+    },
+    {
+      "id": "east_lookout",
+      "name": "East Lookout",
+      "alt_km": 58.4,
+      "pos_xz": [
+        1180.0,
+        260.0
+      ],
+      "style": "frontier_aerostat",
+      "is_spawn": false,
+      "description": "Lookout tower of the skyrunners on the eastern high-altitude route."
+    },
+    {
+      "id": "westwall_bastion",
+      "name": "Westwall Bastion",
+      "alt_km": 59.4,
+      "pos_xz": [
+        -1120.0,
+        220.0
+      ],
+      "style": "charter_aerostat",
+      "is_spawn": false,
+      "description": "Aerostat bastion of the Charter on the western edge of the corridor."
+    },
+    {
+      "id": "northstar_citadel",
+      "name": "Northstar Citadel",
+      "alt_km": 60.5,
+      "pos_xz": [
+        960.0,
+        -980.0
+      ],
+      "style": "charter_aerostat",
+      "is_spawn": false,
+      "description": "Northern citadel in the cold, clear air above the clouds."
+    },
+    {
+      "id": "crows_nest",
+      "name": "Crow's Nest",
+      "alt_km": 62.2,
+      "pos_xz": [
+        -180.0,
+        -1420.0
+      ],
+      "style": "charter_relay",
+      "is_spawn": false,
+      "description": "Relay station at the rarefaction limit, overlooking the upper layer."
+    },
+    {
+      "id": "sextant_observatory",
+      "name": "Sextant Observatory",
+      "alt_km": 62.8,
+      "pos_xz": [
+        -820.0,
+        -1120.0
+      ],
+      "style": "charter_relay",
+      "is_spawn": false,
+      "description": "Astronomical observatory, the highest habitat in the archipelago."
+    },
+    {
+      "id": "leeward_platform",
+      "name": "Leeward Platform",
+      "alt_km": 54.4,
+      "pos_xz": [
+        760.0,
+        820.0
+      ],
+      "style": "charter_relay",
+      "is_spawn": false,
+      "description": "Southern wind platform in the temperate band."
+    },
+    {
+      "id": "sunmast_spire",
+      "name": "Sunmast Spire",
+      "alt_km": 58.6,
+      "pos_xz": [
+        2150.0,
+        -720.0
+      ],
+      "style": "charter_spire",
+      "is_spawn": false,
+      "description": "Solar spire of the Charter on the far eastern route, with radial sail wings."
+    },
+    {
+      "id": "twin_gulls_catamaran",
+      "name": "Twin Gulls Catamaran",
+      "alt_km": 60.2,
+      "pos_xz": [
+        -2250.0,
+        -580.0
+      ],
+      "style": "charter_catamaran",
+      "is_spawn": false,
+      "description": "Twin-hull aerostatic catamaran on the far western route."
+    },
+    {
+      "id": "lodestar_observatory",
+      "name": "Lodestar Observatory",
+      "alt_km": 62.4,
+      "pos_xz": [
+        1650.0,
+        -1850.0
+      ],
+      "style": "charter_observatory",
+      "is_spawn": false,
+      "description": "Gyroscopic geodesic observatory in the cold north-east."
+    },
+    {
+      "id": "marlinspike_needle",
+      "name": "Marlinspike Needle",
+      "alt_km": 59.8,
+      "pos_xz": [
+        -1550.0,
+        -2100.0
+      ],
+      "style": "charter_spire",
+      "is_spawn": false,
+      "description": "Needle-like solar spire at the north-western edge of the archipelago."
+    },
+    {
+      "id": "petrel_catamaran",
+      "name": "Petrel Catamaran",
+      "alt_km": 61.0,
+      "pos_xz": [
+        2480.0,
+        1280.0
+      ],
+      "style": "charter_catamaran",
+      "is_spawn": false,
+      "description": "Twin-hull freight catamaran in the south-eastern high air."
+    },
+    {
+      "id": "spyglass_observatory",
+      "name": "Spyglass Observatory",
+      "alt_km": 62.6,
+      "pos_xz": [
+        -1880.0,
+        1620.0
+      ],
+      "style": "charter_observatory",
+      "is_spawn": false,
+      "description": "Southern observatory with a large brass telescope."
+    },
+    {
+      "id": "foremast_tower",
+      "name": "Foremast Tower",
+      "alt_km": 58.9,
+      "pos_xz": [
+        640.0,
+        1980.0
+      ],
+      "style": "charter_spire",
+      "is_spawn": false,
+      "description": "Southern lookout spire on the route to the far south."
+    },
+    {
+      "id": "albatross_catamaran",
+      "name": "Albatross Catamaran",
+      "alt_km": 61.8,
+      "pos_xz": [
+        -2680.0,
+        320.0
+      ],
+      "style": "charter_catamaran",
+      "is_spawn": false,
+      "description": "The westernmost catamaran, at the edge of the expanded corridor."
+    },
+    {
+      "id": "fairwind_exchange",
+      "name": "Fairwind Exchange",
+      "alt_km": 54.6,
+      "pos_xz": [
+        580.0,
+        260.0
+      ],
+      "style": "charter_market",
+      "market_type": "legal",
+      "is_spawn": false,
+      "description": "Official trade exchange of the Charter: certified suit, engine, wing-kit, maser and floater-tech upgrades."
+    },
+    {
+      "id": "shadow_cove",
+      "name": "Shadow Cove",
+      "alt_km": 46.4,
+      "pos_xz": [
+        -520.0,
+        380.0
+      ],
+      "style": "black_market_den",
+      "market_type": "illegal",
+      "is_spawn": false,
+      "description": "Clandestine deep-cloud smuggler haven: weapons, countermeasures and illegal turbine tweaks."
+    }
+  ],
+  "weather_cells": [
+    {
+      "id": "kraken_maelstrom",
+      "kind": "storm_vortex",
+      "pos_xz": [
+        200.0,
+        -40.0
+      ],
+      "alt_km": 46.5,
+      "radius_m": 150.0,
+      "height_km": 6.0,
+      "vertical_ms": -6.5,
+      "swirl_ms": 14.0,
+      "lightning_rate": 0.45,
+      "description": "Descending electric maelstrom in the Underclouds: drags you toward the heat."
+    },
+    {
+      "id": "squall_cyclone",
+      "kind": "storm_vortex",
+      "pos_xz": [
+        -130.0,
+        -390.0
+      ],
+      "alt_km": 47.5,
+      "radius_m": 130.0,
+      "height_km": 5.0,
+      "vertical_ms": 6.0,
+      "swirl_ms": 12.0,
+      "lightning_rate": 0.38,
+      "description": "Rising thunderstorm cyclone in the sulfuric acid clouds."
+    },
+    {
+      "id": "thermal_north",
+      "kind": "updraft",
+      "pos_xz": [
+        70.0,
+        -330.0
+      ],
+      "alt_km": 53.0,
+      "radius_m": 180.0,
+      "height_km": 8.0,
+      "vertical_ms": 10.5,
+      "swirl_ms": 2.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column on the route to Highgale: free climb."
+    },
+    {
+      "id": "thermal_west",
+      "kind": "updraft",
+      "pos_xz": [
+        -220.0,
+        -120.0
+      ],
+      "alt_km": 50.5,
+      "radius_m": 160.0,
+      "height_km": 6.0,
+      "vertical_ms": 9.0,
+      "swirl_ms": 3.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column toward Midchannel Post."
+    },
+    {
+      "id": "underclouds_sink",
+      "kind": "downdraft",
+      "pos_xz": [
+        260.0,
+        -400.0
+      ],
+      "alt_km": 49.0,
+      "radius_m": 200.0,
+      "height_km": 5.0,
+      "vertical_ms": -10.0,
+      "swirl_ms": 4.0,
+      "lightning_rate": 0.1,
+      "description": "Dangerous downdraft pushing toward the lethal heat zone."
+    },
+    {
+      "id": "thermal_east",
+      "kind": "updraft",
+      "pos_xz": [
+        780.0,
+        -360.0
+      ],
+      "alt_km": 54.5,
+      "radius_m": 220.0,
+      "height_km": 8.0,
+      "vertical_ms": 11.0,
+      "swirl_ms": 2.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column on the eastern high-altitude route."
+    },
+    {
+      "id": "thermal_north_west",
+      "kind": "updraft",
+      "pos_xz": [
+        -680.0,
+        -760.0
+      ],
+      "alt_km": 55.5,
+      "radius_m": 220.0,
+      "height_km": 8.0,
+      "vertical_ms": 11.0,
+      "swirl_ms": 2.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column toward the north-western observatories."
+    },
+    {
+      "id": "southern_vortex",
+      "kind": "storm_vortex",
+      "pos_xz": [
+        -540.0,
+        680.0
+      ],
+      "alt_km": 46.8,
+      "radius_m": 160.0,
+      "height_km": 6.0,
+      "vertical_ms": 7.0,
+      "swirl_ms": 14.5,
+      "lightning_rate": 0.42,
+      "description": "Rising southern storm in the hot underclouds."
+    },
+    {
+      "id": "eastern_abyss",
+      "kind": "downdraft",
+      "pos_xz": [
+        1080.0,
+        640.0
+      ],
+      "alt_km": 49.0,
+      "radius_m": 220.0,
+      "height_km": 5.0,
+      "vertical_ms": -10.0,
+      "swirl_ms": 4.0,
+      "lightning_rate": 0.12,
+      "description": "Eastern downdraft dragging toward the heat zone."
+    },
+    {
+      "id": "thermal_far_east",
+      "kind": "updraft",
+      "pos_xz": [
+        2040.0,
+        -1120.0
+      ],
+      "alt_km": 54.0,
+      "radius_m": 240.0,
+      "height_km": 8.0,
+      "vertical_ms": 11.5,
+      "swirl_ms": 2.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column on the far eastern route."
+    },
+    {
+      "id": "thermal_far_west",
+      "kind": "updraft",
+      "pos_xz": [
+        -2060.0,
+        -960.0
+      ],
+      "alt_km": 55.0,
+      "radius_m": 240.0,
+      "height_km": 8.0,
+      "vertical_ms": 11.5,
+      "swirl_ms": 2.0,
+      "lightning_rate": 0.0,
+      "description": "Thermal column on the far western route."
+    },
+    {
+      "id": "south_east_maelstrom",
+      "kind": "storm_vortex",
+      "pos_xz": [
+        1260.0,
+        1780.0
+      ],
+      "alt_km": 46.5,
+      "radius_m": 180.0,
+      "height_km": 6.0,
+      "vertical_ms": 6.5,
+      "swirl_ms": 14.0,
+      "lightning_rate": 0.4,
+      "description": "Rising south-eastern storm in the hot underclouds."
+    },
+    {
+      "id": "south_west_abyss",
+      "kind": "downdraft",
+      "pos_xz": [
+        -1860.0,
+        1120.0
+      ],
+      "alt_km": 49.0,
+      "radius_m": 220.0,
+      "height_km": 5.0,
+      "vertical_ms": -10.0,
+      "swirl_ms": 4.0,
+      "lightning_rate": 0.12,
+      "description": "South-western downdraft dragging toward the heat zone."
+    }
+  ],
+  "ecosystem": {
+    "solo_floaters": [
+      {
+        "id": "floater_leviathan_deep",
+        "name": "Leviathan Floater",
+        "alt_km": 53.2,
+        "pos_xz": [
+          85.0,
+          -95.0
+        ],
+        "radius_m": 24.0,
+        "drift_radius_m": 45.0,
+        "drift_speed_ms": 2.2
+      },
+      {
+        "id": "floater_lone_high",
+        "name": "Lone Floater",
+        "alt_km": 57.5,
+        "pos_xz": [
+          -190.0,
+          -340.0
+        ],
+        "radius_m": 12.5,
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 3.0
+      },
+      {
+        "id": "floater_young_wanderer",
+        "name": "Young Wandering Floater",
+        "alt_km": 51.2,
+        "pos_xz": [
+          -95.0,
+          -60.0
+        ],
+        "radius_m": 5.2,
+        "drift_radius_m": 35.0,
+        "drift_speed_ms": 3.8
+      },
+      {
+        "id": "floater_titan_north",
+        "name": "Northern Titan Floater",
+        "alt_km": 59.0,
+        "pos_xz": [
+          420.0,
+          -1080.0
+        ],
+        "radius_m": 26.5,
+        "drift_radius_m": 50.0,
+        "drift_speed_ms": 2.4
+      },
+      {
+        "id": "floater_shadow_west",
+        "name": "Western Shadow Floater",
+        "alt_km": 55.4,
+        "pos_xz": [
+          -980.0,
+          -480.0
+        ],
+        "radius_m": 21.0,
+        "drift_radius_m": 50.0,
+        "drift_speed_ms": 2.6
+      },
+      {
+        "id": "floater_drift_south",
+        "name": "Southern Drift Floater",
+        "alt_km": 52.6,
+        "pos_xz": [
+          -320.0,
+          560.0
+        ],
+        "radius_m": 17.5,
+        "drift_radius_m": 45.0,
+        "drift_speed_ms": 2.8
+      },
+      {
+        "id": "floater_zephyr_high",
+        "name": "High Zephyr Floater",
+        "alt_km": 60.2,
+        "pos_xz": [
+          -620.0,
+          -1380.0
+        ],
+        "radius_m": 14.0,
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 3.2
+      },
+      {
+        "id": "floater_dawn_east",
+        "name": "Eastern Dawn Floater",
+        "alt_km": 56.8,
+        "pos_xz": [
+          2750.0,
+          700.0
+        ],
+        "radius_m": 14.0,
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.6,
+        "variant": "crowned"
+      },
+      {
+        "id": "floater_mist_west",
+        "name": "Western Mist Floater",
+        "alt_km": 52.4,
+        "pos_xz": [
+          -2900.0,
+          -1200.0
+        ],
+        "radius_m": 8.5,
+        "drift_radius_m": 40.0,
+        "drift_speed_ms": 3.4,
+        "variant": "lantern"
+      },
+      {
+        "id": "floater_colossus_south",
+        "name": "Southern Colossus",
+        "alt_km": 50.2,
+        "pos_xz": [
+          1400.0,
+          2300.0
+        ],
+        "radius_m": 26.0,
+        "drift_radius_m": 50.0,
+        "drift_speed_ms": 2.0,
+        "variant": "crowned"
+      },
+      {
+        "id": "floater_lantern_north",
+        "name": "Northern Lantern Floater",
+        "alt_km": 60.4,
+        "pos_xz": [
+          2900.0,
+          -2400.0
+        ],
+        "radius_m": 6.5,
+        "drift_radius_m": 35.0,
+        "drift_speed_ms": 3.8,
+        "variant": "lantern"
+      },
+      {
+        "id": "floater_watcher_south_west",
+        "name": "South-West Watcher",
+        "alt_km": 49.6,
+        "pos_xz": [
+          -2400.0,
+          2100.0
+        ],
+        "radius_m": 11.0,
+        "drift_radius_m": 45.0,
+        "drift_speed_ms": 3.0,
+        "variant": "standard"
+      },
+      {
+        "id": "floater_ghost_high",
+        "name": "High Ghost Floater",
+        "alt_km": 61.2,
+        "pos_xz": [
+          -300.0,
+          2350.0
+        ],
+        "radius_m": 5.4,
+        "drift_radius_m": 30.0,
+        "drift_speed_ms": 4.2,
+        "variant": "lantern"
+      },
+      {
+        "id": "floater_pilgrim_east",
+        "name": "Eastern Pilgrim Floater",
+        "alt_km": 57.0,
+        "pos_xz": [
+          3050.0,
+          900.0
+        ],
+        "radius_m": 18.0,
+        "drift_radius_m": 60.0,
+        "drift_speed_ms": 2.4,
+        "variant": "crowned"
+      },
+      {
+        "id": "floater_hermit_north",
+        "name": "Northern Hermit Floater",
+        "alt_km": 54.8,
+        "pos_xz": [
+          -540.0,
+          -2420.0
+        ],
+        "radius_m": 9.0,
+        "drift_radius_m": 40.0,
+        "drift_speed_ms": 3.2,
+        "variant": "standard"
+      }
+    ],
+    "floater_flocks": [
+      {
+        "id": "flock_golden_haze",
+        "name": "Golden Haze Flock",
+        "alt_km": 54.0,
+        "center_xz": [
+          -180.0,
+          -180.0
+        ],
+        "drift_radius_m": 75.0,
+        "drift_speed_ms": 3.2,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 16.5
+          },
+          {
+            "offset": [
+              36.0,
+              4.0,
+              -24.0
+            ],
+            "radius_m": 9.5
+          },
+          {
+            "offset": [
+              -32.0,
+              -3.0,
+              -18.0
+            ],
+            "radius_m": 6.0
+          },
+          {
+            "offset": [
+              18.0,
+              7.0,
+              32.0
+            ],
+            "radius_m": 4.8
+          },
+          {
+            "offset": [
+              -22.0,
+              -5.0,
+              28.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      },
+      {
+        "id": "flock_deep_sulphur",
+        "name": "Sulphur Flock",
+        "alt_km": 49.2,
+        "center_xz": [
+          190.0,
+          -290.0
+        ],
+        "drift_radius_m": 65.0,
+        "drift_speed_ms": 2.8,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 19.0
+          },
+          {
+            "offset": [
+              -42.0,
+              5.0,
+              -20.0
+            ],
+            "radius_m": 8.0
+          },
+          {
+            "offset": [
+              38.0,
+              -4.0,
+              22.0
+            ],
+            "radius_m": 5.5
+          },
+          {
+            "offset": [
+              12.0,
+              6.0,
+              -42.0
+            ],
+            "radius_m": 12.0
+          }
+        ]
+      },
+      {
+        "id": "flock_high_crown",
+        "name": "High Crown Flock",
+        "alt_km": 57.0,
+        "center_xz": [
+          640.0,
+          -760.0
+        ],
+        "drift_radius_m": 65.0,
+        "drift_speed_ms": 3.0,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 18.0
+          },
+          {
+            "offset": [
+              38.0,
+              4.0,
+              -26.0
+            ],
+            "radius_m": 10.5
+          },
+          {
+            "offset": [
+              -34.0,
+              -3.0,
+              -20.0
+            ],
+            "radius_m": 5.5
+          },
+          {
+            "offset": [
+              20.0,
+              6.0,
+              34.0
+            ],
+            "radius_m": 8.0
+          }
+        ]
+      },
+      {
+        "id": "flock_west_wind",
+        "name": "West Wind Flock",
+        "alt_km": 53.6,
+        "center_xz": [
+          -1150.0,
+          -140.0
+        ],
+        "drift_radius_m": 65.0,
+        "drift_speed_ms": 3.0,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 16.0
+          },
+          {
+            "offset": [
+              36.0,
+              4.0,
+              -24.0
+            ],
+            "radius_m": 9.0
+          },
+          {
+            "offset": [
+              -30.0,
+              -3.0,
+              -18.0
+            ],
+            "radius_m": 5.0
+          },
+          {
+            "offset": [
+              -22.0,
+              -5.0,
+              30.0
+            ],
+            "radius_m": 11.5
+          }
+        ]
+      },
+      {
+        "id": "flock_south_twilight",
+        "name": "Southern Twilight Flock",
+        "alt_km": 50.4,
+        "center_xz": [
+          220.0,
+          740.0
+        ],
+        "drift_radius_m": 65.0,
+        "drift_speed_ms": 3.0,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 20.0
+          },
+          {
+            "offset": [
+              -42.0,
+              5.0,
+              -20.0
+            ],
+            "radius_m": 9.5
+          },
+          {
+            "offset": [
+              38.0,
+              -4.0,
+              22.0
+            ],
+            "radius_m": 5.8
+          },
+          {
+            "offset": [
+              12.0,
+              6.0,
+              -44.0
+            ],
+            "radius_m": 12.0
+          }
+        ]
+      },
+      {
+        "id": "flock_far_east_dawn",
+        "name": "Far East Dawn Flock",
+        "alt_km": 55.6,
+        "center_xz": [
+          2650.0,
+          520.0
+        ],
+        "drift_radius_m": 70.0,
+        "drift_speed_ms": 3.0,
+        "variant": "crowned",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 15.5
+          },
+          {
+            "offset": [
+              34.0,
+              4.0,
+              -22.0
+            ],
+            "radius_m": 8.0
+          },
+          {
+            "offset": [
+              -30.0,
+              -3.0,
+              -20.0
+            ],
+            "radius_m": 5.5
+          },
+          {
+            "offset": [
+              16.0,
+              6.0,
+              30.0
+            ],
+            "radius_m": 10.5
+          }
+        ]
+      },
+      {
+        "id": "flock_west_dusk",
+        "name": "Western Dusk Flock",
+        "alt_km": 51.8,
+        "center_xz": [
+          -2650.0,
+          -1750.0
+        ],
+        "drift_radius_m": 65.0,
+        "drift_speed_ms": 3.4,
+        "variant": "lantern",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 16.0
+          },
+          {
+            "offset": [
+              -34.0,
+              3.0,
+              22.0
+            ],
+            "radius_m": 8.5
+          },
+          {
+            "offset": [
+              32.0,
+              -4.0,
+              -18.0
+            ],
+            "radius_m": 5.5
+          },
+          {
+            "offset": [
+              8.0,
+              5.0,
+              36.0
+            ],
+            "radius_m": 10.0
+          }
+        ]
+      }
+    ],
+    "harvester_groups": [
+      {
+        "id": "herd_mercer_underclouds",
+        "name": "Mercer Herd",
+        "alt_km": 47.4,
+        "center_xz": [
+          235.0,
+          -145.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.0,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 14.5
+          },
+          {
+            "offset": [
+              -48.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              44.0,
+              -2.5,
+              -28.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      },
+      {
+        "id": "herd_midchannel_temperate",
+        "name": "Midchannel Harvester Convoy",
+        "alt_km": 51.0,
+        "center_xz": [
+          125.0,
+          -255.0
+        ],
+        "drift_radius_m": 60.0,
+        "drift_speed_ms": 2.4,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 15.0
+          },
+          {
+            "offset": [
+              -45.0,
+              4.0,
+              30.0
+            ],
+            "radius_m": 12.5
+          },
+          {
+            "offset": [
+              42.0,
+              -3.0,
+              26.0
+            ],
+            "radius_m": 11.5
+          },
+          {
+            "offset": [
+              -8.0,
+              5.5,
+              -48.0
+            ],
+            "radius_m": 13.0
+          }
+        ]
+      },
+      {
+        "id": "herd_charter_north",
+        "name": "Northern Charter Herd",
+        "alt_km": 52.2,
+        "center_xz": [
+          -720.0,
+          -860.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.2,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 16.0
+          },
+          {
+            "offset": [
+              -48.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 13.0
+          },
+          {
+            "offset": [
+              44.0,
+              -2.5,
+              -28.0
+            ],
+            "radius_m": 12.0
+          }
+        ]
+      },
+      {
+        "id": "herd_east_wind",
+        "name": "East Wind Herd",
+        "alt_km": 48.2,
+        "center_xz": [
+          1040.0,
+          -480.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.2,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 15.5
+          },
+          {
+            "offset": [
+              -45.0,
+              4.0,
+              30.0
+            ],
+            "radius_m": 12.5
+          },
+          {
+            "offset": [
+              42.0,
+              -3.0,
+              26.0
+            ],
+            "radius_m": 11.5
+          }
+        ]
+      },
+      {
+        "id": "herd_southern",
+        "name": "Southern Herd",
+        "alt_km": 51.6,
+        "center_xz": [
+          -960.0,
+          540.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.2,
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 15.0
+          },
+          {
+            "offset": [
+              -48.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              44.0,
+              -2.5,
+              -28.0
+            ],
+            "radius_m": 11.5
+          }
+        ]
+      },
+      {
+        "id": "herd_hollis_abyss",
+        "name": "Hollis Abyssal Rig",
+        "alt_km": 45.6,
+        "center_xz": [
+          -1480.0,
+          -1420.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.0,
+        "variant": "dredge_brig",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 14.0
+          },
+          {
+            "offset": [
+              -50.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              46.0,
+              -2.5,
+              -30.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      },
+      {
+        "id": "herd_marlowe_trench",
+        "name": "Marlowe Bathyscaphe Fleet",
+        "alt_km": 46.2,
+        "center_xz": [
+          1820.0,
+          1460.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.0,
+        "variant": "bathyscaphe",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 14.5
+          },
+          {
+            "offset": [
+              -50.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.5
+          },
+          {
+            "offset": [
+              46.0,
+              -2.5,
+              -30.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      },
+      {
+        "id": "herd_bowden_drift",
+        "name": "Bowden Siphonophore Convoy",
+        "alt_km": 47.0,
+        "center_xz": [
+          -2360.0,
+          1340.0
+        ],
+        "drift_radius_m": 60.0,
+        "drift_speed_ms": 1.8,
+        "variant": "siphonophore",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 15.0
+          },
+          {
+            "offset": [
+              -50.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              46.0,
+              -2.5,
+              -30.0
+            ],
+            "radius_m": 11.5
+          }
+        ]
+      },
+      {
+        "id": "herd_dunmore_sulphur",
+        "name": "Dunmore Sulphur Dredgers",
+        "alt_km": 45.8,
+        "center_xz": [
+          2320.0,
+          -1380.0
+        ],
+        "drift_radius_m": 55.0,
+        "drift_speed_ms": 2.2,
+        "variant": "dredge_brig",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 13.5
+          },
+          {
+            "offset": [
+              -50.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              46.0,
+              -2.5,
+              -30.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      },
+      {
+        "id": "herd_vance_deepwatch",
+        "name": "Vance Deep Watch",
+        "alt_km": 46.8,
+        "center_xz": [
+          480.0,
+          -2180.0
+        ],
+        "drift_radius_m": 50.0,
+        "drift_speed_ms": 2.0,
+        "variant": "bathyscaphe",
+        "members": [
+          {
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius_m": 14.0
+          },
+          {
+            "offset": [
+              -50.0,
+              3.0,
+              -34.0
+            ],
+            "radius_m": 12.0
+          },
+          {
+            "offset": [
+              46.0,
+              -2.5,
+              -30.0
+            ],
+            "radius_m": 11.0
+          }
+        ]
+      }
+    ]
+  },
+  "missions": [
+    {
+      "id": "smuggle_medicines_01",
+      "title": "Smuggling: Sealed Medicine Crates",
+      "kind": "smuggling",
+      "tier": 1,
+      "origin_id": "windward_rest",
+      "destination_id": "shadow_cove",
+      "cargo": "Sealed Medicine Crates",
+      "reward_credits": 300,
+      "description": "Carry unlisted antibiotics from Windward Rest down into the acidic haze of Shadow Cove."
+    },
+    {
+      "id": "courier_charts_01",
+      "title": "Courier: Wind Charts to Fairwind",
+      "kind": "courier",
+      "tier": 1,
+      "origin_id": "windward_rest",
+      "destination_id": "fairwind_exchange",
+      "cargo": "Wind Survey Reels",
+      "reward_credits": 180,
+      "description": "Deliver wind-corridor telemetry reels to the merchants of Fairwind Exchange."
+    },
+    {
+      "id": "supply_relay_cells_02",
+      "title": "Supply: High-Alt Solar Cells",
+      "kind": "supply",
+      "tier": 2,
+      "origin_id": "fairwind_exchange",
+      "destination_id": "highgale",
+      "cargo": "Solar Relay Cells",
+      "reward_credits": 450,
+      "description": "Climb to the upper administrative aerostat at 61.5 km with delicate solar cells."
+    },
+    {
+      "id": "smuggle_live_cultures_03",
+      "title": "Smuggling: Live Cloud Cultures",
+      "kind": "smuggling",
+      "tier": 3,
+      "origin_id": "shadow_cove",
+      "destination_id": "sextant_observatory",
+      "cargo": "Pressurized Bio-Samples",
+      "reward_credits": 800,
+      "description": "Haul forbidden deep-cloud organisms from 46.4 km all the way to 62.8 km."
+    },
+    {
+      "id": "extremis_cryo_core_04",
+      "title": "Extremis: Maser Cryo-Core",
+      "kind": "extremis",
+      "tier": 4,
+      "origin_id": "fairwind_exchange",
+      "destination_id": "albatross_catamaran",
+      "cargo": "Maser Cryo-Core",
+      "reward_credits": 1300,
+      "description": "Long-range upwind crossing to the far western frontier at 61.8 km."
+    }
+  ],
+  "upgrades": [
+    {
+      "id": "engine_overdrive_mk1",
+      "category": "engine",
+      "name": "Turbine Overdrive Mk.I (+20% Thrust)",
+      "cost": 250,
+      "market": "legal",
+      "effects": {
+        "thrust_mult": 1.2
+      }
+    },
+    {
+      "id": "suit_ceramic_weave",
+      "category": "suit",
+      "name": "Ceramic Acid-Weave Lining",
+      "cost": 300,
+      "market": "legal",
+      "effects": {
+        "acid_wear_mult": 0.75
+      }
+    },
+    {
+      "id": "oxygen_rebreather_mk2",
+      "category": "oxygen",
+      "name": "Closed-Loop O2 Rebreather",
+      "cost": 280,
+      "market": "legal",
+      "effects": {
+        "o2_drain_mult": 0.8
+      }
+    },
+    {
+      "id": "wing_carbon_spars",
+      "category": "wing_kit",
+      "name": "Reinforced Carbon Wing Spars",
+      "cost": 340,
+      "market": "legal",
+      "effects": {
+        "wing_damage_mult": 0.7
+      }
+    },
+    {
+      "id": "comms_maser_dish",
+      "category": "comms_maser",
+      "name": "Coherent Maser & Radar Booster",
+      "cost": 260,
+      "market": "legal",
+      "effects": {
+        "radar_range_mult": 1.35
+      }
+    },
+    {
+      "id": "floater_symbiont_rig",
+      "category": "floater_tech",
+      "name": "Floater Domestication Symbiont",
+      "cost": 380,
+      "market": "legal",
+      "effects": {
+        "floater_refuel_mult": 1.5
+      }
+    },
+    {
+      "id": "weapon_arc_lance",
+      "category": "weapons",
+      "name": "Concealed Electrostatic Lance",
+      "cost": 520,
+      "market": "illegal",
+      "effects": {
+        "weapon_installed": true
+      }
+    },
+    {
+      "id": "defense_acid_chaff",
+      "category": "defense",
+      "name": "Thermal & Radar Chaff Dispenser",
+      "cost": 440,
+      "market": "illegal",
+      "effects": {
+        "defense_installed": true
+      }
+    },
+    {
+      "id": "illegal_governor_cut",
+      "category": "illegal_tweaks",
+      "name": "Removed Turbine Governor (+15% Thrust)",
+      "cost": 580,
+      "market": "illegal",
+      "effects": {
+        "thrust_mult": 1.15,
+        "acid_wear_mult": 1.1
+      }
+    }
+  ]
+}

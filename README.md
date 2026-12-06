@@ -1,0 +1,89 @@
+# Wings of Cytherea
+
+> **Status: alpha, under active development.** The game is playable but incomplete:
+> mechanics, balance and graphics change often, and there may be bugs.
+
+A wingsuit flight simulator in the clouds of Venus, between 40 and 70 km of altitude.
+The pilot, a *skyrunner*, flies among floating habitats, wild floaters and harvesters.
+The skyrunners live on the edge of the Charter, the company that runs the upper aerostats.
+
+Graphics, audio and animations are all procedural: the project uses no external assets.
+
+![Flying toward Highgale at 62.1 km](docs/screenshots/flying_to_highgale.png)
+
+*Flying toward Highgale, the administrative aerostat at 61.5 km (alpha build screenshot).*
+
+## Features
+
+- **Atmosphere:** realistic profile (VIRA) with temperature, pressure, density, super-rotation wind and acid rain.
+- **Flight:** physics with lift, drag, stall and limited thrust.
+- **Wings:** they fold in a dive and in a steep climb; collisions damage them up to total failure, and only habitats can repair them.
+- **Suit:** energy, oxygen, heat and acid wear.
+- **Emergency balloon:** deploys in flight and retracts the wings.
+- **World:** a 6.4 km wide corridor with 20 habitats (spires, catamarans, observatories and more), 75 organisms drifting with the wind (four harvester models, floater variants), weather cells with storms, lightning and drafts.
+- **Performance:** static details are baked into one mesh per material, materials and lights fade or are shared, and far habitats and organisms stop physics and secondary animation (nothing ever pops in). Draw calls on the spawn view dropped from about 3400 to 1650 (23 to 41 FPS on the dev machine).
+- **Missions and markets:** press **M** while docked at a habitat to open the station terminal. Contracts come in four tiers (finish one of the highest unlocked tier to open the next); dying loses the cargo but not the contract. Fairwind Exchange (54.6 km) sells legal upgrades (suit, oxygen, engine, wing kit, maser, floater tech); Shadow Cove (46.4 km, in the Underclouds) sells illegal ones (weapons, defense, turbine tweaks). First run: smuggle medicine crates from Windward Rest to Shadow Cove (+300 CR), then buy the Turbine Overdrive Mk.I (250 CR, +20% thrust).
+- **Collisions:** impacts with bounce and suit damage, plus sound, camera shake and visor flash cues.
+- **Cockpit:** gauges, radar, flight instruments and pause menu.
+
+## Requirements
+
+- [Godot 4.6](https://godotengine.org/), with the *GL Compatibility* renderer.
+- Optional, for the Python suite: Python 3 with `pytest`.
+
+## Running
+
+```bash
+godot --path godot_project
+```
+
+Alternatively, open `godot_project/project.godot` in the Godot editor and press Play.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W / S | pitch |
+| A / D | roll |
+| 1 … 9 / 0 | set engine thrust (10% … 90% / 100%) |
+| \\ | engine off |
+| SHIFT (hold) | thrust boost to 100% |
+| B | emergency balloon |
+| SPACE / F | dock / take off |
+| V | first / third person view |
+| TAB | next target |
+| R | respawn |
+| ESC | pause |
+
+## Tests
+
+```bash
+# Godot suite (unit + scene), headless
+godot --headless --path godot_project --script res://tests/test_runner.gd
+
+# Python suite (replicated calculations and source checks)
+python3 -m pytest -q tests/python/test_godot_project.py
+```
+
+## Roadmap
+
+Features planned for upcoming versions (details in [ROADMAP.md](ROADMAP.md)):
+
+**Quality 3D models**
+- `.glb` models generated in Blender via Python scripts: pilot with wing-kit, habitats, floaters and harvesters.
+- The current procedural meshes stay as a fallback when a model is missing.
+
+**Gameplay loop: contracts and progression**
+- Contracts taken at habitats: biological samples from floaters, harvests from harvesters, urgent deliveries, scans at the edge of storms.
+- Field interaction (`E` key while perched):
+  - sample collection;
+  - beacons on lone floaters, which then stay visible on the radar.
+- Cargo weight affects flight: climbing out of the underclouds becomes a tactical choice.
+- Economy tied to the pilot's own debt with the Charter.
+- Suit and wing-kit upgrades: heat shield, anti-acid coating, battery and O₂, radar range.
+- Save games.
+
+**Living world**
+- The lost probe (~43–44.5 km): a wreck in the lethal heat zone, as a story goal.
+- Air traffic: cargo airships of the Charter and other *skyrunners* with navigation lights.
+- Storms that move with the wind and electric glows from below.
