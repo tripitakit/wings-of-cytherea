@@ -413,10 +413,12 @@ func _update_alarms(data: Dictionary) -> void:
 			_:
 				alarms.append("DOCKED - %s (resupply) [SPACE/F to take off]" % station_name)
 				alarms.append("[M] Station Terminal")
-		# Le ali si riparano solo sugli habitat.
+		# Ali e motore si riparano solo sugli habitat.
 		var docked_kind := str(data.get("docked_kind", ""))
 		if docked_kind in ["wild_floater", "harvester"] and float(data.get("wing_integrity", 100.0)) < 99.5:
 			alarms.append("WINGS %.0f%% - repair only at a habitat" % float(data.get("wing_integrity", 100.0)))
+		if docked_kind in ["wild_floater", "harvester"] and float(data.get("engine_integrity", 100.0)) < 99.5:
+			alarms.append("ENGINE %.0f%% - repair only at a habitat" % float(data.get("engine_integrity", 100.0)))
 	if bool(data.get("wings_broken", false)) and state != STATE_DOCKED:
 		alarms.append("WINGS BROKEN - deploy balloon [B] & dock at habitat")
 	elif state == STATE_FLYING and float(data.get("wing_integrity", 100.0)) < 60.0:

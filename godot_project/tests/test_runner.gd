@@ -5060,6 +5060,12 @@ func _test_lightning_hit_hud() -> void:
 	var healthy := {"state": 1, "atmo": {"zone_name": "TEMPERATE"}, "engine_integrity": 100.0, "engine_flameout_s": 0.0, "engine_dead": false}
 	hud.call("_update_alarms", healthy)
 	_check(not alarm.text.contains("ENGINE"), "nessun allarme col motore integro")
+	var perched := {"state": 0, "atmo": {"zone_name": "TEMPERATE"}, "docked_kind": "wild_floater", "station_name": "Lone Floater", "engine_integrity": 40.0}
+	hud.call("_update_alarms", perched)
+	_check(alarm.text.contains("ENGINE 40% - repair only at a habitat"), "su un floater: il motore non si ripara qui")
+	perched["docked_kind"] = ""
+	hud.call("_update_alarms", perched)
+	_check(not alarm.text.contains("ENGINE 40%"), "all'habitat nessun avviso (si sta riparando)")
 	var dash: Control = hud.get("cockpit_dashboard")
 	dash.call("update_from_telemetry", damaged)
 	_approx(float(dash.get("engine_integrity")), 85.0, 0.001, "ENGINE sul cruscotto")
