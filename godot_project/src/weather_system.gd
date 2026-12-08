@@ -34,6 +34,12 @@ const FAR_SPREAD_MIN_M: float = 300.0
 const FAR_SPREAD_MAX_M: float = 760.0
 ## Le celle temporalesche generano fulmini fino a questa frazione del raggio (fuori dalla cella).
 const LIGHTNING_REACH_FACTOR: float = 2.5
+## Fulmine sul pilota: probabilita' per fulmine = HIT_CHANCE_MAX * profondita'^HIT_DEPTH_EXPONENT
+## (0 fuori dalle celle storm_vortex). Il chaff la divide per CHAFF_HIT_DIVISOR.
+const HIT_CHANCE_MAX: float = 0.65
+const CHAFF_HIT_DIVISOR: float = 3.0
+## Esponente < 1: il rischio cala piu' dolcemente verso il bordo della tempesta.
+const HIT_DEPTH_EXPONENT: float = 0.2
 ## Pulsazione lenta delle correnti verticali (+-15%).
 const PULSE_AMPLITUDE: float = 0.15
 const PULSE_SPEED: float = 0.7
@@ -198,8 +204,30 @@ func lightning_rate_at(world_pos: Vector3, alt_km: float, storm_intensity: float
 	return rate
 
 
-func step_lightning(dt: float, player_pos: Vector3, alt_km: float) -> Dictionary:
+## Profondita' nelle celle temporalesche (0..1): massimo di radial * vertical sulle storm_vortex.
+func storm_depth_at(world_pos: Vector3, alt_km: float) -> float:
+	var depth := 0.0
+	for cell in cells:
+		if str(cell["kind"]) != KIND_STORM_VORTEX:
+			continue
+		var wts := cell_weights(cell, world_pos, alt_km)
+		if bool(wts["inside"]):
+			depth = maxf(depth, float(wts["radial"]) * float(wts["vertical"]))
+	return clampf(depth, 0.0, 1.0)
+
+
+## Valore deterministico in [0, 1) per decidere se l'n-esimo fulmine colpisce il pilota
+## (sequenza di Weyl con passo irrazionale diverso da quello dei fulmini vicini/lontani).
+static func hit_roll(strike_index: int) -> float:
+	return fposmod(float(maxi(strike_index, 0)) * 0.7071067811865 + 0.37, 1.0)
+
+
+## exposed: il pilota e' in volo (mai colpito da attraccato o morto). chaff: protezione installata.
+func step_lightning(dt: float, player_pos: Vector3, alt_km: float, exposed: bool = false, chaff: bool = false) -> Dictionary:
 	var result := {
+		"hit": false,
+		"deflected": false,
+		"hit_severity": 0.0,
 		"struck": false,
 		"strike_pos": Vector3.ZERO,
 		"strike_end": Vector3.ZERO,
@@ -225,9 +253,24 @@ func step_lightning(dt: float, player_pos: Vector3, alt_km: float) -> Dictionary
 	if _lightning_accum >= thresh:
 		_lightning_accum = fposmod(_lightning_accum - thresh, thresh)
 		var strike := _make_strike(player_pos, alt_km)
+		var index := _strike_count
 		_strike_count += 1
+		if exposed:
+			var chance := minf(HIT_CHANCE_MAX * pow(storm_depth_at(player_pos, alt_km), HIT_DEPTH_EXPONENT), 1.0)
+			var roll := hit_roll(index)
+			var limit := chance / CHAFF_HIT_DIVISOR if chaff else chance
+			if roll < limit:
+				# Colpito: il fulmine scende fin sul pilota.
+				result["hit"] = true
+				result["hit_severity"] = fposmod(float(index) * 0.3819660113, 1.0)
+				strike["strike_end"] = player_pos
+				strike["strike_pos"] = player_pos + Vector3(0.0, 90.0, 0.0)
+				strike["distance_m"] = 0.0
+				strike["is_near"] = true
+			elif chaff and roll < chance:
+				result["deflected"] = true
 		var distance := float(strike["distance_m"])
-		var intensity := clampf(1.2 - distance / 600.0, 0.25, 1.0) * clampf(0.6 + storm, 0.6, 1.0)
+		var intensity := 1.0 if bool(result["hit"]) else clampf(1.2 - distance / 600.0, 0.25, 1.0) * clampf(0.6 + storm, 0.6, 1.0)
 		flash_intensity = maxf(flash_intensity, intensity)
 		result["struck"] = true
 		result["strike_pos"] = strike["strike_pos"]

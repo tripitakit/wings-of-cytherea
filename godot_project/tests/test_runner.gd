@@ -73,6 +73,7 @@ func _initialize() -> void:
 	_run("weather_cells_loaded", _test_weather_cells)
 	_run("weather_flow_updraft_downdraft_vortex", _test_weather_flow)
 	_run("weather_lightning_underclouds_vs_calm", _test_weather_lightning)
+	_run("lightning_hit_chance", _test_lightning_hit_chance)
 	_run("physics_extra_wind", _test_physics_extra_wind)
 	_run("audio_synthesis", _test_audio_synthesis)
 	_run("audio_svf_bandpass", _test_audio_svf_bandpass)
@@ -5666,6 +5667,84 @@ func _test_suit_engine_hit() -> void:
 	dead.status = S.Status.HYPOXIA
 	var none: Dictionary = dead.apply_lightning_hit(1.0)
 	_check(float(none["engine_damage"]) == 0.0 and is_equal_approx(dead.engine_integrity, 100.0), "da morti nessun danno")
+
+
+## Attraversamenti rettilinei di una cella a 35 m/s: frazione di passaggi con almeno un colpo.
+## Ritorna {"core", "edge", "deflected"}.
+func _storm_crossings(cell_id: String, chaff: bool) -> Dictionary:
+	var core_hits := 0
+	var core_n := 0
+	var edge_hits := 0
+	var edge_n := 0
+	var deflected := 0
+	for seed_i in 12:
+		for i in 60:
+			var o := float(i) / 60.0
+			var is_core := o < 0.35
+			var is_edge := o >= 0.65 and o <= 0.95
+			if not is_core and not is_edge:
+				continue
+			var w := _weather()
+			var cell := _cell(w, cell_id)
+			var center: Vector2 = cell["pos_xz"]
+			var radius := float(cell["radius_m"])
+			var alt := float(cell["alt_km"])
+			w._strike_count = seed_i * 17 + i * 3
+			w._lightning_accum = fposmod(float(i) * 0.37 + float(seed_i) * 0.29, 1.0)
+			var x := center.x - 1.3 * radius
+			var hit := false
+			while x < center.x + 1.3 * radius:
+				var pos := Vector3(x, (alt - 40.0) * 40.0, center.y + o * radius)
+				var res: Dictionary = w.step_lightning(0.1, pos, alt, true, chaff)
+				if bool(res.get("hit", false)):
+					hit = true
+				if bool(res.get("deflected", false)):
+					deflected += 1
+				x += 3.5
+			if is_core:
+				core_n += 1
+				core_hits += 1 if hit else 0
+			else:
+				edge_n += 1
+				edge_hits += 1 if hit else 0
+	return {"core": float(core_hits) / float(maxi(core_n, 1)), "edge": float(edge_hits) / float(maxi(edge_n, 1)), "deflected": deflected}
+
+
+func _test_lightning_hit_chance() -> void:
+	var w := _weather()
+	var cell := _cell(w, "kraken_maelstrom")
+	var center: Vector2 = cell["pos_xz"]
+	var alt := float(cell["alt_km"])
+	var core_pos := Vector3(center.x, (alt - 40.0) * 40.0, center.y)
+	_approx(w.storm_depth_at(core_pos, alt), 1.0, 0.001, "profondita' 1 al centro della tempesta")
+	_check(w.storm_depth_at(Vector3(center.x + 2000.0, 0.0, center.y), alt) == 0.0, "profondita' 0 fuori")
+	var up := _cell(w, "thermal_north")
+	var up_c: Vector2 = up["pos_xz"]
+	_check(w.storm_depth_at(Vector3(up_c.x, 0.0, up_c.y), float(up["alt_km"])) == 0.0, "le correnti ascendenti non sono tempeste")
+	var hits := 0
+	for k in 6000:
+		var r: Dictionary = w.step_lightning(0.1, core_pos, alt)
+		hits += 1 if bool(r.get("hit", false)) else 0
+	_check(hits == 0, "non esposto (attraccato/morto): mai colpito")
+	var w2 := _weather()
+	var got_hit := {}
+	for k in 6000:
+		var r: Dictionary = w2.step_lightning(0.1, core_pos, alt, true, false)
+		if bool(r.get("hit", false)):
+			got_hit = r
+			break
+	_check(not got_hit.is_empty(), "esposto al centro: prima o poi colpito")
+	if not got_hit.is_empty():
+		_check(float(got_hit["distance_m"]) == 0.0 and (got_hit["strike_end"] as Vector3) == core_pos and bool(got_hit["is_near"]), "il fulmine termina sul pilota")
+		_check(float(got_hit["hit_severity"]) >= 0.0 and float(got_hit["hit_severity"]) < 1.0, "severita' in [0,1)")
+	var plain := _storm_crossings("kraken_maelstrom", false)
+	print("    crossings: core %.2f edge %.2f" % [plain["core"], plain["edge"]])
+	_check(float(plain["core"]) >= 0.25 and float(plain["core"]) <= 0.42, "nel cuore ~1 attraversamento su 3 (%.2f)" % plain["core"])
+	_check(float(plain["edge"]) >= 0.06 and float(plain["edge"]) <= 0.2, "sul bordo raro (%.2f)" % plain["edge"])
+	var chaff := _storm_crossings("kraken_maelstrom", true)
+	print("    crossings chaff: core %.2f deflected %d" % [chaff["core"], chaff["deflected"]])
+	_check(float(chaff["core"]) <= 0.18, "col chaff molto meno (%.2f)" % chaff["core"])
+	_check(int(chaff["deflected"]) > 0, "il chaff devia almeno un fulmine")
 
 
 func _terminal_labels(node: Node, out: PackedStringArray) -> void:
