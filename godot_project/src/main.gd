@@ -30,6 +30,7 @@ const DEFAULT_INPUTS: Dictionary = {
 	"pause": [KEY_ESCAPE],
 	"toggle_camera": [KEY_V],
 	"toggle_terminal": [KEY_M],
+	"toggle_nav": [KEY_T],
 }
 
 @onready var visuals: Node3D = $AtmosphereVisuals

@@ -63,7 +63,7 @@ REQUIRED_FILES = [
 INPUT_ACTIONS = [
     "pitch_up", "pitch_down", "roll_left", "roll_right",
     "thrust", "toggle_balloon", "dock_or_launch", "restart",
-    "cycle_target", "pause", "toggle_terminal",
+    "cycle_target", "pause", "toggle_terminal", "toggle_nav",
 ]
 
 HABITAT_IDS = {
@@ -4863,6 +4863,7 @@ def test_hud_terminal_and_mission_panel_source():
     assert '"DOCKED - %s (resupply) [SPACE/F to take off]" % station_name' in text, "stringa DOCKED invariata"
     assert 'alarms.append("[M] Station Terminal")' in func_body(text, "_update_alarms")
     assert "| M terminal" in text
+    assert "| T nav" in text
     hint = re.search(r'_hint_label\.text = "(.*?)"\n', text).group(1)
     for line in hint.split("\\n"):
         assert len(line) * 6.4 <= 884.0 + 120.0  # stima grossolana; il vincolo in px e' nel runner GD
@@ -4873,6 +4874,8 @@ def test_hud_terminal_and_mission_panel_source():
     assert "close_terminal()" in func_body(text, "on_telemetry"), "chiusura automatica al decollo/morte"
     build = func_body(text, "_build")
     assert build.index("StationTerminalScript.new()") < build.index("PauseMenuScript.new()"), "terminale sotto il menu pausa"
+    assert build.index("NavTerminalScript.new()") < build.index("PauseMenuScript.new()"), "[T] sotto il menu pausa"
+    assert 'event.is_action_pressed("toggle_nav")' in inp
     assert 'radar_minimap.range_multiplier' in func_body(text, "_update_radar")
 
 

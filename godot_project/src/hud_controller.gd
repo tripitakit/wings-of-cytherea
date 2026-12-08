@@ -10,6 +10,7 @@ const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
+const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const TARGET_COLOR: Color = Color(1.0, 0.84, 0.35)
 const TARGET_PREFIX: String = "▶ "
@@ -57,6 +58,8 @@ var visor_overlay: VisorOverlayScript
 var pause_menu: PauseMenuScript
 ## Terminale di stazione ([M] da attraccati a un habitat) e sistema missioni collegato da Main.
 var station_terminal: StationTerminalScript
+## Terminale di navigazione [T]: lista delle destinazioni, mette in pausa mentre e' aperto.
+var nav_terminal: NavTerminalScript
 var mission_system: MissionSystemScript = null
 var _mission_label: Label
 var _target_label: Label
@@ -108,6 +111,8 @@ func setup(player_node: Node3D, camera_node: Camera3D, station_nodes: Array, cel
 	# Terminale e menu pausa restano sopra i marker appena creati (pausa per ultimo).
 	if station_terminal != null:
 		_root.move_child(station_terminal, _root.get_child_count() - 1)
+	if nav_terminal != null:
+		_root.move_child(nav_terminal, _root.get_child_count() - 1)
 	if pause_menu != null:
 		_root.move_child(pause_menu, _root.get_child_count() - 1)
 	_build_nav_targets()
@@ -172,6 +177,36 @@ func cycle_target() -> Node3D:
 	_update_radar(_last_data)
 	_update_markers()
 	return get_selected_target()
+
+
+## [T]: apre la lista delle destinazioni (in volo o attraccati) o la richiude.
+## Non si apre col menu pausa o col terminale di stazione aperti.
+func toggle_nav() -> void:
+	if nav_terminal == null:
+		return
+	if nav_terminal.is_open():
+		nav_terminal.close_nav()
+		return
+	if get_tree().paused or (station_terminal != null and station_terminal.is_open()):
+		return
+	var pos := player.global_position if player != null and player.is_inside_tree() else Vector3.ZERO
+	var objective := mission_system.get_objective_station_id() if mission_system != null else ""
+	nav_terminal.open_with(nav_targets, pos, float(_last_data.get("alt_km", 0.0)), objective, get_selected_target())
+
+
+## Imposta il bersaglio (radar, marker 3D, etichetta); TAB riparte da qui. Nodo assente -> nessuno.
+func select_target(node: Node3D) -> void:
+	selected_target_index = nav_targets.find(node)
+	_update_target_label(_last_data)
+	_update_radar(_last_data)
+	_update_markers()
+
+
+func clear_target() -> void:
+	selected_target_index = -1
+	_update_target_label(_last_data)
+	_update_radar(_last_data)
+	_update_markers()
 
 
 ## Collega il sistema missioni: pannello crediti/contratto e terminale di stazione.
@@ -252,11 +287,17 @@ func toggle_terminal() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if InputMap.has_action("pause") and event.is_action_pressed("pause"):
-		# ESC chiude prima il terminale; poi apre/chiude la pausa.
-		if station_terminal != null and station_terminal.is_open():
+		# ESC chiude prima i terminali; poi apre/chiude la pausa.
+		if nav_terminal != null and nav_terminal.is_open():
+			nav_terminal.close_nav()
+		elif station_terminal != null and station_terminal.is_open():
 			station_terminal.close_terminal()
 		elif pause_menu != null:
 			pause_menu.toggle_paused()
+		get_viewport().set_input_as_handled()
+	elif InputMap.has_action("toggle_nav") and event.is_action_pressed("toggle_nav"):
+		# Anche in pausa: serve a richiudere il pannello (toggle_nav rifiuta l'apertura in pausa).
+		toggle_nav()
 		get_viewport().set_input_as_handled()
 	elif InputMap.has_action("toggle_terminal") and event.is_action_pressed("toggle_terminal") and not get_tree().paused:
 		toggle_terminal()
@@ -566,7 +607,7 @@ func _build() -> void:
 
 	_hint_label = _make_label(13, Color(1.0, 1.0, 1.0, 0.75))
 	_hint_label.name = "HintLabel"
-	_hint_label.text = "W/S pitch  A/D roll  1-0/\\ thrust (SHIFT 100%)  B balloon  SPACE/F dock/take off  V view  R respawn  TAB target  ESC pause\nBelow 44 km = overheating | Above ~64 km = rarefaction stall | M terminal"
+	_hint_label.text = "W/S pitch  A/D roll  1-0/\\ thrust (SHIFT 100%)  B balloon  SPACE/F dock/take off  V view  R respawn  TAB target  ESC pause\nBelow 44 km = overheating | Above ~64 km = rarefaction stall | M terminal | T nav"
 	_root.add_child(_hint_label)
 	_place(_hint_label, Control.PRESET_BOTTOM_LEFT, 16.0, -52.0, 900.0, -12.0)
 
@@ -608,6 +649,14 @@ func _build() -> void:
 	station_terminal.name = "StationTerminal"
 	_root.add_child(station_terminal)
 	station_terminal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	# Terminale di navigazione [T]: stessa lista di TAB, sotto il menu pausa.
+	nav_terminal = NavTerminalScript.new()
+	nav_terminal.name = "NavTerminal"
+	_root.add_child(nav_terminal)
+	nav_terminal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	nav_terminal.target_chosen.connect(select_target)
+	nav_terminal.target_cleared.connect(clear_target)
 
 	# Menu pausa: ultimo figlio, sopra tutto il resto.
 	pause_menu = PauseMenuScript.new()
