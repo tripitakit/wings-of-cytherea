@@ -2214,6 +2214,7 @@ def test_radar_and_hud_organisms_source():
         assert key in body, key
     draw = func_body(radar, "_draw")
     assert draw.index("last_organism_blips") < draw.index("for b in last_blips"), "organismi disegnati prima degli habitat"
+    assert "STORM_RING" in draw and "beacon_color" not in draw and 'b["color"]' not in draw, "habitat senza colori dei fari, tempeste in rosso"
     hud = read("src/hud_controller.gd")
     assert "func setup(player_node: Node3D, camera_node: Camera3D, station_nodes: Array, cells: Array = [], organism_nodes: Array = []) -> void" in hud
     assert "organisms, get_selected_target())" in func_body(hud, "_update_radar")

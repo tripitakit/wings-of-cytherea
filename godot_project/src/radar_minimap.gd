@@ -242,56 +242,63 @@ func _draw() -> void:
 	draw_line(center + Vector2(-r, 0.0), center + Vector2(r, 0.0), SCREEN_LINE, 1.0)
 	draw_line(center + Vector2(0.0, -r), center + Vector2(0.0, r), SCREEN_LINE, 1.0)
 
-	# Celle meteo.
+	# Correnti (sfondo tenue) prima, poi le tempeste in rosso sopra.
 	for c in last_cell_blips:
-		var col: Color = CELL_COLORS.get(c["kind"], Color(1, 1, 1, 0.2))
-		var rad := clampf(float(c["radius_px"]), 3.0, r)
-		var pos: Vector2 = center + c["offset"]
-		if not bool(c["clamped"]):
-			draw_circle(pos, rad, col)
-			draw_arc(pos, rad, 0.0, TAU, 24, Color(col, 0.8), 1.0, true)
+		if bool(c["clamped"]) or str(c["kind"]) == "storm_vortex":
+			continue
+		var cpos: Vector2 = center + c["offset"]
+		var crad := clampf(float(c["radius_px"]), 3.0, r)
+		_draw_dashed_ring(cpos, crad, CURRENT_COLOR, 1.0, 14)
+		_draw_current_arrow(cpos, str(c["kind"]) == "updraft")
+	for c in last_cell_blips:
+		if bool(c["clamped"]) or str(c["kind"]) != "storm_vortex":
+			continue
+		var spos: Vector2 = center + c["offset"]
+		var srad := clampf(float(c["radius_px"]), 3.0, r)
+		draw_circle(spos, srad, STORM_FILL)
+		_draw_dashed_ring(spos, srad, STORM_RING, 2.0, 16)
+		_draw_bolt(spos, minf(srad, 10.0))
 
 	# Nord (ruota con il muso).
 	var north := rotate_world_dir(Vector2(0.0, -1.0), _heading_deg) * (r - 8.0)
 	if font != null:
 		draw_string(font, center + north + Vector2(-4.0, 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, BRASS.lightened(0.3))
 
-	# Freccia del vento di super-rotazione.
+	# Freccia del vento di super-rotazione (sottile, in secondo piano).
 	if _wind_speed > 0.0:
 		var dir := wind_offset.normalized() if wind_offset.length_squared() > 0.0 else Vector2.RIGHT
 		var base := center - dir * (r * 0.75)
 		var tip := base + dir * clampf(_wind_speed / 108.0, 0.2, 1.0) * r * 0.5
-		var wc := Color(0.9, 0.95, 1.0, 0.75)
-		draw_line(base, tip, wc, 2.0)
-		draw_line(tip, tip - dir.rotated(0.5) * 7.0, wc, 2.0)
-		draw_line(tip, tip - dir.rotated(-0.5) * 7.0, wc, 2.0)
+		var wc := Color(0.9, 0.95, 1.0, 0.5)
+		draw_line(base, tip, wc, 1.5)
+		draw_line(tip, tip - dir.rotated(0.5) * 6.0, wc, 1.5)
+		draw_line(tip, tip - dir.rotated(-0.5) * 6.0, wc, 1.5)
 
-	# Organismi (sotto gli habitat, che restano sempre leggibili sopra).
+	# Organismi: puntini spenti (sotto gli habitat).
 	for o in last_organism_blips:
 		if bool(o["clamped"]):
 			continue
-		var opos: Vector2 = center + o["offset"]
-		var ocol: Color = o["color"]
-		var px := organism_blip_px(float(o["radius_m"]))
-		if str(o["kind"]) == "harvester":
-			var diamond := PackedVector2Array([
-				opos + Vector2(0.0, -px - 1.0), opos + Vector2(px + 1.0, 0.0),
-				opos + Vector2(0.0, px + 1.0), opos + Vector2(-px - 1.0, 0.0)])
-			draw_colored_polygon(diamond, ocol)
-			diamond.append(diamond[0])
-			draw_polyline(diamond, BRASS, 1.0, true)
-		else:
-			draw_circle(opos, px, ocol)
+		draw_circle(center + o["offset"], organism_blip_px(float(o["radius_m"])) * 0.6, o["color"])
 
-	# Habitat.
+	# Habitat: esagoni chiari tutti uguali, freccia di quota, nome dei piu' vicini.
 	for b in last_blips:
 		var pos: Vector2 = center + b["offset"]
-		var col: Color = b["color"]
-		draw_circle(pos, 4.5, col)
 		if bool(b["clamped"]):
-			draw_arc(pos, 6.5, 0.0, TAU, 16, col, 1.0, true)
-		if font != null:
-			draw_string(font, pos + Vector2(6.0, -4.0), str(b["delta_glyph"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+			var out := (b["offset"] as Vector2).normalized() if (b["offset"] as Vector2).length_squared() > 0.0 else Vector2.UP
+			_draw_triangle(center + out * (r - 4.0), out, 4.0, Color(HAB_COLOR, 0.6))
+			continue
+		_draw_hexagon(pos, 5.0)
+		var glyph := str(b["delta_glyph"])
+		if glyph == "^":
+			_draw_triangle(pos + Vector2(9.0, 0.0), Vector2.UP, 3.5, ALT_UP_COLOR)
+		elif glyph == "v":
+			_draw_triangle(pos + Vector2(9.0, 0.0), Vector2.DOWN, 3.5, ALT_DOWN_COLOR)
+		if bool(b.get("label", false)) and font != null:
+			var label := str(b["name"])
+			if label.length() > 14:
+				label = label.substr(0, 14)
+			draw_string_outline(font, pos + Vector2(-6.0, 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0.0, 0.0, 0.0, 0.8))
+			draw_string(font, pos + Vector2(-6.0, 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, HAB_COLOR)
 
 	# Mirino dorato a 4 tacche sul bersaglio selezionato (anche se clampato sul bordo).
 	if not last_selected_blip.is_empty():
@@ -305,3 +312,42 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([
 		center + Vector2(0.0, -7.0), center + Vector2(5.0, 5.0), center + Vector2(-5.0, 5.0)
 	]), Color(1.0, 0.85, 0.5))
+
+
+# --- Primitive di disegno ---------------------------------------------------------------
+
+func _draw_hexagon(pos: Vector2, rad: float) -> void:
+	var pts := PackedVector2Array()
+	for k in 6:
+		var a := PI / 6.0 + TAU * float(k) / 6.0
+		pts.append(pos + Vector2(cos(a), sin(a)) * rad)
+	draw_colored_polygon(pts, HAB_FILL)
+	pts.append(pts[0])
+	draw_polyline(pts, HAB_COLOR, 1.5, true)
+
+
+## Triangolo pieno con la punta verso `dir`.
+func _draw_triangle(pos: Vector2, dir: Vector2, rad: float, col: Color) -> void:
+	var side := Vector2(-dir.y, dir.x)
+	draw_colored_polygon(PackedVector2Array([pos + dir * rad, pos - dir * rad * 0.6 + side * rad, pos - dir * rad * 0.6 - side * rad]), col)
+
+
+func _draw_dashed_ring(pos: Vector2, rad: float, col: Color, width: float, dashes: int) -> void:
+	var step := TAU / float(dashes)
+	for k in dashes:
+		var a0 := step * float(k)
+		draw_arc(pos, rad, a0, a0 + step * 0.6, 4, col, width, true)
+
+
+func _draw_bolt(pos: Vector2, size_px: float) -> void:
+	var s := size_px / 10.0
+	draw_polyline(PackedVector2Array([pos + Vector2(-3.0, -9.0) * s, pos + Vector2(2.0, -1.5) * s,
+		pos + Vector2(-2.0, 0.5) * s, pos + Vector2(3.0, 9.0) * s]), BOLT_COLOR, 2.0, true)
+
+
+## Freccia tenue: su per le correnti ascendenti, giu' per le discendenti.
+func _draw_current_arrow(pos: Vector2, up: bool) -> void:
+	var d := Vector2.UP if up else Vector2.DOWN
+	draw_line(pos - d * 5.0, pos + d * 5.0, CURRENT_COLOR, 1.5)
+	draw_line(pos + d * 5.0, pos + d * 1.5 + Vector2(3.0, 0.0), CURRENT_COLOR, 1.5)
+	draw_line(pos + d * 5.0, pos + d * 1.5 - Vector2(3.0, 0.0), CURRENT_COLOR, 1.5)
