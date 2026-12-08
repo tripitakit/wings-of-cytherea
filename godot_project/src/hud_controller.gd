@@ -421,6 +421,16 @@ func _update_alarms(data: Dictionary) -> void:
 		alarms.append("WINGS BROKEN - deploy balloon [B] & dock at habitat")
 	elif state == STATE_FLYING and float(data.get("wing_integrity", 100.0)) < 60.0:
 		alarms.append("WING DAMAGE (%.0f%%) - repair at habitat" % float(data.get("wing_integrity", 100.0)))
+	# Motore colpito dai fulmini: morto > spegnimento in corso > danneggiato.
+	if state == STATE_FLYING:
+		var engine := float(data.get("engine_integrity", 100.0))
+		var flameout := float(data.get("engine_flameout_s", 0.0))
+		if bool(data.get("engine_dead", false)):
+			alarms.append("ENGINE DEAD - glide or balloon [B] to a habitat")
+		elif flameout > 0.0:
+			alarms.append("LIGHTNING STRIKE - ENGINE FLAMEOUT %ds" % ceili(flameout))
+		elif engine < 99.5:
+			alarms.append("ENGINE %.0f%% - repair at a habitat" % engine)
 	if bool(data.get("stalled", false)):
 		alarms.append("RAREFACTION STALL - descend")
 	elif state == STATE_FLYING and bool(data.get("is_stalled_aoa", false)):

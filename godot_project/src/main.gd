@@ -79,6 +79,7 @@ func _ready() -> void:
 
 	player.call("setup", atmosphere, weather)
 	player.connect("lightning_struck", _on_lightning_struck)
+	player.connect("lightning_hit", _on_lightning_hit)
 	player.connect("telemetry_updated", _on_telemetry)
 	player.connect("hud_message", Callable(hud, "show_message"))
 	player.connect("died", _on_player_died)
@@ -145,6 +146,15 @@ func _on_telemetry(data: Dictionary) -> void:
 	hud.call("on_telemetry", data)
 	chase_camera.call("update_from_telemetry", data)
 	audio.call("update_from_telemetry", data)
+
+
+## Fulmine sul pilota o deviato dal chaff: messaggio al centro dell'HUD.
+func _on_lightning_hit(result: Dictionary) -> void:
+	if bool(result.get("deflected", false)):
+		hud.call("show_message", "CHAFF DEFLECTED A LIGHTNING STRIKE", Color(1.0, 0.84, 0.35))
+	elif bool(result.get("hit", false)):
+		hud.call("show_message", "STRUCK BY LIGHTNING - wings -%.0f%%, engine -%.0f%%" % [
+			float(result.get("wing_damage", 0.0)), float(result.get("engine_damage", 0.0))], Color(1.0, 0.4, 0.3))
 
 
 ## Lampo subito, tuono ritardato in base alla distanza (velocita' del suono).

@@ -92,6 +92,7 @@ var balloon_active: bool = false
 var suit_heat: float = 0.0
 var acid_wear: float = 0.0
 var wing_integrity: float = 100.0
+var engine_integrity: float = 100.0
 
 
 func _ready() -> void:
@@ -122,6 +123,7 @@ func update_from_telemetry(data: Dictionary) -> void:
 	suit_heat = clampf(_num(data.get("suit_heat", 0.0), 0.0), 0.0, 100.0)
 	acid_wear = clampf(_num(data.get("acid_wear", 0.0), 0.0), 0.0, 100.0)
 	wing_integrity = clampf(_num(data.get("wing_integrity", 100.0), 100.0), 0.0, 100.0)
+	engine_integrity = clampf(_num(data.get("engine_integrity", 100.0), 100.0), 0.0, 100.0)
 	queue_redraw()
 
 
@@ -299,6 +301,8 @@ func _draw_gauges(font: Font) -> void:
 			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, TEXT)
 		draw_string(font, Vector2(PRESSURE_TEXT_X - 40.0, FLIGHT_ROW2_Y + 20.0), "WINGS %.0f%%" % wing_integrity,
 			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, wing_status_color(wing_integrity))
+		draw_string(font, Vector2(PRESSURE_TEXT_X - 40.0, FLIGHT_ROW2_Y + 34.0), "ENGINE %.0f%%" % engine_integrity,
+			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, wing_status_color(engine_integrity))
 
 
 ## Colore della lettura WINGS: verde >= 75%, ambra >= 40%, rosso sotto (e a rottura).

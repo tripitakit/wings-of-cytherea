@@ -187,6 +187,7 @@ func _process(_delta: float) -> bool:
 		_run("first_person_camera_in_scene", _test_first_person_scene)
 		_run("wing_damage_in_scene", _test_wing_damage_scene)
 		_run("lightning_hit_in_scene", _test_lightning_hit_scene)
+		_run("lightning_hit_hud", _test_lightning_hit_hud)
 		_run("scene_performance_budget", _test_scene_performance_budget)
 		_run("habitat_lod_physics_and_animation", _test_habitat_lod)
 		_run("organism_lod_physics_and_animation", _test_organism_lod)
@@ -5039,6 +5040,36 @@ func _test_lightning_hit_scene() -> void:
 	suit.reset()
 	player.global_position = saved_pos
 	player.call("launch")
+
+
+func _test_lightning_hit_hud() -> void:
+	var hud := _scene.get_node("HUD")
+	var alarm: Label = hud.get("_alarm_label")
+	var base := {"state": 1, "atmo": {"zone_name": "TEMPERATE"}, "engine_integrity": 85.0, "engine_flameout_s": 3.2, "engine_dead": false}
+	hud.call("_update_alarms", base)
+	_check(alarm.text.contains("LIGHTNING STRIKE - ENGINE FLAMEOUT 4s"), "allarme spegnimento con conto alla rovescia")
+	var damaged := base.duplicate()
+	damaged["engine_flameout_s"] = 0.0
+	hud.call("_update_alarms", damaged)
+	_check(alarm.text.contains("ENGINE 85% - repair at a habitat") and not alarm.text.contains("FLAMEOUT"), "allarme motore danneggiato")
+	var dead := base.duplicate()
+	dead["engine_integrity"] = 0.0
+	dead["engine_dead"] = true
+	hud.call("_update_alarms", dead)
+	_check(alarm.text.contains("ENGINE DEAD - glide or balloon [B] to a habitat") and not alarm.text.contains("FLAMEOUT"), "allarme motore morto")
+	var healthy := {"state": 1, "atmo": {"zone_name": "TEMPERATE"}, "engine_integrity": 100.0, "engine_flameout_s": 0.0, "engine_dead": false}
+	hud.call("_update_alarms", healthy)
+	_check(not alarm.text.contains("ENGINE"), "nessun allarme col motore integro")
+	var dash: Control = hud.get("cockpit_dashboard")
+	dash.call("update_from_telemetry", damaged)
+	_approx(float(dash.get("engine_integrity")), 85.0, 0.001, "ENGINE sul cruscotto")
+	dash.call("update_from_telemetry", {"state": 1, "atmo": {}})
+	_approx(float(dash.get("engine_integrity")), 100.0, 0.001, "ENGINE di default 100")
+	var msg: Label = hud.get("_message_label")
+	_scene.call("_on_lightning_hit", {"deflected": true})
+	_check(msg.text == "CHAFF DEFLECTED A LIGHTNING STRIKE", "messaggio del chaff")
+	_scene.call("_on_lightning_hit", {"hit": true, "wing_damage": 24.4, "engine_damage": 15.0})
+	_check(msg.text.contains("STRUCK BY LIGHTNING") and msg.text.contains("wings -24%") and msg.text.contains("engine -15%"), "messaggio del colpo")
 
 
 func _test_wing_damage_scene() -> void:
