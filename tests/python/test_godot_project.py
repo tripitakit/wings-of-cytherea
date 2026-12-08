@@ -48,6 +48,7 @@ SPEC_SCRIPTS = {
     "src/mission_system.gd": ("MissionSystem", "RefCounted"),
     "src/station_terminal.gd": ("StationTerminal", "Control"),
     "src/upgrade_card.gd": ("UpgradeCard", "PanelContainer"),
+    "src/nav_terminal.gd": ("NavTerminal", "Control"),
     "tests/test_runner.gd": (None, "SceneTree"),
 }
 

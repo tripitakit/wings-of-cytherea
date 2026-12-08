@@ -29,6 +29,7 @@ const HabitatStationScript := preload("res://src/habitat_station.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
 const UpgradeCardScript := preload("res://src/upgrade_card.gd")
+const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -122,6 +123,7 @@ func _initialize() -> void:
 	_run("engine_overdrive_thrust_plus_20", _test_engine_overdrive_physics)
 	_run("upgrade_suit_and_radar_modifiers", _test_upgrade_suit_radar)
 	_run("upgrade_card_helpers", _test_upgrade_card_helpers)
+	_run("nav_terminal_helpers", _test_nav_terminal_helpers)
 
 	var packed: PackedScene = load(MAIN_SCENE_PATH)
 	_current = "main_scene_loads"
@@ -5540,6 +5542,55 @@ func _test_upgrade_card_helpers() -> void:
 	card.start_flash()
 	_check(card.is_processing() and card.is_flashing(), "il lampeggio accende _process")
 	card.free()
+
+
+func _nav_stub(src: GDScript, nm: String, pos: Vector3, props: Dictionary) -> Node3D:
+	var n := Node3D.new()
+	n.set_script(src)
+	n.name = nm
+	n.position = pos
+	for k: String in props:
+		n.set(k, props[k])
+	return n
+
+
+func _test_nav_terminal_helpers() -> void:
+	var N := NavTerminalScript
+	_check(N.format_distance(820.4) == "820 m" and N.format_distance(1400.0) == "1.4 km" and N.format_distance(999.4) == "999 m", "format_distance")
+	var hab_src := GDScript.new()
+	hab_src.source_code = "extends Node3D\nvar habitat_id: String = \"\"\nvar display_name: String = \"\"\nvar alt_km: float = 50.0\nvar market_type: String = \"\"\n"
+	hab_src.reload()
+	var fauna_src := GDScript.new()
+	fauna_src.source_code = "extends Node3D\nvar organism_kind: String = \"\"\nvar display_name: String = \"\"\nvar alt_km: float = 50.0\n"
+	fauna_src.reload()
+	var near := _nav_stub(hab_src, "Near", Vector3(100, 0, 0), {"habitat_id": "near_id", "display_name": "Near", "market_type": "legal"})
+	var far := _nav_stub(hab_src, "Far", Vector3(0, 0, 3000), {"habitat_id": "far_id", "display_name": "Far", "alt_km": 55.0, "market_type": "illegal"})
+	var plain := _nav_stub(hab_src, "Plain", Vector3(-500, 0, 0), {"habitat_id": "plain_id", "display_name": "Plain"})
+	var herd := _nav_stub(fauna_src, "Herd", Vector3(0, 0, 200), {"organism_kind": "harvester", "display_name": "Herd"})
+	var gone := _nav_stub(hab_src, "Gone", Vector3.ZERO, {"habitat_id": "gone_id"})
+	gone.free()
+	var targets: Array = [near, far, herd, plain, gone, null]
+	var rows: Array = N.build_rows(targets, Vector3.ZERO, 50.0, "far_id", false)
+	_check(rows.size() == 3, "3 habitat (nodi liberati e null saltati)")
+	if rows.size() == 3:
+		_check(rows[0]["node"] == far and rows[1]["node"] == near and rows[2]["node"] == plain, "obiettivo in cima, poi per distanza")
+		_check(bool(rows[0]["objective"]) and not bool(rows[1]["objective"]), "solo l'obiettivo ha la stella")
+		_check(rows[0]["detail"] == "Black Market" and rows[1]["detail"] == "Legal Market" and rows[2]["detail"] == "", "mercati")
+		_check(rows[0]["glyph"] == "^" and rows[1]["glyph"] == "=", "frecce di quota")
+		_check(is_equal_approx(float(rows[1]["distance_m"]), 100.0) and rows[1]["name"] == "Near", "distanza e nome")
+	rows = N.build_rows(targets, Vector3.ZERO, 50.0, "", false)
+	_check(rows.size() == 3 and rows[0]["node"] == near and rows[1]["node"] == plain and rows[2]["node"] == far, "senza contratto: solo per distanza")
+	var any_obj := false
+	for r: Dictionary in rows:
+		any_obj = any_obj or bool(r["objective"])
+	_check(not any_obj, "senza contratto: nessuna stella")
+	rows = N.build_rows(targets, Vector3.ZERO, 50.0, "missing_id", false)
+	_check(rows.size() == 3 and rows[0]["node"] == near, "obiettivo assente: nessun crash")
+	rows = N.build_rows(targets, Vector3.ZERO, 50.0, "far_id", true)
+	_check(rows.size() == 1 and rows[0]["node"] == herd and rows[0]["detail"] == "Harvester herd", "fauna: branco di harvester")
+	_check(N.tab_from_key(KEY_KP_2, 0) == N.TAB_FAUNA and N.tab_from_key(0, KEY_1) == N.TAB_HABITATS and N.tab_from_key(KEY_3, 0) == "", "tab_from_key")
+	for n: Node3D in [near, far, plain, herd]:
+		n.free()
 
 
 func _terminal_labels(node: Node, out: PackedStringArray) -> void:
