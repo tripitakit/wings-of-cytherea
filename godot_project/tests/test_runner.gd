@@ -1728,12 +1728,27 @@ func _test_radar_projection() -> void:
 	_check(R.label_flags(bl, 3) == [true, true, false, true, false], "etichette ai 3 piu' vicini in portata")
 	_check(R.label_flags([{"distance_m": 10.0, "clamped": false}], 3) == [true] and R.label_flags([], 3).is_empty(), "meno di 3 habitat")
 	_check(R.label_flags([{"distance_m": 10.0, "clamped": true}], 3) == [false], "clampato mai etichettato")
+	_check(R.label_flags([{"distance_m": 20.0, "clamped": false, "offset": Vector2(3.0, 0.0)}, {"distance_m": 300.0, "clamped": false, "offset": Vector2(20.0, 0.0)}], 3) == [false, true],
+		"habitat sotto l'icona del pilota senza etichetta")
+	_check(R.label_origin(Vector2(30.0, 0.0), 60.0).x + 60.0 <= 30.0 - 6.0, "etichetta a sinistra dell'habitat se e' a destra del centro")
+	_check(R.label_origin(Vector2(-30.0, 0.0), 60.0).x >= -30.0 + 6.0, "etichetta a destra dell'habitat se e' a sinistra del centro")
+	var cells: Array = [
+		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -1500.0), "radius_m": 180.0},
+		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -2000.0), "radius_m": 180.0},
+		{"kind": "updraft", "pos_xz": Vector2(0.0, -1500.0), "radius_m": 180.0},
+	]
+	var rc := R.new()
+	rc.update_radar(Vector3.ZERO, 0.0, [], cells)
+	var cb: Array = rc.last_cell_blips
+	_check(bool(cb[0]["clamped"]) and bool(cb[0]["edge_in_range"]), "tempesta col bordo in portata segnalata sul bordo")
+	_check(not bool(cb[1]["edge_in_range"]) and not bool(cb[2]["edge_in_range"]), "tempesta lontana e correnti: nessun segnale sul bordo")
+	rc.free()
 	_check(R.is_red(R.STORM_RING) and R.is_red(R.STORM_FILL) and R.is_red(R.CELL_COLORS["storm_vortex"]), "tempeste in rosso")
 	for col: Color in [R.HAB_COLOR, R.ALT_UP_COLOR, R.ALT_DOWN_COLOR, R.CURRENT_COLOR, R.FLOATER_BLIP_COLOR, R.HARVESTER_BLIP_COLOR,
 			R.CELL_COLORS["updraft"], R.CELL_COLORS["downdraft"], R.BOLT_COLOR]:
 		_check(not R.is_red(col), "solo le tempeste sono rosse (%s)" % col)
 	var near := Node3D.new()
-	near.position = Vector3(100.0, 0.0, 0.0)
+	near.position = Vector3(300.0, 0.0, 0.0)
 	var far_hab := Node3D.new()
 	far_hab.position = Vector3(0.0, 0.0, 3000.0)
 	var rr := R.new()

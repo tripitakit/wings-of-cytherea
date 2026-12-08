@@ -37,6 +37,10 @@ const FLOATER_BLIP_COLOR: Color = Color(0.48, 0.54, 0.35, 0.6)
 const HARVESTER_BLIP_COLOR: Color = Color(0.42, 0.55, 0.52, 0.6)
 ## Habitat in portata con il nome scritto accanto (i piu' vicini).
 const LABEL_COUNT: int = 3
+## Sotto questa distanza dal centro (px) l'habitat sta sotto l'icona del pilota: niente nome
+## (lo dice gia' l'etichetta TARGET dell'HUD).
+const LABEL_MIN_CENTER_PX: float = 10.0
+const LABEL_FONT_SIZE: int = 9
 const ORGANISM_BLIP_MIN_PX: float = 1.8
 const ORGANISM_BLIP_MAX_PX: float = 4.0
 
@@ -121,6 +125,9 @@ func update_radar(
 			"offset": proj["offset"],
 			"clamped": proj["clamped"],
 			"radius_px": float(c.get("radius_m", 100.0)) * RADAR_RADIUS_PX / range_m,
+			# Tempesta col centro fuori portata ma il bordo dentro: segnalata sul bordo del radar.
+			"edge_in_range": bool(proj["clamped"]) and str(c.get("kind", "")) == "storm_vortex"
+				and float(proj["distance_m"]) - float(c.get("radius_m", 100.0)) <= range_m,
 		})
 
 	last_organism_blips.clear()
@@ -167,12 +174,22 @@ static func label_flags(blips: Array, count: int) -> Array:
 	for i in blips.size():
 		flags.append(false)
 		var b: Dictionary = blips[i]
-		if not bool(b.get("clamped", false)):
-			inside.append(i)
+		var off: Variant = b.get("offset", null)
+		if bool(b.get("clamped", false)) or (off is Vector2 and (off as Vector2).length() < LABEL_MIN_CENTER_PX):
+			continue
+		inside.append(i)
 	inside.sort_custom(func(a: int, b: int) -> bool: return float(blips[a]["distance_m"]) < float(blips[b]["distance_m"]))
 	for k in mini(count, inside.size()):
 		flags[inside[k]] = true
 	return flags
+
+
+## Origine del nome (relativa al centro del radar): sotto l'habitat, verso il centro dello
+## schermo del radar, cosi' non esce dal bordo destro dello schermo.
+static func label_origin(offset: Vector2, text_width: float) -> Vector2:
+	if offset.x > 0.0:
+		return Vector2(offset.x - 8.0 - text_width, offset.y + 15.0)
+	return Vector2(offset.x + 8.0, offset.y + 15.0)
 
 
 ## Rosso "da tempesta": riservato alle celle temporalesche.
@@ -251,6 +268,10 @@ func _draw() -> void:
 		_draw_dashed_ring(cpos, crad, CURRENT_COLOR, 1.0, 14)
 		_draw_current_arrow(cpos, str(c["kind"]) == "updraft")
 	for c in last_cell_blips:
+		if bool(c.get("edge_in_range", false)):
+			var a := (c["offset"] as Vector2).angle()
+			draw_arc(center, r - 2.0, a - 0.22, a + 0.22, 8, STORM_RING, 4.0, true)
+			continue
 		if bool(c["clamped"]) or str(c["kind"]) != "storm_vortex":
 			continue
 		var spos: Vector2 = center + c["offset"]
@@ -293,12 +314,6 @@ func _draw() -> void:
 			_draw_triangle(pos + Vector2(9.0, 0.0), Vector2.UP, 3.5, ALT_UP_COLOR)
 		elif glyph == "v":
 			_draw_triangle(pos + Vector2(9.0, 0.0), Vector2.DOWN, 3.5, ALT_DOWN_COLOR)
-		if bool(b.get("label", false)) and font != null:
-			var label := str(b["name"])
-			if label.length() > 14:
-				label = label.substr(0, 14)
-			draw_string_outline(font, pos + Vector2(-6.0, 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0.0, 0.0, 0.0, 0.8))
-			draw_string(font, pos + Vector2(-6.0, 15.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, HAB_COLOR)
 
 	# Mirino dorato a 4 tacche sul bersaglio selezionato (anche se clampato sul bordo).
 	if not last_selected_blip.is_empty():
@@ -312,6 +327,19 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([
 		center + Vector2(0.0, -7.0), center + Vector2(5.0, 5.0), center + Vector2(-5.0, 5.0)
 	]), Color(1.0, 0.85, 0.5))
+
+	# Nomi dei piu' vicini per ultimi: sopra pilota, mirino e tempeste, con contorno scuro.
+	if font != null:
+		for b in last_blips:
+			if not bool(b.get("label", false)):
+				continue
+			var label := str(b["name"])
+			if label.length() > 14:
+				label = label.substr(0, 13) + "."
+			var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE).x
+			var at := center + label_origin(b["offset"], w)
+			draw_string_outline(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, 3, Color(0.0, 0.0, 0.0, 0.85))
+			draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, HAB_COLOR)
 
 
 # --- Primitive di disegno ---------------------------------------------------------------
