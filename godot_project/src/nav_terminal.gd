@@ -18,7 +18,9 @@ const TAB_FAUNA: String = "fauna"
 const PANEL_SIZE: Vector2 = Vector2(780.0, 560.0)
 const FONT_SIZE: int = 14
 const ROW_HEIGHT: float = 30.0
-const STAR_INDENT: String = "      "
+const STAR_COLUMN_PX: float = 30.0
+## Larghezze minime delle colonne: nome, quota, distanza (il dettaglio prende il resto).
+const COLUMN_WIDTHS: Array = [300.0, 120.0, 90.0]
 const TITLE_COLOR: Color = Color(1.0, 0.84, 0.35)
 const TEXT_COLOR: Color = Color(0.95, 0.93, 0.85)
 const DIM_COLOR: Color = Color(0.6, 0.58, 0.52)
@@ -274,9 +276,6 @@ func _row_button(r: Dictionary, selected: Node3D) -> Button:
 	var node: Node3D = r["node"]
 	var b := Button.new()
 	b.name = "Row_%s" % node.name
-	b.text = "%s%s   %.1f km %s   %s   %s" % [STAR_INDENT, str(r["name"]), float(r["alt_km"]), str(r["glyph"]),
-		format_distance(float(r["distance_m"])), str(r["detail"])]
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(0.0, ROW_HEIGHT)
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
@@ -284,6 +283,26 @@ func _row_button(r: Dictionary, selected: Node3D) -> Button:
 	b.add_theme_font_size_override("font_size", FONT_SIZE)
 	b.add_theme_color_override("font_pressed_color", TITLE_COLOR)
 	b.pressed.connect(choose.bind(node))
+	# Colonne allineate: nome (oro se e' il bersaglio attuale), quota con freccia, distanza, dettaglio.
+	var cols := HBoxContainer.new()
+	cols.name = "Cols"
+	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cols.add_theme_constant_override("separation", 8)
+	b.add_child(cols)
+	cols.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cols.offset_left = STAR_COLUMN_PX
+	var texts: Array = [str(r["name"]), "%.1f km %s" % [float(r["alt_km"]), str(r["glyph"])],
+		format_distance(float(r["distance_m"])), str(r["detail"])]
+	for i in texts.size():
+		var col_color := TITLE_COLOR if node == selected else (TEXT_COLOR if i < 3 else DIM_COLOR)
+		var l := _make_label(str(texts[i]), FONT_SIZE, col_color)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if i < COLUMN_WIDTHS.size():
+			l.custom_minimum_size = Vector2(float(COLUMN_WIDTHS[i]), 0.0)
+			l.clip_text = true
+		else:
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(l)
 	var star := Control.new()
 	star.name = "Star"
 	star.mouse_filter = Control.MOUSE_FILTER_IGNORE

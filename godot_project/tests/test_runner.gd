@@ -5811,6 +5811,8 @@ func _test_nav_terminal_scene() -> void:
 	_check(str(first.name) == "Row_%s" % windward.name, "obiettivo del contratto in cima")
 	var star := first.get_node_or_null("Star")
 	_check(star != null and bool(star.get_meta("objective", false)), "stella sull'obiettivo")
+	var cols := first.get_node_or_null("Cols")
+	_check(cols != null and cols.get_child_count() == 4 and (cols.get_child(0) as Label).text == "Windward Rest", "riga in 4 colonne: nome, quota, distanza, dettaglio")
 	nav.close_nav()
 	# Attraccati con il terminale [M] aperto: [T] ignorato.
 	player.call("dock_at", windward, true)
