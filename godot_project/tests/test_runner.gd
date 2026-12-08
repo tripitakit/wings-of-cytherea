@@ -28,6 +28,7 @@ const PlayerControllerScript := preload("res://src/player_controller.gd")
 const HabitatStationScript := preload("res://src/habitat_station.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
+const UpgradeCardScript := preload("res://src/upgrade_card.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -120,6 +121,7 @@ func _initialize() -> void:
 	_run("market_upgrades_and_modifiers", _test_market_upgrades)
 	_run("engine_overdrive_thrust_plus_20", _test_engine_overdrive_physics)
 	_run("upgrade_suit_and_radar_modifiers", _test_upgrade_suit_radar)
+	_run("upgrade_card_helpers", _test_upgrade_card_helpers)
 
 	var packed: PackedScene = load(MAIN_SCENE_PATH)
 	_current = "main_scene_loads"
@@ -5515,6 +5517,27 @@ func _test_market_habitats_scene() -> void:
 	for st: Node3D in _scene.get_node("Habitats").get_children():
 		if st != legal and st != illegal:
 			_check(str(st.get("market_type")) == "", "%s: nessun mercato" % st.name)
+
+
+func _test_upgrade_card_helpers() -> void:
+	var C := UpgradeCardScript
+	_check(C.card_state(false, 250, 250) == C.STATE_BUY, "crediti esatti = buy")
+	_check(C.card_state(false, 249, 250) == C.STATE_POOR, "un credito in meno = poor")
+	_check(C.card_state(true, 0, 250) == C.STATE_INSTALLED, "installato vince sui crediti")
+	_check(C.button_text(C.STATE_POOR, 230, 250) == "NEED 20 CR", "NEED 20 CR")
+	_check(C.button_text(C.STATE_BUY, 300, 250) == "BUY" and C.button_text(C.STATE_INSTALLED, 0, 250) == "INSTALLED", "testi bottone")
+	var l: Array = C.effect_lines({"thrust_mult": 1.2})
+	_check(l.size() == 1 and l[0]["text"] == "+20% thrust" and not l[0]["harmful"], "+20% thrust")
+	l = C.effect_lines({"thrust_mult": 1.15, "acid_wear_mult": 1.1})
+	_check(l.size() == 2 and l[0]["text"] == "+10% acid wear" and l[0]["harmful"] and l[1]["text"] == "+15% thrust" and not l[1]["harmful"], "governor: usura acida in rosso")
+	_check(C.effect_lines({"acid_wear_mult": 0.75})[0]["text"] == "-25% acid wear", "-25% acid wear")
+	_check(C.effect_lines({"weapon_installed": true})[0]["text"] == "Weapon installed", "arma")
+	_check(C.effect_lines({}).is_empty() and C.effect_lines({"mystery": 2.0}).is_empty(), "effetti vuoti/sconosciuti")
+	var card: UpgradeCard = C.new()
+	card.setup({"id": "x_test", "category": "nonsense", "name": "Test", "cost": 10, "market": "legal", "effects": {}}, C.STATE_POOR, 0, false)
+	_check(card.name == "Upgrade_x_test" and card.find_child("Buy_x_test", true, false) != null and card.find_child("Icon", true, false) != null, "nodi della scheda")
+	_check((card.find_child("Buy_x_test", true, false) as Button).disabled, "poor: bottone disattivato")
+	card.free()
 
 
 func _terminal_labels(node: Node, out: PackedStringArray) -> void:
