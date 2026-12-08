@@ -17,14 +17,26 @@ const BRASS: Color = Color(0.85, 0.66, 0.3)
 const BRASS_DARK: Color = Color(0.45, 0.32, 0.14)
 const SCREEN_BG: Color = Color(0.06, 0.09, 0.07, 0.88)
 const SCREEN_LINE: Color = Color(0.45, 0.85, 0.55, 0.45)
+## Tavolozza di leggibilita': in primo piano habitat (chiari, tutti uguali) e tempeste (l'unico
+## rosso); correnti e organismi restano uno sfondo tenue.
+const HAB_COLOR: Color = Color(0.95, 0.9, 0.77)
+const HAB_FILL: Color = Color(0.1, 0.07, 0.03)
+const ALT_UP_COLOR: Color = Color(0.5, 0.82, 1.0)
+const ALT_DOWN_COLOR: Color = Color(1.0, 0.62, 0.42)
+const STORM_FILL: Color = Color(0.75, 0.22, 0.17, 0.28)
+const STORM_RING: Color = Color(1.0, 0.35, 0.24)
+const BOLT_COLOR: Color = Color(1.0, 0.83, 0.3)
+const CURRENT_COLOR: Color = Color(0.54, 0.63, 0.69, 0.5)
 const CELL_COLORS: Dictionary = {
-	"storm_vortex": Color(0.75, 0.45, 1.0, 0.35),
-	"updraft": Color(0.4, 1.0, 0.55, 0.28),
-	"downdraft": Color(1.0, 0.35, 0.25, 0.3),
+	"storm_vortex": STORM_FILL,
+	"updraft": CURRENT_COLOR,
+	"downdraft": CURRENT_COLOR,
 }
-## Organismi: cerchietti verde-oliva (wild floater) e rombi verde-acqua bordati d'ottone (harvester).
-const FLOATER_BLIP_COLOR: Color = Color(0.6, 0.78, 0.28, 0.9)
-const HARVESTER_BLIP_COLOR: Color = Color(0.3, 0.9, 0.8, 0.95)
+## Organismi: puntini spenti (sfondo).
+const FLOATER_BLIP_COLOR: Color = Color(0.48, 0.54, 0.35, 0.6)
+const HARVESTER_BLIP_COLOR: Color = Color(0.42, 0.55, 0.52, 0.6)
+## Habitat in portata con il nome scritto accanto (i piu' vicini).
+const LABEL_COUNT: int = 3
 const ORGANISM_BLIP_MIN_PX: float = 1.8
 const ORGANISM_BLIP_MAX_PX: float = 4.0
 
@@ -93,6 +105,10 @@ func update_radar(
 			"color": color if color is Color else Color.WHITE,
 		})
 
+	var flags := label_flags(last_blips, LABEL_COUNT)
+	for i in last_blips.size():
+		(last_blips[i] as Dictionary)["label"] = flags[i]
+
 	last_cell_blips.clear()
 	for c in weather_cells:
 		if not (c is Dictionary):
@@ -142,6 +158,26 @@ func update_radar(
 	# Il vento di super-rotazione soffia verso +X (Est): direzione nel riferimento del radar.
 	wind_offset = rotate_world_dir(Vector2(1.0, 0.0), _heading_deg)
 	queue_redraw()
+
+
+## Flag paralleli ai blip: true per i `count` piu' vicini tra quelli dentro la portata.
+static func label_flags(blips: Array, count: int) -> Array:
+	var flags: Array = []
+	var inside: Array = []
+	for i in blips.size():
+		flags.append(false)
+		var b: Dictionary = blips[i]
+		if not bool(b.get("clamped", false)):
+			inside.append(i)
+	inside.sort_custom(func(a: int, b: int) -> bool: return float(blips[a]["distance_m"]) < float(blips[b]["distance_m"]))
+	for k in mini(count, inside.size()):
+		flags[inside[k]] = true
+	return flags
+
+
+## Rosso "da tempesta": riservato alle celle temporalesche.
+static func is_red(c: Color) -> bool:
+	return c.r > 0.6 and c.g < 0.4 and c.b < 0.4
 
 
 ## Proietta un punto XZ del mondo sul radar heading-up.

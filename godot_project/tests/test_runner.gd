@@ -1722,6 +1722,26 @@ func _test_radar_projection() -> void:
 	var zero := RadarMinimapScript.project_to_radar(Vector2.ZERO, 0.0, Vector2(10.0, 10.0), 0.0)
 	_check((zero["offset"] as Vector2) == Vector2.ZERO, "range 0 gestito")
 	_check(RadarMinimapScript.altitude_glyph(1.0) == "^" and RadarMinimapScript.altitude_glyph(-1.0) == "v" and RadarMinimapScript.altitude_glyph(0.1) == "=", "glifi delta quota")
+	var R := RadarMinimapScript
+	var bl: Array = [{"distance_m": 900.0, "clamped": false}, {"distance_m": 100.0, "clamped": false}, {"distance_m": 50.0, "clamped": true},
+		{"distance_m": 400.0, "clamped": false}, {"distance_m": 1200.0, "clamped": false}]
+	_check(R.label_flags(bl, 3) == [true, true, false, true, false], "etichette ai 3 piu' vicini in portata")
+	_check(R.label_flags([{"distance_m": 10.0, "clamped": false}], 3) == [true] and R.label_flags([], 3).is_empty(), "meno di 3 habitat")
+	_check(R.label_flags([{"distance_m": 10.0, "clamped": true}], 3) == [false], "clampato mai etichettato")
+	_check(R.is_red(R.STORM_RING) and R.is_red(R.STORM_FILL) and R.is_red(R.CELL_COLORS["storm_vortex"]), "tempeste in rosso")
+	for col: Color in [R.HAB_COLOR, R.ALT_UP_COLOR, R.ALT_DOWN_COLOR, R.CURRENT_COLOR, R.FLOATER_BLIP_COLOR, R.HARVESTER_BLIP_COLOR,
+			R.CELL_COLORS["updraft"], R.CELL_COLORS["downdraft"], R.BOLT_COLOR]:
+		_check(not R.is_red(col), "solo le tempeste sono rosse (%s)" % col)
+	var near := Node3D.new()
+	near.position = Vector3(100.0, 0.0, 0.0)
+	var far_hab := Node3D.new()
+	far_hab.position = Vector3(0.0, 0.0, 3000.0)
+	var rr := R.new()
+	rr.update_radar(Vector3.ZERO, 0.0, [near, far_hab])
+	_check(bool(rr.last_blips[0]["label"]) and not bool(rr.last_blips[1]["label"]), "blip in portata etichettato, clampato no")
+	rr.free()
+	near.free()
+	far_hab.free()
 
 
 func _anchored_rect(c: Control, vp: Vector2) -> Rect2:
