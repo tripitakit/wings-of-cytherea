@@ -180,7 +180,7 @@ func cycle_target() -> Node3D:
 
 
 ## [T]: apre la lista delle destinazioni (in volo o attraccati) o la richiude.
-## Non si apre col menu pausa o col terminale di stazione aperti.
+## Non si apre col menu pausa, col terminale di stazione aperto o da morti.
 func toggle_nav() -> void:
 	if nav_terminal == null:
 		return
@@ -188,6 +188,9 @@ func toggle_nav() -> void:
 		nav_terminal.close_nav()
 		return
 	if get_tree().paused or (station_terminal != null and station_terminal.is_open()):
+		return
+	# Da morti niente pannello: la schermata YOU DIED resta pulita e R (respawn) funziona.
+	if player != null and int(player.get("state")) == STATE_DEAD:
 		return
 	var pos := player.global_position if player != null and player.is_inside_tree() else Vector3.ZERO
 	var objective := mission_system.get_objective_station_id() if mission_system != null else ""

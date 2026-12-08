@@ -5824,6 +5824,11 @@ func _test_nav_terminal_scene() -> void:
 	_check(nav.visible, "[T] funziona anche da attraccati")
 	nav.close_nav()
 	player.call("launch")
+	# Da morti [T] non si apre: la schermata YOU DIED resta pulita e R funziona.
+	player.call("_die", 1)
+	_press_action(hud, "toggle_nav")
+	_check(not nav.visible and not get_paused(), "[T] ignorato da morti")
+	player.call("respawn")
 	hud.call("clear_target")
 	_reset_mission_state(player, missions)
 
