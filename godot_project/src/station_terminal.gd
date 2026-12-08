@@ -2,11 +2,14 @@ class_name StationTerminal
 extends Control
 ## Terminale di stazione (tasto [M] da attraccati a un habitat): contratti a tier crescenti,
 ## crediti e mercato di upgrade (legale o illegale a seconda dell'habitat).
+## Due tab: CONTRACTS (lista dei contratti) e MARKET (griglia di schede UpgradeCard),
+## si cambia con un clic o con i tasti 1/2; il terminale ricorda l'ultima tab usata.
 ##
 ## Il terminale opera direttamente sul MissionSystem passato a open_for_station(); i segnali
 ## avvisano Main, che aggiorna HUD, bersaglio di navigazione e modificatori del pilota.
 
 const MissionSystemScript := preload("res://src/mission_system.gd")
+const UpgradeCardScript := preload("res://src/upgrade_card.gd")
 
 signal mission_accepted(mission_id: String)
 signal mission_abandoned()
@@ -20,6 +23,12 @@ const CREDITS_COLOR: Color = Color(0.6, 1.0, 0.6)
 const TEXT_COLOR: Color = Color(0.95, 0.93, 0.85)
 const DIM_COLOR: Color = Color(0.6, 0.58, 0.52)
 const ILLEGAL_COLOR: Color = Color(1.0, 0.5, 0.4)
+const TAB_ON_COLOR: Color = Color(1.0, 0.84, 0.35)
+const TAB_OFF_COLOR: Color = Color(0.6, 0.58, 0.52)
+const MARKET_COLUMNS: int = 3
+
+const TAB_CONTRACTS: String = "contracts"
+const TAB_MARKET: String = "market"
 
 const MARKET_TITLES: Dictionary = {
 	MissionSystemScript.MARKET_LEGAL: "LEGAL MARKET - certified upgrades",
@@ -28,12 +37,20 @@ const MARKET_TITLES: Dictionary = {
 
 var mission_system: MissionSystemScript = null
 var station: Node3D = null
+## Tab attiva; resta tra una chiusura e l'altra (memoria dell'ultima tab).
+var current_tab: String = TAB_CONTRACTS
 
 var _credits_label: Label
 var _header_label: Label
 var _status_label: Label
 var _mission_list: VBoxContainer
 var _market_list: VBoxContainer
+var _market_grid: GridContainer
+var _market_title: Label
+var _contracts_page: VBoxContainer
+var _market_page: VBoxContainer
+var _tab_contracts: Button
+var _tab_market: Button
 var _abandon_button: Button
 
 
@@ -81,26 +98,51 @@ func _build() -> void:
 	_credits_label = _make_label("", 18, CREDITS_COLOR)
 	_credits_label.name = "CreditsLabel"
 	box.add_child(_credits_label)
-	box.add_child(_make_label("CONTRACTS", FONT_SIZE, TITLE_COLOR))
+	var tabs := HBoxContainer.new()
+	tabs.name = "Tabs"
+	tabs.add_theme_constant_override("separation", 4)
+	box.add_child(tabs)
+	_tab_contracts = _make_tab_button("TabContracts", "[1] CONTRACTS", TAB_CONTRACTS)
+	tabs.add_child(_tab_contracts)
+	_tab_market = _make_tab_button("TabMarket", "[2] MARKET", TAB_MARKET)
+	tabs.add_child(_tab_market)
+	var tab_spacer := Control.new()
+	tab_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(tab_spacer)
+	_market_title = _make_label("", FONT_SIZE, TEXT_COLOR)
+	_market_title.name = "MarketTitle"
+	tabs.add_child(_market_title)
 
+	_contracts_page = VBoxContainer.new()
+	_contracts_page.name = "ContractsPage"
+	_contracts_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_contracts_page)
+	_contracts_page.add_child(_make_label("CONTRACTS", FONT_SIZE, TITLE_COLOR))
 	var scroll := ScrollContainer.new()
 	scroll.name = "Scroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
-	var inner := VBoxContainer.new()
-	inner.name = "Inner"
-	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner.add_theme_constant_override("separation", 4)
-	scroll.add_child(inner)
+	_contracts_page.add_child(scroll)
 	_mission_list = VBoxContainer.new()
 	_mission_list.name = "MissionList"
+	_mission_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mission_list.add_theme_constant_override("separation", 3)
-	inner.add_child(_mission_list)
+	scroll.add_child(_mission_list)
+
+	_market_page = VBoxContainer.new()
+	_market_page.name = "MarketPage"
+	_market_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(_market_page)
 	_market_list = VBoxContainer.new()
 	_market_list.name = "MarketList"
-	_market_list.add_theme_constant_override("separation", 3)
-	inner.add_child(_market_list)
+	_market_page.add_child(_market_list)
+	_market_grid = GridContainer.new()
+	_market_grid.name = "MarketGrid"
+	_market_grid.columns = MARKET_COLUMNS
+	_market_grid.add_theme_constant_override("h_separation", 8)
+	_market_grid.add_theme_constant_override("v_separation", 8)
+	_market_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_market_page.add_child(_market_grid)
 
 	_status_label = _make_label("", FONT_SIZE, TEXT_COLOR)
 	_status_label.name = "StatusLabel"
@@ -134,6 +176,35 @@ func open_for_station(station_node: Node3D, mission_sys: MissionSystemScript) ->
 	_status_label.text = ""
 	visible = true
 	refresh()
+	select_tab(current_tab)
+
+
+## Mostra la tab richiesta (TAB_CONTRACTS o TAB_MARKET) e nasconde l'altra.
+func select_tab(tab: String) -> void:
+	_build()
+	current_tab = TAB_MARKET if tab == TAB_MARKET else TAB_CONTRACTS
+	var on_market := current_tab == TAB_MARKET
+	_market_page.visible = on_market
+	_contracts_page.visible = not on_market
+	_style_tab(_tab_contracts, not on_market)
+	_style_tab(_tab_market, on_market)
+
+
+## Tasti 1/2 cambiano tab solo a terminale aperto (da attraccati la manetta e' inattiva).
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not (event is InputEventKey):
+		return
+	var k := event as InputEventKey
+	if not k.pressed or k.echo:
+		return
+	if k.physical_keycode == KEY_1:
+		select_tab(TAB_CONTRACTS)
+	elif k.physical_keycode == KEY_2:
+		select_tab(TAB_MARKET)
+	else:
+		return
+	if is_inside_tree():
+		get_viewport().set_input_as_handled()
 
 
 func close_terminal() -> void:
@@ -212,6 +283,10 @@ func buy_upgrade(upgrade_id: String) -> bool:
 	else:
 		_status_label.text = _block_text(str(res.get("reason", "")))
 	refresh()
+	if bool(res.get("ok", false)):
+		var card := _market_grid.get_node_or_null("Upgrade_%s" % upgrade_id) as UpgradeCardScript
+		if card != null:
+			card.start_flash()
 	return bool(res.get("ok", false))
 
 
@@ -245,15 +320,17 @@ func refresh() -> void:
 		_mission_list.add_child(_mission_row(m))
 	_abandon_button.visible = not mission_system.active_mission_id.is_empty()
 	_clear(_market_list)
-	_market_list.add_child(_make_label("MARKET", FONT_SIZE, TITLE_COLOR))
+	_clear(_market_grid)
+	_market_title.text = ""
 	if mkt == MissionSystemScript.MARKET_NONE:
 		var l := _make_label("No market here. Legal upgrades: Fairwind Exchange (54.6 km, Legal Market).\nIllegal upgrades: Shadow Cove (46.4 km, Deep Black Market).", FONT_SIZE, DIM_COLOR)
 		l.name = "NoMarketLabel"
 		_market_list.add_child(l)
 		return
-	_market_list.add_child(_make_label(str(MARKET_TITLES.get(mkt, "")), FONT_SIZE, ILLEGAL_COLOR if mkt == MissionSystemScript.MARKET_ILLEGAL else TEXT_COLOR))
+	_market_title.text = str(MARKET_TITLES.get(mkt, ""))
+	_market_title.add_theme_color_override("font_color", ILLEGAL_COLOR if mkt == MissionSystemScript.MARKET_ILLEGAL else TEXT_COLOR)
 	for u: Dictionary in mission_system.upgrades_for_market(mkt):
-		_market_list.add_child(_upgrade_row(u))
+		_market_grid.add_child(_upgrade_card(u))
 
 
 func _mission_row(m: Dictionary) -> Control:
@@ -283,24 +360,30 @@ func _mission_row(m: Dictionary) -> Control:
 	return row
 
 
-func _upgrade_row(u: Dictionary) -> Control:
+func _upgrade_card(u: Dictionary) -> Control:
 	var id := str(u["id"])
-	var row := HBoxContainer.new()
-	row.name = "Upgrade_%s" % id
-	var label := _make_label("%s  [%s]  %d CR" % [str(u["name"]), str(u["category"]), int(u["cost"])], FONT_SIZE, TEXT_COLOR)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.clip_text = true
-	row.add_child(label)
-	var state := upgrade_state(id)
-	var button := Button.new()
-	button.name = "Buy_%s" % id
-	button.text = "[%s]" % state
-	button.custom_minimum_size = Vector2(120.0, 0.0)
-	button.disabled = state != "Buy" or not mission_system.can_buy_upgrade(id, market_type())
-	if state == "Buy":
-		button.pressed.connect(buy_upgrade.bind(id))
-	row.add_child(button)
-	return row
+	var mkt := market_type()
+	var card := UpgradeCardScript.new()
+	var st := UpgradeCardScript.card_state(mission_system.has_upgrade(id), mission_system.credits, int(u["cost"]))
+	card.setup(u, st, mission_system.credits, mkt == MissionSystemScript.MARKET_ILLEGAL)
+	card.buy_pressed.connect(buy_upgrade)
+	return card
+
+
+func _make_tab_button(node_name: String, text: String, tab: String) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.text = text
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(select_tab.bind(tab))
+	return b
+
+
+func _style_tab(b: Button, active: bool) -> void:
+	b.set_pressed_no_signal(active)
+	b.add_theme_color_override("font_color", TAB_ON_COLOR if active else TAB_OFF_COLOR)
+	b.add_theme_color_override("font_pressed_color", TAB_ON_COLOR)
 
 
 ## Nome dell'habitat per id, se presente nella scena (altrimenti l'id stesso).

@@ -5608,6 +5608,10 @@ func _test_station_terminal_scene() -> void:
 	var text := _terminal_text(terminal)
 	_check(text.contains("CREDITS: 0 CR") and text.contains("Windward Rest"), "intestazione: habitat e crediti")
 	_check(text.contains("Fairwind Exchange (54.6 km, Legal Market)") and text.contains("Shadow Cove (46.4 km, Deep Black Market)"), "senza mercato: indicazioni verso i due mercati")
+	terminal.select_tab(StationTerminalScript.TAB_MARKET)
+	var empty_grid := terminal.find_child("MarketGrid", true, false) as GridContainer
+	_check(terminal.find_child("NoMarketLabel", true, false) != null and empty_grid != null and empty_grid.get_child_count() == 0, "senza mercato: tab MARKET senza schede")
+	terminal.select_tab(StationTerminalScript.TAB_CONTRACTS)
 	_check(terminal.mission_state("smuggle_medicines_01") == "Accept" and terminal.mission_state("supply_relay_cells_02") == "Locked - Complete Tier 1"
 		and terminal.mission_state("extremis_cryo_core_04") == "Locked - Complete Tier 3", "stati dei contratti")
 	var tier_idx: Array = []
@@ -5638,7 +5642,25 @@ func _test_station_terminal_scene() -> void:
 			_check(not present, "%s assente dal mercato legale" % u["id"])
 	_check(legal_rows == 6, "6 upgrade legali")
 	var buy_btn := terminal.find_child("Buy_engine_overdrive_mk1", true, false) as Button
-	_check(buy_btn.disabled and buy_btn.text == "[Buy]", "senza crediti il bottone Buy e' disattivato")
+	_check(buy_btn.disabled and buy_btn.text == "NEED 250 CR", "senza crediti: NEED 250 CR")
+	var card := terminal.find_child("Upgrade_engine_overdrive_mk1", true, false) as UpgradeCard
+	_check(card != null and card.state == UpgradeCardScript.STATE_POOR, "scheda motore in stato poor")
+	var grid := terminal.find_child("MarketGrid", true, false) as GridContainer
+	_check(grid != null and grid.columns == 3 and grid.get_child_count() == 6, "griglia a 3 colonne con 6 schede")
+	terminal.select_tab(StationTerminalScript.TAB_MARKET)
+	_check((terminal.find_child("MarketPage", true, false) as Control).visible and not (terminal.find_child("ContractsPage", true, false) as Control).visible, "tab MARKET visibile")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_1
+	key.pressed = true
+	var throttle_before: float = player.get("throttle_preset")
+	terminal._unhandled_input(key)
+	_check(terminal.current_tab == StationTerminalScript.TAB_CONTRACTS and is_equal_approx(player.get("throttle_preset"), throttle_before), "[1] torna ai contratti senza toccare la manetta")
+	key.physical_keycode = KEY_2
+	terminal._unhandled_input(key)
+	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET, "[2] apre il mercato")
+	terminal.close_terminal()
+	_press_action(hud, "toggle_terminal")
+	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET and (terminal.find_child("MarketPage", true, false) as Control).visible, "il terminale ricorda l'ultima tab")
 	# Mercato illegale.
 	player.call("dock_at", port, true)
 	terminal.close_terminal()
@@ -5665,6 +5687,7 @@ func _test_station_terminal_scene() -> void:
 	_press_action(hud, "toggle_terminal")
 	_check(not terminal.visible, "sui floater il terminale non si apre")
 	player.call("launch")
+	terminal.select_tab(StationTerminalScript.TAB_CONTRACTS)
 	_reset_mission_state(player, missions)
 
 
@@ -5717,7 +5740,11 @@ func _test_mission_flow_scene() -> void:
 	_check(terminal.buy_upgrade("engine_overdrive_mk1"), "acquisto engine_overdrive_mk1")
 	_check(missions.credits == 50 and mlabel.text.contains("CREDITS: 50 CR"), "250 CR spesi: restano 50 CR")
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.2), "player.physics.thrust_power_multiplier = 1.20")
-	_check(terminal.upgrade_state("engine_overdrive_mk1") == "Installed" and (terminal.find_child("Buy_engine_overdrive_mk1", true, false) as Button).text == "[Installed]", "bottone [Installed]")
+	_check(terminal.upgrade_state("engine_overdrive_mk1") == "Installed" and (terminal.find_child("Buy_engine_overdrive_mk1", true, false) as Button).text == "INSTALLED", "bottone INSTALLED")
+	var bought := terminal.find_child("Upgrade_engine_overdrive_mk1", true, false) as UpgradeCard
+	_check(bought != null and bought.state == UpgradeCardScript.STATE_INSTALLED and bought.is_flashing(), "scheda installata e lampeggiante")
+	var maser := terminal.find_child("Upgrade_comms_maser_dish", true, false) as UpgradeCard
+	_check(maser != null and maser.state == UpgradeCardScript.STATE_POOR, "dopo l'acquisto le altre schede si aggiornano")
 	_check(not terminal.buy_upgrade("engine_overdrive_mk1"), "niente doppio acquisto")
 	# 5) +20% di spinta in volo, anche nella telemetria.
 	var atmo := _model().sample(55.0)

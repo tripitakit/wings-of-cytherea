@@ -4848,6 +4848,8 @@ def test_station_terminal_source():
     assert "Fairwind Exchange (54.6 km, Legal Market)" in refresh and "Shadow Cove (46.4 km, Deep Black Market)" in refresh
     assert "missions_sorted()" in refresh and "upgrades_for_market(mkt)" in refresh
     assert '"[Abandon]"' in text and '"Buy"' in text and '"Installed"' in text and 'text = "[%s]" % state' in text
+    for sig in ("func select_tab(", "TAB_MARKET", "UpgradeCard"):
+        assert sig in text, sig
 
 
 def test_hud_terminal_and_mission_panel_source():
