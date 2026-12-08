@@ -62,6 +62,12 @@ const WING_DAMAGE_MIN: float = 12.0
 const WING_DAMAGE_MAX: float = 70.0
 const WING_HIT_MULTIPLIER: float = 1.35
 const WING_REPAIR_RATE: float = 30.0
+## Fulmine che colpisce il pilota: ali -20..30 (x wing_damage_mult), motore -15 e
+## spegnimento di 4 s. Nessun limite inferiore: a 0 il motore e' morto finche' non riparato.
+const ENGINE_HIT_DAMAGE: float = 15.0
+const ENGINE_FLAMEOUT_S: float = 4.0
+const LIGHTNING_WING_DAMAGE_MIN: float = 20.0
+const LIGHTNING_WING_DAMAGE_MAX: float = 30.0
 const REFUEL_RATE: float = 35.0
 const RECOVERY_RATE: float = 50.0
 
@@ -72,6 +78,9 @@ var suit_heat: float = 0.0
 var acid_wear: float = 0.0
 ## Integrita' delle ali [0, 100]: a 0 le ali sono spezzate (niente portanza).
 var wing_integrity: float = 100.0
+## Integrita' del motore (0..100) e secondi di spegnimento residui dopo un fulmine.
+var engine_integrity: float = 100.0
+var engine_flameout_s: float = 0.0
 var status: int = Status.ALIVE
 ## Ossigeno in prestito al pallone (0 = pallone chiuso); torna alle bombole con retract_balloon().
 var balloon_stored_o2: float = 0.0
@@ -94,6 +103,8 @@ func reset() -> void:
 	suit_heat = 0.0
 	acid_wear = 0.0
 	wing_integrity = RESOURCE_MAX
+	engine_integrity = RESOURCE_MAX
+	engine_flameout_s = 0.0
 	status = Status.ALIVE
 	balloon_stored_o2 = 0.0
 	last_heat_in = 0.0
@@ -101,9 +112,11 @@ func reset() -> void:
 
 
 func step(dt: float, atmo: Dictionary, thrust_ratio: float, balloon_active: bool, is_docked: bool) -> int:
-	if status != Status.ALIVE:
-		return status
 	if is_nan(dt) or dt <= 0.0:
+		return status
+	# Lo spegnimento scade sempre (anche da attraccati), cosi' non resta congelato.
+	engine_flameout_s = maxf(engine_flameout_s - dt, 0.0)
+	if status != Status.ALIVE:
 		return status
 
 	if is_docked:
@@ -168,6 +181,8 @@ func refuel(dt: float, rate_multiplier: float = 1.0, profile: Dictionary = {}) -
 	suit_heat = clampf(suit_heat - RECOVERY_RATE * k * _profile_rate(profile, "cooling"), 0.0, RESOURCE_MAX)
 	acid_wear = clampf(acid_wear - RECOVERY_RATE * k * _profile_rate(profile, "acid_repair"), 0.0, RESOURCE_MAX)
 	wing_integrity = clampf(wing_integrity + WING_REPAIR_RATE * k * _profile_rate(profile, "wing_repair"), 0.0, RESOURCE_MAX)
+	# Riparazione strutturale: il motore si ripara dove si riparano le ali.
+	engine_integrity = clampf(engine_integrity + WING_REPAIR_RATE * k * _profile_rate(profile, "wing_repair"), 0.0, RESOURCE_MAX)
 
 
 func is_wings_broken() -> bool:
@@ -194,7 +209,32 @@ static func _profile_rate(profile: Dictionary, key: String) -> float:
 
 
 func can_use_thrust() -> bool:
-	return status == Status.ALIVE and energy > 0.0
+	return status == Status.ALIVE and energy > 0.0 and engine_integrity > 0.0 and engine_flameout_s <= 0.0
+
+
+func engine_health_ratio() -> float:
+	if is_nan(engine_integrity) or is_inf(engine_integrity):
+		return 1.0
+	return clampf(engine_integrity / RESOURCE_MAX, 0.0, 1.0)
+
+
+func is_engine_dead() -> bool:
+	return engine_integrity <= 0.0
+
+
+## Fulmine sul pilota: danno alle ali (severity 0..1 sceglie 20..30, x wing_damage_mult),
+## motore -15 e spegnimento. Mai letale da solo: status non cambia. Da morti nessun effetto.
+func apply_lightning_hit(severity: float) -> Dictionary:
+	if status != Status.ALIVE:
+		return {"wing_damage": 0.0, "engine_damage": 0.0, "engine_integrity": engine_integrity, "wings_broken": is_wings_broken(), "engine_dead": is_engine_dead()}
+	var sev := clampf(0.0 if is_nan(severity) else severity, 0.0, 1.0)
+	var wing_before := wing_integrity
+	wing_integrity = maxf(wing_integrity - lerpf(LIGHTNING_WING_DAMAGE_MIN, LIGHTNING_WING_DAMAGE_MAX, sev) * _mult(wing_damage_mult), 0.0)
+	var engine_before := engine_integrity
+	engine_integrity = maxf(engine_integrity - ENGINE_HIT_DAMAGE, 0.0)
+	engine_flameout_s = ENGINE_FLAMEOUT_S
+	return {"wing_damage": wing_before - wing_integrity, "engine_damage": engine_before - engine_integrity,
+		"engine_integrity": engine_integrity, "wings_broken": is_wings_broken(), "engine_dead": is_engine_dead()}
 
 
 func can_deploy_balloon() -> bool:

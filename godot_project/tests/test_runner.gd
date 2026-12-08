@@ -56,6 +56,7 @@ func _initialize() -> void:
 	_run("suit_balloon_gas", _test_suit_balloon)
 	_run("suit_refuel", _test_suit_refuel)
 	_run("suit_docked_no_consumption", _test_suit_docked)
+	_run("suit_engine_and_lightning_hit", _test_suit_engine_hit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -5627,6 +5628,44 @@ func _test_nav_terminal_helpers() -> void:
 	_check(N.tab_from_key(KEY_KP_2, 0) == N.TAB_FAUNA and N.tab_from_key(0, KEY_1) == N.TAB_HABITATS and N.tab_from_key(KEY_3, 0) == "", "tab_from_key")
 	for n: Node3D in [near, far, plain, herd]:
 		n.free()
+
+
+func _test_suit_engine_hit() -> void:
+	var S := SuitSystemsScript
+	var suit := S.new()
+	var calm := _model().sample(54.0)
+	_check(is_equal_approx(suit.engine_integrity, 100.0) and suit.can_use_thrust() and is_equal_approx(suit.engine_health_ratio(), 1.0), "motore integro")
+	var res: Dictionary = suit.apply_lightning_hit(0.0)
+	_approx(float(res["wing_damage"]), 20.0, 0.001, "colpo: ali -20")
+	_check(is_equal_approx(suit.engine_integrity, 85.0) and is_equal_approx(float(res["engine_damage"]), 15.0), "colpo: motore 85")
+	_check(is_equal_approx(suit.engine_flameout_s, 4.0) and not suit.can_use_thrust(), "colpo: spegnimento di 4 s")
+	_check(suit.status == S.Status.ALIVE, "il fulmine non uccide")
+	suit.step(4.1, calm, 0.0, false, false)
+	_check(suit.can_use_thrust() and suit.engine_flameout_s <= 0.0, "dopo 4 s il motore riparte")
+	for i in 6:
+		suit.apply_lightning_hit(0.0)
+	_check(is_equal_approx(suit.engine_integrity, 0.0) and suit.is_engine_dead(), "7 colpi: motore morto, nessun limite inferiore")
+	suit.step(4.1, calm, 0.0, false, false)
+	_check(not suit.can_use_thrust() and suit.energy > 0.0, "motore morto: niente spinta anche con energia")
+	_check(suit.status == S.Status.ALIVE and suit.can_deploy_balloon(), "vivo e col pallone disponibile")
+	var docked_flameout := S.new()
+	docked_flameout.apply_lightning_hit(0.0)
+	docked_flameout.step(4.1, calm, 0.0, false, true)
+	_check(docked_flameout.engine_flameout_s <= 0.0, "lo spegnimento scade anche da attraccati")
+	suit.refuel(1.0)
+	_approx(suit.engine_integrity, S.WING_REPAIR_RATE, 0.001, "riparazione del motore all'habitat")
+	var before: float = suit.engine_integrity
+	suit.refuel(1.0, 1.0, {"wing_repair": 0.0})
+	_check(is_equal_approx(suit.engine_integrity, before), "nessuna riparazione dove non si riparano le ali")
+	var spars := S.new()
+	spars.wing_damage_mult = 0.7
+	_approx(float(spars.apply_lightning_hit(1.0)["wing_damage"]), 21.0, 0.001, "Carbon Wing Spars riducono il danno alle ali")
+	suit.reset()
+	_check(is_equal_approx(suit.engine_integrity, 100.0) and suit.engine_flameout_s == 0.0, "reset ripristina il motore")
+	var dead := S.new()
+	dead.status = S.Status.HYPOXIA
+	var none: Dictionary = dead.apply_lightning_hit(1.0)
+	_check(float(none["engine_damage"]) == 0.0 and is_equal_approx(dead.engine_integrity, 100.0), "da morti nessun danno")
 
 
 func _terminal_labels(node: Node, out: PackedStringArray) -> void:
