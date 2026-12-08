@@ -5655,6 +5655,7 @@ func _test_station_terminal_scene() -> void:
 	var throttle_before: float = player.get("throttle_preset")
 	terminal._unhandled_input(key)
 	_check(terminal.current_tab == StationTerminalScript.TAB_CONTRACTS and is_equal_approx(player.get("throttle_preset"), throttle_before), "[1] torna ai contratti senza toccare la manetta")
+	_check(not (terminal.find_child("MarketTitle", true, false) as Label).visible, "titolo del mercato nascosto nella tab CONTRACTS")
 	key.physical_keycode = KEY_2
 	terminal._unhandled_input(key)
 	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET, "[2] apre il mercato")

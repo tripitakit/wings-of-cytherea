@@ -186,6 +186,7 @@ func select_tab(tab: String) -> void:
 	var on_market := current_tab == TAB_MARKET
 	_market_page.visible = on_market
 	_contracts_page.visible = not on_market
+	_market_title.visible = on_market
 	_style_tab(_tab_contracts, not on_market)
 	_style_tab(_tab_market, on_market)
 
