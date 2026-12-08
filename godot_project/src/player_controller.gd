@@ -57,7 +57,7 @@ const KIND_WILD_FLOATER: String = "wild_floater"
 const KIND_HARVESTER: String = "harvester"
 
 @export var pitch_rate: float = 1.15
-@export var roll_rate: float = 2.2
+@export var roll_rate: float = 1.47
 @export var yaw_from_bank: float = 1.1
 @export var auto_level_rate: float = 0.7
 

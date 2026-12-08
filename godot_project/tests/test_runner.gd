@@ -57,6 +57,7 @@ func _initialize() -> void:
 	_run("suit_refuel", _test_suit_refuel)
 	_run("suit_docked_no_consumption", _test_suit_docked)
 	_run("suit_engine_and_lightning_hit", _test_suit_engine_hit)
+	_run("player_roll_rate_smoother", _test_player_roll_rate)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -3032,6 +3033,13 @@ func _test_impact_shake_flash_unit() -> void:
 	visor.trigger_impact_flash(NAN)
 	_check(visor.get_impact_flash() == 0.0, "flash NaN ignorato")
 	visor.free()
+
+
+func _test_player_roll_rate() -> void:
+	# Virate piu' dolci: rollio rallentato del 33% (2.2 -> 1.47 rad/s), senza limite di inclinazione.
+	var p: Node = PlayerControllerScript.new()
+	_approx(float(p.roll_rate), 1.47, 0.0001, "roll_rate 1.47 rad/s (-33%)")
+	p.free()
 
 
 func _test_wing_pitch_closure() -> void:
