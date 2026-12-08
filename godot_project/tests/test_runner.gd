@@ -186,6 +186,7 @@ func _process(_delta: float) -> bool:
 		_run("launch_outward_from_habitats_in_scene", _test_launch_outward_scene)
 		_run("first_person_camera_in_scene", _test_first_person_scene)
 		_run("wing_damage_in_scene", _test_wing_damage_scene)
+		_run("lightning_hit_in_scene", _test_lightning_hit_scene)
 		_run("scene_performance_budget", _test_scene_performance_budget)
 		_run("habitat_lod_physics_and_animation", _test_habitat_lod)
 		_run("organism_lod_physics_and_animation", _test_organism_lod)
@@ -4964,6 +4965,80 @@ func _test_wing_damage_ui() -> void:
 	_approx(fx.last_trail_intensity, 0.0, 0.0, "ali spezzate: nessuna scia")
 	_check(fx.trail_points_left.is_empty() and fx.trail_points_right.is_empty(), "ali spezzate: scie cancellate")
 	fx.free()
+
+
+func _test_lightning_hit_scene() -> void:
+	var player := _scene.get_node("Player")
+	_check(player.has_signal("lightning_hit"), "segnale lightning_hit")
+	if not player.has_signal("lightning_hit"):
+		return
+	if int(player.get("state")) == 2:
+		player.call("respawn")
+	if int(player.get("state")) == 0:
+		player.call("launch")
+	var suit: SuitSystemsScript = player.get("suit")
+	suit.reset()
+	var weather: WeatherSystemScript = player.get("weather")
+	var cell := _cell(weather, "kraken_maelstrom")
+	var c: Vector2 = cell["pos_xz"]
+	var alt := float(cell["alt_km"])
+	var hits: Array = []
+	var cb := func(res: Dictionary) -> void: hits.append(res)
+	player.connect("lightning_hit", cb)
+	var saved_pos: Vector3 = player.global_position
+	player.global_position = Vector3(c.x, (alt - 40.0) * 40.0, c.y)
+	for k in 1200:
+		player.call("_update_weather", 0.1, alt)
+		if not hits.is_empty() and bool((hits[0] as Dictionary).get("hit", false)):
+			break
+	_check(not hits.is_empty() and bool((hits[0] as Dictionary).get("hit", false)), "in volo al centro della tempesta il pilota viene colpito")
+	_check(is_equal_approx(suit.engine_integrity, 85.0) and suit.wing_integrity < 100.0 and suit.status == SuitSystemsScript.Status.ALIVE, "colpo: motore 85, ali danneggiate, vivo")
+	player.set("throttle_preset", 1.0)
+	player.call("_physics_process", 0.016)
+	_check(is_equal_approx(float(player.get("thrust_ratio")), 0.0), "durante lo spegnimento nessuna spinta")
+	var tele: Array = []
+	var tcb := func(d: Dictionary) -> void: tele.append(d)
+	player.connect("telemetry_updated", tcb)
+	player.call("_emit_telemetry")
+	player.disconnect("telemetry_updated", tcb)
+	_check(not tele.is_empty() and is_equal_approx(float(tele[0].get("engine_integrity", -1.0)), 85.0) and float(tele[0].get("engine_flameout_s", 0.0)) > 0.0
+		and tele[0].has("engine_dead"), "telemetria del motore")
+	suit.engine_flameout_s = 0.0
+	player.set("throttle_preset", 1.0)
+	player.call("_physics_process", 0.016)
+	_approx(float(player.get("thrust_ratio")), 0.85, 0.001, "spinta scalata dall'integrita' del motore")
+	# Chaff: almeno una deviazione segnalata.
+	player.call("apply_upgrade_modifiers", {"defense_installed": true})
+	hits.clear()
+	for k in 3000:
+		player.call("_update_weather", 0.1, alt)
+		var deflect := false
+		for h: Dictionary in hits:
+			deflect = deflect or bool(h.get("deflected", false))
+		if deflect:
+			break
+	var seen := false
+	for h: Dictionary in hits:
+		seen = seen or bool(h.get("deflected", false))
+	_check(seen, "col chaff il segnale riporta le deviazioni")
+	player.call("apply_upgrade_modifiers", {})
+	# Da attraccati mai colpiti.
+	player.call("dock_at", _habitat_by_id("windward_rest"), true)
+	var before := suit.engine_integrity
+	hits.clear()
+	player.global_position = Vector3(c.x, (alt - 40.0) * 40.0, c.y)
+	for k in 1200:
+		player.call("_update_weather", 0.1, alt)
+	var any_hit := false
+	for h: Dictionary in hits:
+		any_hit = any_hit or bool(h.get("hit", false))
+	_check(not any_hit, "da attraccati mai colpiti")
+	player.call("_process_docked", 1.0)
+	_check(suit.engine_integrity > before, "all'habitat il motore si ripara")
+	player.disconnect("lightning_hit", cb)
+	suit.reset()
+	player.global_position = saved_pos
+	player.call("launch")
 
 
 func _test_wing_damage_scene() -> void:

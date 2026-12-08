@@ -20,6 +20,8 @@ signal launched(station: Node3D)
 signal died(cause: String, respawn_station_name: String)
 signal respawned(station: Node3D)
 signal lightning_struck(intensity: float, distance_m: float)
+## Fulmine sul pilota ({"hit": true, danni...}) o deviato dal chaff ({"deflected": true}).
+signal lightning_hit(result: Dictionary)
 signal collided(impact_speed: float, severity: float, obstacle_name: String)
 
 const SAFETY_FLOOR_ALT_KM: float = 39.5
@@ -222,7 +224,7 @@ func _process_flying(delta: float, alt: float) -> void:
 		rotate_object_local(Vector3.FORWARD, right.y * auto_level_rate * ctrl_scale * delta)
 	transform.basis = transform.basis.orthonormalized()
 
-	thrust_ratio = effective_thrust_ratio(throttle_preset, Input.get_action_strength("thrust"), suit.can_use_thrust())
+	thrust_ratio = effective_thrust_ratio(throttle_preset, Input.get_action_strength("thrust"), suit.can_use_thrust()) * suit.engine_health_ratio()
 
 	if Input.is_action_just_pressed("toggle_balloon"):
 		_toggle_balloon()
@@ -261,10 +263,17 @@ func _update_weather(delta: float, alt: float) -> void:
 		last_weather = {}
 		return
 	last_weather = weather.sample_flow(global_position, alt, _anim_time)
-	var strike := weather.step_lightning(delta, global_position, alt)
+	var chaff := bool(upgrade_modifiers.get("defense_installed", false))
+	var strike := weather.step_lightning(delta, global_position, alt, state == FlightState.FLYING, chaff)
 	if bool(strike.get("struck", false)):
 		last_lightning = strike
 		lightning_struck.emit(float(strike["flash_intensity"]), float(strike["distance_m"]))
+	if bool(strike.get("hit", false)):
+		var dmg := suit.apply_lightning_hit(float(strike.get("hit_severity", 0.0)))
+		dmg["hit"] = true
+		lightning_hit.emit(dmg)
+	elif bool(strike.get("deflected", false)):
+		lightning_hit.emit({"deflected": true})
 
 
 func _process_docked(delta: float) -> void:
@@ -594,6 +603,9 @@ func _emit_telemetry() -> void:
 		"acid_wear": suit.acid_wear,
 		"wing_integrity": suit.wing_integrity,
 		"wings_broken": suit.is_wings_broken(),
+		"engine_integrity": suit.engine_integrity,
+		"engine_flameout_s": suit.engine_flameout_s,
+		"engine_dead": suit.is_engine_dead(),
 		"overheat_warning": suit.is_overheating_warning(),
 		"status": suit.status,
 		"death_cause": death_cause,
