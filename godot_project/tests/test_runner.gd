@@ -5537,6 +5537,8 @@ func _test_upgrade_card_helpers() -> void:
 	card.setup({"id": "x_test", "category": "nonsense", "name": "Test", "cost": 10, "market": "legal", "effects": {}}, C.STATE_POOR, 0, false)
 	_check(card.name == "Upgrade_x_test" and card.find_child("Buy_x_test", true, false) != null and card.find_child("Icon", true, false) != null, "nodi della scheda")
 	_check((card.find_child("Buy_x_test", true, false) as Button).disabled, "poor: bottone disattivato")
+	card.start_flash()
+	_check(card.is_processing() and card.is_flashing(), "il lampeggio accende _process")
 	card.free()
 
 
@@ -5645,6 +5647,7 @@ func _test_station_terminal_scene() -> void:
 	_check(buy_btn.disabled and buy_btn.text == "NEED 250 CR", "senza crediti: NEED 250 CR")
 	var card := terminal.find_child("Upgrade_engine_overdrive_mk1", true, false) as UpgradeCard
 	_check(card != null and card.state == UpgradeCardScript.STATE_POOR, "scheda motore in stato poor")
+	_check(card.is_inside_tree() and not card.is_processing(), "scheda nell'albero ferma senza lampeggio")
 	var grid := terminal.find_child("MarketGrid", true, false) as GridContainer
 	_check(grid != null and grid.columns == 3 and grid.get_child_count() == 6, "griglia a 3 colonne con 6 schede")
 	terminal.select_tab(StationTerminalScript.TAB_MARKET)
@@ -5652,14 +5655,27 @@ func _test_station_terminal_scene() -> void:
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_1
 	key.pressed = true
-	var throttle_before: float = player.get("throttle_preset")
+	# Da attraccati la manetta ignora i tasti (player_controller._unhandled_input esce se non FLYING).
 	terminal._unhandled_input(key)
-	_check(terminal.current_tab == StationTerminalScript.TAB_CONTRACTS and is_equal_approx(player.get("throttle_preset"), throttle_before), "[1] torna ai contratti senza toccare la manetta")
+	_check(terminal.current_tab == StationTerminalScript.TAB_CONTRACTS, "[1] torna ai contratti")
 	_check(not (terminal.find_child("MarketTitle", true, false) as Label).visible, "titolo del mercato nascosto nella tab CONTRACTS")
 	key.physical_keycode = KEY_2
 	terminal._unhandled_input(key)
 	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET, "[2] apre il mercato")
+	var kp := InputEventKey.new()
+	kp.keycode = KEY_KP_1
+	kp.pressed = true
+	terminal._unhandled_input(kp)
+	_check(terminal.current_tab == StationTerminalScript.TAB_CONTRACTS, "tastierino [1] torna ai contratti")
+	kp.keycode = KEY_KP_2
+	terminal._unhandled_input(kp)
+	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET, "tastierino [2] apre il mercato")
+	_check(StationTerminalScript.tab_from_key(0, KEY_2) == StationTerminalScript.TAB_MARKET and StationTerminalScript.tab_from_key(KEY_1, 0) == StationTerminalScript.TAB_CONTRACTS
+		and StationTerminalScript.tab_from_key(KEY_3, KEY_3) == "" and StationTerminalScript.tab_from_key(KEY_KP_3, 0) == "", "tab_from_key: 1/2 riga e tastierino, altri tasti ignorati")
 	terminal.close_terminal()
+	key.physical_keycode = KEY_1
+	terminal._unhandled_input(key)
+	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET, "a terminale chiuso [1] non cambia tab")
 	_press_action(hud, "toggle_terminal")
 	_check(terminal.current_tab == StationTerminalScript.TAB_MARKET and (terminal.find_child("MarketPage", true, false) as Control).visible, "il terminale ricorda l'ultima tab")
 	# Mercato illegale.

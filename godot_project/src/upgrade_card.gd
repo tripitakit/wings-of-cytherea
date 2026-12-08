@@ -162,6 +162,11 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 
 # --- Lampeggio d'acquisto -------------------------------------------------------------
 
+## Godot accende _process al READY: resta spento finche' non serve un lampeggio.
+func _ready() -> void:
+	set_process(_flash_left > 0.0)
+
+
 func start_flash() -> void:
 	_flash_left = FLASH_DURATION
 	set_process(true)

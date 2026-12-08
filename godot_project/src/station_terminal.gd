@@ -191,6 +191,16 @@ func select_tab(tab: String) -> void:
 	_style_tab(_tab_market, on_market)
 
 
+## Tab per un tasto: 1 -> CONTRACTS, 2 -> MARKET (riga principale e tastierino); "" per gli altri.
+static func tab_from_key(keycode: int, physical_keycode: int) -> String:
+	for code in [keycode, physical_keycode]:
+		if code == KEY_1 or code == KEY_KP_1:
+			return TAB_CONTRACTS
+		if code == KEY_2 or code == KEY_KP_2:
+			return TAB_MARKET
+	return ""
+
+
 ## Tasti 1/2 cambiano tab solo a terminale aperto (da attraccati la manetta e' inattiva).
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or not (event is InputEventKey):
@@ -198,12 +208,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo:
 		return
-	if k.physical_keycode == KEY_1:
-		select_tab(TAB_CONTRACTS)
-	elif k.physical_keycode == KEY_2:
-		select_tab(TAB_MARKET)
-	else:
+	var tab := tab_from_key(k.keycode, k.physical_keycode)
+	if tab.is_empty():
 		return
+	select_tab(tab)
 	if is_inside_tree():
 		get_viewport().set_input_as_handled()
 
