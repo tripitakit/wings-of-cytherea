@@ -58,6 +58,7 @@ func _initialize() -> void:
 	_run("suit_docked_no_consumption", _test_suit_docked)
 	_run("suit_engine_and_lightning_hit", _test_suit_engine_hit)
 	_run("player_roll_rate_smoother", _test_player_roll_rate)
+	_run("player_model_snapshot", _test_player_model_snapshot)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -3033,6 +3034,54 @@ func _test_impact_shake_flash_unit() -> void:
 	visor.trigger_impact_flash(NAN)
 	_check(visor.get_impact_flash() == 0.0, "flash NaN ignorato")
 	visor.free()
+
+
+## Impronta del pilota prima del refactor AviatorModel (non deve cambiare).
+const SNAPSHOT_MESH_COUNT: int = 135
+const SNAPSHOT_GEO: float = 518.368
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800", "1.000,0.450,0.120", "1.000,0.500,0.150"]
+
+
+## Impronta del rig visivo del pilota: numero di mesh, nomi dei nodi e colori dei materiali.
+static func model_fingerprint(visual: Node) -> Dictionary:
+	var names: Array = []
+	var colors: Dictionary = {}
+	var meshes := 0
+	var geo := 0.0
+	var stack: Array = [visual]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if not str(n.name).begins_with("@"):
+			names.append(str(n.name))
+		if n is MeshInstance3D:
+			meshes += 1
+			var mi := n as MeshInstance3D
+			geo += mi.position.length() + mi.rotation.length() + mi.scale.length() + mi.mesh.get_aabb().size.length()
+			var m := (n as MeshInstance3D).material_override as StandardMaterial3D
+			if m != null:
+				var c3 := m.albedo_color
+				colors["%.3f,%.3f,%.3f" % [c3.r, c3.g, c3.b]] = true
+	names.sort()
+	var color_list: Array = colors.keys()
+	color_list.sort()
+	return {"meshes": meshes, "names": names, "colors": color_list, "geo": snappedf(geo, 0.001)}
+
+
+func _test_player_model_snapshot() -> void:
+	var p: Node3D = PlayerControllerScript.new()
+	p.call("_build_visuals")
+	var visual := p.get_node_or_null("Visual")
+	_check(visual != null, "rig Visual costruito")
+	if visual != null:
+		var fp := model_fingerprint(visual)
+		_check(int(fp["meshes"]) == SNAPSHOT_MESH_COUNT, "mesh del pilota invariate (%d)" % int(fp["meshes"]))
+		_check(fp["names"] == SNAPSHOT_NAMES, "nomi dei nodi del rig invariati")
+		_check(fp["colors"] == SNAPSHOT_COLORS, "colori dei materiali invariati: %s" % str(fp["colors"]))
+		_approx(float(fp["geo"]), SNAPSHOT_GEO, 0.002, "geometria del rig invariata")
+	p.free()
 
 
 func _test_player_roll_rate() -> void:
