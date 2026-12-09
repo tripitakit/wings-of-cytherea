@@ -68,6 +68,7 @@ func _initialize() -> void:
 	_run("aviator_dodge", _test_aviator_dodge)
 	_run("aviator_review_fixes_unit", _test_aviator_review_unit)
 	_run("aviator_minor_fixes", _test_aviator_minor_fixes)
+	_run("aviator_far_lod", _test_aviator_far_lod)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
@@ -185,6 +186,7 @@ func _process(_delta: float) -> bool:
 		_run("aviators_in_scene", _test_scene_aviators)
 		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
 		_run("stricter_docking", _test_stricter_docking)
+		_run("aviators_lod_in_scene", _test_scene_aviator_lod)
 		_run("primary_feathers_in_scene", _test_primary_feathers_scene)
 		_run("wing_no_vertical_spoilers", _test_wing_no_spoilers_scene)
 		_run("wing_3d_articulation_in_scene", _test_wing_articulation_scene)
@@ -3238,7 +3240,7 @@ func _test_aviator_npc_unit() -> void:
 	_check(not npc.has_method("get_dock_position"), "un NPC non e' attraccabile")
 	_check(str(npc.get("model_kind")) == AviatorModelScript.KIND_HITECH, "NPC alta quota con modello hi-tech")
 	var merged := npc.find_children("MergedParts", "MeshInstance3D", true, false)
-	_check(merged.size() == 10 and npc.find_children("*", "MeshInstance3D", true, false).size() == 10, "rig fuso in 10 mesh: corpo, casco, 4 parti per ala (%d)" % merged.size())
+	_check(merged.size() == 10 and npc.get_node("Visual").find_children("*", "MeshInstance3D", true, false).size() == 10, "rig fuso in 10 mesh: corpo, casco, 4 parti per ala (%d)" % merged.size())
 	npc.call("apply_state", Vector3(10, 20, 30), Vector3(0, 0, -20), 0.3, 1.0 / 60.0, false, Vector3.RIGHT)
 	_check((npc.call("get_drift_velocity") as Vector3).is_equal_approx(Vector3(0, 0, -20)), "velocita' esposta all'urto")
 	_check(npc.position.is_equal_approx(Vector3(10, 20, 30)), "posizione applicata")
@@ -3369,7 +3371,7 @@ func _test_scene_aviators_review() -> void:
 	var stations: Array = habitats.get_children()
 	var tr: Node3D = AviatorTrafficScript.new()
 	_scene.add_child(tr)
-	tr.set_physics_process(false)
+	tr.set_process(false)
 	tr.call("setup", stations, player)
 	# Scatto: al massimo un modello costruito per passo.
 	tr.call("step", 1.0 / 60.0)
@@ -3557,6 +3559,61 @@ func _test_stricter_docking() -> void:
 		player.call("on_pad_exited", station, player)
 	if int(player.get("state")) != 0:
 		player.call("respawn")
+
+
+func _test_aviator_far_lod() -> void:
+	var a: Node3D = AviatorNpcScript.new()
+	a.call("setup", {"index": 2, "group": "high", "kind": AviatorModelScript.KIND_HITECH, "palette_index": 2, "speed": 20.0})
+	var b: Node3D = AviatorNpcScript.new()
+	b.call("setup", {"index": 9, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 9, "speed": 20.0})
+	for npc in [a, b]:
+		var far := npc.get_node_or_null("FarModel") as MeshInstance3D
+		_check(far != null, "FarModel presente")
+		if far == null:
+			continue
+		_check(far.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "FarModel senza ombre")
+		for key in ["far_mesh_flying", "far_mesh_standing"]:
+			var m: ArrayMesh = npc.get(key)
+			_check(m != null and m.get_surface_count() >= 1 and m.get_surface_count() <= 2, "%s: 1-2 superfici" % key)
+		npc.call("set_lod", false)
+		_check(not (npc.get_node("Visual") as Node3D).visible and far.visible, "lontano: solo FarModel visibile")
+		npc.call("apply_state", Vector3.ZERO, Vector3(0, 0, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT)
+		_check(far.mesh == npc.get("far_mesh_flying"), "lontano in volo: mesh prona")
+		npc.call("apply_state", Vector3.ZERO, Vector3.ZERO, 0.0, 1.0 / 60.0, true, Vector3.RIGHT)
+		_check(far.mesh == npc.get("far_mesh_standing"), "lontano in sosta: mesh in piedi")
+		npc.call("set_lod", true)
+		_check((npc.get_node("Visual") as Node3D).visible and not far.visible, "vicino: modello articolato")
+	var ma: Material = (a.get("far_mesh_flying") as ArrayMesh).surface_get_material(0)
+	var mb: Material = (b.get("far_mesh_flying") as ArrayMesh).surface_get_material(0)
+	_check(ma != null and ma == mb, "materiali del modello lontano condivisi tra NPC")
+	a.free()
+	b.free()
+
+
+func _test_scene_aviator_lod() -> void:
+	var traffic := _scene.get_node_or_null("AviatorTraffic")
+	var player := _scene.get_node_or_null("Player") as Node3D
+	if traffic == null or player == null:
+		_check(false, "traffico presente")
+		return
+	for i in range(30):
+		traffic.call("step", 1.0 / 60.0)
+	var far_ok := true
+	var near_ok := true
+	var seen := 0
+	for npc in traffic.get_children():
+		if not (npc as Node3D).visible:
+			continue
+		seen += 1
+		var d := (npc as Node3D).global_position.distance_to(player.global_position)
+		var is_near := bool(npc.get("is_near"))
+		if d > AviatorTrafficScript.LOD_FAR_M and is_near:
+			far_ok = false
+		if d < AviatorTrafficScript.LOD_NEAR_M and not is_near:
+			near_ok = false
+	_check(seen > 0, "NPC visibili dallo spawn (%d)" % seen)
+	_check(far_ok, "oltre 130 m: modello lontano")
+	_check(near_ok, "sotto 110 m: modello articolato")
 
 
 func _test_aviator_palettes() -> void:

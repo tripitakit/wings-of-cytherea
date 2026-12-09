@@ -19,6 +19,19 @@ const WING_FLEX_RAD: float = 0.04
 const POSE_BLEND_RATE: float = 1.0 / 0.6
 
 var display_name: String = "aviator"
+## Livello di dettaglio: vicino il rig articolato (Visual), lontano una sola mesh cotta
+## (FarModel) con i colori nei vertici, materiali condivisi e senza ombre.
+var is_near: bool = true
+var far_mesh_flying: ArrayMesh
+var far_mesh_standing: ArrayMesh
+var _far: MeshInstance3D
+var _visual: Node3D
+## Materiali condivisi da tutti gli NPC lontani: opaco (colore dai vertici) ed emissivo.
+static var _far_opaque: StandardMaterial3D
+static var _far_glow: StandardMaterial3D
+const FAR_GLOW_MIN_ENERGY: float = 0.5
+const NPC_RADIAL_SEGMENTS: int = 12
+const NPC_RINGS: int = 6
 var model_kind: String = ""
 var record: Dictionary = {}
 var stagger_s: float = 0.0
@@ -46,6 +59,7 @@ func setup(rec: Dictionary) -> void:
 	var visual := Node3D.new()
 	visual.name = "Visual"
 	add_child(visual)
+	_visual = visual
 	_rig = Node3D.new()
 	_rig.name = "BodyRig"
 	visual.add_child(_rig)
@@ -59,6 +73,7 @@ func setup(rec: Dictionary) -> void:
 		model._engine_light = null
 	_helmet = model._helmet_root
 	_wings = [model.wing_left, model.wing_right]
+	_reduce_segments(_rig)
 	# L'NPC non articola gli arti: il rig si fonde in 4 mesh (corpo, casco, due ali),
 	# una superficie per materiale. Restano i pivot per la posa in volo e in sosta.
 	# Ali fuse per segmento: in sosta si ripiegano con la stessa posa del pilota.
@@ -80,6 +95,18 @@ func setup(rec: Dictionary) -> void:
 	_merge_group(_helmet, [])
 	_merge_group(_rig, [_helmet] + _wings)
 	_phase = float(int(rec.get("index", 0))) * 1.7
+	# Modello lontano: due pose cotte (in volo e in piedi) dal rig appena fuso.
+	_set_pose_k(0.0)
+	far_mesh_flying = _bake_far()
+	_set_pose_k(1.0)
+	far_mesh_standing = _bake_far()
+	_set_pose_k(0.0)
+	_far = MeshInstance3D.new()
+	_far.name = "FarModel"
+	_far.mesh = far_mesh_flying
+	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_far.visible = false
+	add_child(_far)
 	_build_collision()
 	set_collision_active(false)
 
@@ -127,6 +154,118 @@ func _merge_group(root: Node3D, skip: Array) -> void:
 	for mi: MeshInstance3D in members:
 		mi.get_parent().remove_child(mi)
 		mi.free()
+
+
+## Vicino (true): rig articolato con ombre. Lontano (false): mesh cotta unica.
+func set_lod(near: bool) -> void:
+	is_near = near
+	if _visual != null:
+		_visual.visible = near
+	if _far != null:
+		_far.visible = not near
+	if near:
+		_posed_resting = -1
+
+
+## Primitive a bassa risoluzione per gli NPC (le predefinite di Godot arrivano a 64 segmenti):
+## lo stesso aspetto a distanza di gioco con una frazione dei vertici.
+static func _reduce_segments(root: Node) -> void:
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (node as MeshInstance3D).mesh
+		if mesh is SphereMesh:
+			(mesh as SphereMesh).radial_segments = mini((mesh as SphereMesh).radial_segments, NPC_RADIAL_SEGMENTS)
+			(mesh as SphereMesh).rings = mini((mesh as SphereMesh).rings, NPC_RINGS)
+		elif mesh is CapsuleMesh:
+			(mesh as CapsuleMesh).radial_segments = mini((mesh as CapsuleMesh).radial_segments, NPC_RADIAL_SEGMENTS)
+			(mesh as CapsuleMesh).rings = mini((mesh as CapsuleMesh).rings, 2)
+		elif mesh is CylinderMesh:
+			(mesh as CylinderMesh).radial_segments = mini((mesh as CylinderMesh).radial_segments, NPC_RADIAL_SEGMENTS)
+			(mesh as CylinderMesh).rings = 0
+		elif mesh is TorusMesh:
+			(mesh as TorusMesh).rings = mini((mesh as TorusMesh).rings, NPC_RADIAL_SEGMENTS)
+			(mesh as TorusMesh).ring_segments = mini((mesh as TorusMesh).ring_segments, 6)
+
+
+static func _shared_far_materials() -> void:
+	if _far_opaque == null:
+		_far_opaque = StandardMaterial3D.new()
+		_far_opaque.vertex_color_use_as_albedo = true
+		_far_opaque.roughness = 0.6
+		_far_opaque.metallic = 0.2
+	if _far_glow == null:
+		_far_glow = StandardMaterial3D.new()
+		_far_glow.vertex_color_use_as_albedo = true
+		_far_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+
+## Cuoce tutto il rig visibile (in coordinate di Visual) in una mesh a <= 2 superfici:
+## colore del materiale nei vertici; le parti luminose in una superficie non ombreggiata.
+func _bake_far() -> ArrayMesh:
+	_shared_far_materials()
+	var parts := {"opaque": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()],
+		"glow": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]}
+	var stack: Array = [[_visual, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var node: Node3D = item[0]
+		for child in node.get_children():
+			var c3 := child as Node3D
+			if c3 == null:
+				continue
+			var xf: Transform3D = (item[1] as Transform3D) * c3.transform
+			stack.append([c3, xf])
+			var mi := child as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			for surf in range(mi.mesh.get_surface_count()):
+				var mat := mi.mesh.surface_get_material(surf) as StandardMaterial3D
+				if mat == null:
+					mat = mi.material_override as StandardMaterial3D
+				var glow := mat != null and mat.emission_enabled and mat.emission_energy_multiplier >= FAR_GLOW_MIN_ENERGY
+				var col: Color = Color(0.5, 0.5, 0.5) if mat == null else (mat.emission if glow else mat.albedo_color)
+				_append_surface(parts["glow" if glow else "opaque"], mi.mesh.surface_get_arrays(surf), xf, col)
+	var out := ArrayMesh.new()
+	for key in ["opaque", "glow"]:
+		var p: Array = parts[key]
+		if (p[0] as PackedVector3Array).is_empty():
+			continue
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = p[0]
+		arrays[Mesh.ARRAY_NORMAL] = p[1]
+		arrays[Mesh.ARRAY_COLOR] = p[2]
+		arrays[Mesh.ARRAY_INDEX] = p[3]
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(out.get_surface_count() - 1, _far_glow if key == "glow" else _far_opaque)
+	return out
+
+
+## Aggiunge una superficie (vertici condivisi, indici conservati), trasformata e colorata.
+static func _append_surface(dst: Array, arrays: Array, xf: Transform3D, col: Color) -> void:
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: Variant = arrays[Mesh.ARRAY_NORMAL]
+	var has_n := normals is PackedVector3Array and (normals as PackedVector3Array).size() == verts.size()
+	var idx: Variant = arrays[Mesh.ARRAY_INDEX]
+	var out_v: PackedVector3Array = dst[0]
+	var out_n: PackedVector3Array = dst[1]
+	var out_c: PackedColorArray = dst[2]
+	var out_i: PackedInt32Array = dst[3]
+	var base := out_v.size()
+	var nb := xf.basis.inverse().transposed()
+	for k in range(verts.size()):
+		out_v.append(xf * verts[k])
+		out_n.append((nb * (normals as PackedVector3Array)[k]).normalized() if has_n else Vector3.UP)
+		out_c.append(col)
+	if idx is PackedInt32Array and (idx as PackedInt32Array).size() > 0:
+		for k in (idx as PackedInt32Array):
+			out_i.append(base + k)
+	else:
+		for k in range(verts.size()):
+			out_i.append(base + k)
+	dst[0] = out_v
+	dst[1] = out_n
+	dst[2] = out_c
+	dst[3] = out_i
 
 
 func _build_collision() -> void:
@@ -197,6 +336,12 @@ func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bo
 func _pose_rig(resting: bool, dt: float) -> void:
 	if _rig == null:
 		return
+	if not is_near:
+		# Lontano: solo la scelta della posa cotta.
+		if _far != null:
+			_far.mesh = far_mesh_standing if resting else far_mesh_flying
+		_posed_resting = -1
+		return
 	var target := 1.0 if resting else 0.0
 	var prev_k := _stand_k
 	if _posed_resting < 0:
@@ -205,29 +350,35 @@ func _pose_rig(resting: bool, dt: float) -> void:
 		_stand_k = move_toward(_stand_k, target, dt * POSE_BLEND_RATE)
 	var changed := _posed_resting < 0 or not is_equal_approx(prev_k, _stand_k)
 	_posed_resting = 1 if resting else 0
-	var k := _stand_k
 	if changed:
-		# In piedi sul pad come il pilota attraccato: busto verticale, casco contro-ruotato.
-		_rig.rotation = Vector3(PI * 0.5 * k, 0.0, 0.0)
-		_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y * k, 0.0)
-		if _helmet != null:
-			_helmet.rotation = Vector3(-PI * 0.5 * k, 0.0, 0.0)
-		for wing in _wings:
-			if wing == null:
-				continue
-			var open: Array = _wing_open.get(wing, [])
-			var fold: Array = _wing_fold.get(wing, [])
-			for n in range(mini(open.size(), fold.size())):
-				var seg := (open[n] as Array)[0] as Node3D
-				var xo: Transform3D = (open[n] as Array)[1]
-				var xf: Transform3D = fold[n]
-				seg.transform = xo if k <= 0.0 else (xf if k >= 1.0 else xo.interpolate_with(xf, k))
+		_set_pose_k(_stand_k)
 	for wing in _wings:
 		if wing == null:
 			continue
 		var w := wing as Node3D
 		var side: float = w.get_meta("side", 1.0)
-		w.rotation = Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD) * (1.0 - k))
+		w.rotation = Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD) * (1.0 - _stand_k))
+
+
+## Posa intermedia tra volo (k=0, prono, ali aperte) e sosta (k=1, in piedi, ali ripiegate).
+func _set_pose_k(k: float) -> void:
+	# In piedi sul pad come il pilota attraccato: busto verticale, casco contro-ruotato.
+	_rig.rotation = Vector3(PI * 0.5 * k, 0.0, 0.0)
+	_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y * k, 0.0)
+	if _helmet != null:
+		_helmet.rotation = Vector3(-PI * 0.5 * k, 0.0, 0.0)
+	for wing in _wings:
+		if wing == null:
+			continue
+		var open: Array = _wing_open.get(wing, [])
+		var fold: Array = _wing_fold.get(wing, [])
+		for n in range(mini(open.size(), fold.size())):
+			var seg := (open[n] as Array)[0] as Node3D
+			var xo: Transform3D = (open[n] as Array)[1]
+			var xf: Transform3D = fold[n]
+			seg.transform = xo if k <= 0.0 else (xf if k >= 1.0 else xo.interpolate_with(xf, k))
+		if k >= 1.0:
+			(wing as Node3D).rotation = Vector3.ZERO
 
 
 ## Piega anatomica delle ali (come il pilota col pallone o sul pad).

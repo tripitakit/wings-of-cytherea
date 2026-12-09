@@ -42,6 +42,9 @@ const STAGGER_PUSH_MS: float = 6.0
 const MODEL_SPAWN_M: float = 1500.0
 const MODEL_FREE_M: float = 1800.0
 const COLLISION_RADIUS_M: float = 300.0
+## Dettaglio: modello articolato sotto LOD_NEAR_M, mesh cotta oltre LOD_FAR_M (isteresi).
+const LOD_NEAR_M: float = 110.0
+const LOD_FAR_M: float = 130.0
 ## Rollio in virata dall'accelerazione laterale (atan(a/g)), limitato e smorzato.
 const BANK_MAX_RAD: float = 0.6
 const BANK_SMOOTH_RATE: float = 3.0
@@ -105,7 +108,9 @@ func setup(stations: Array, player: Node3D) -> void:
 		r["_resting"] = false
 
 
-func _physics_process(delta: float) -> void:
+## Una volta per frame disegnato (come gli organismi), non per ogni passo di fisica:
+## a frame rate basso _physics_process girerebbe 2-3 volte per frame.
+func _process(delta: float) -> void:
 	step(delta)
 
 
@@ -128,7 +133,7 @@ static func _bob_delta(hab: Dictionary) -> Vector3:
 	return Vector3.ZERO
 
 
-## Avanza il traffico di dt secondi di gioco (fermo in pausa: _physics_process non gira).
+## Avanza il traffico di dt secondi di gioco (fermo in pausa: _process non gira).
 func step(dt: float) -> void:
 	if records.is_empty() or is_nan(dt) or is_inf(dt) or dt <= 0.0:
 		return
@@ -196,6 +201,11 @@ func step(dt: float) -> void:
 		elif npc != null and not npc.visible and dist < MODEL_SPAWN_M:
 			npc.visible = true
 		if npc != null and npc.visible:
+			var near_now := bool(npc.get("is_near"))
+			if near_now and dist > LOD_FAR_M:
+				npc.call("set_lod", false)
+			elif not near_now and dist < LOD_NEAR_M:
+				npc.call("set_lod", true)
 			var face: Vector3 = (info["to"] as Dictionary).get("dock_fwd", Vector3.RIGHT)
 			npc.call("apply_state", pos, vel, float(r["_bank"]), dt, resting, face)
 			var was_active := (npc as CollisionObject3D).collision_layer != 0
@@ -209,6 +219,8 @@ func _spawn_npc(r: Dictionary) -> Node3D:
 	npc.name = "Aviator_%d" % int(r["index"])
 	npc.call("setup", r)
 	add_child(npc)
+	var d := (r["_pos"] as Vector3).distance_to(_player.global_position) if _player != null and is_instance_valid(_player) and _player.is_inside_tree() else INF
+	npc.call("set_lod", d < LOD_FAR_M)
 	_npcs[int(r["index"])] = npc
 	return npc
 
