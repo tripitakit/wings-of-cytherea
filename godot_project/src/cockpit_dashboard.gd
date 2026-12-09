@@ -1,17 +1,15 @@
 class_name CockpitDashboard
 extends Control
-## Cruscotto unico in ottone (320x484 px) che sostituisce telemetria testuale, barre risorse
-## e strumento di volo separato:
-## - fascia alta: altimetro verticale 40-70 km a bande colorate, orizzonte artificiale,
-##   variometro e barra dell'angolo d'attacco;
-## - fascia centrale: cinque quadranti ad arco (aria, temperatura, vento; spinta, acido) + pressione;
-## - fascia bassa: quattro quadranti della tuta (energia, ossigeno + pallone, calore, usura acido).
-## Nessun fondo scuro interno: tutti gli strumenti poggiano sullo sfondo traslucido PANEL_BG.
-## La geometria riusa gli helper puri di FlightInstruments.
+## Cruscotto in ottone (376x600 px) nella parte alta del pannello laterale (InstrumentPanel):
+## - sei quadranti grandi in tre file da due: assetto | quota, velocita' all'aria | velocita'
+##   verticale, spinta | temperatura;
+## - due righe di testo: vento, acido, angolo d'attacco (STALL lampeggiante); pressione, ali, motore;
+## - quattro barre della tuta (energia, ossigeno + pallone, calore, usura acido) e targa del pallone.
+## Nessuno sfondo proprio: lo disegna il pannello. La geometria riusa gli helper di FlightInstruments.
 
 const FlightInstrumentsScript := preload("res://src/flight_instruments.gd")
 
-const DASHBOARD_SIZE: Vector2 = Vector2(320.0, 484.0)
+const DASHBOARD_SIZE: Vector2 = Vector2(376.0, 600.0)
 const ALT_MIN_KM: float = 40.0
 const ALT_MAX_KM: float = 70.0
 const ZONE_BANDS: Array = [
@@ -29,10 +27,9 @@ const TEMP_WARN_C: float = 80.0
 const TEMP_LETHAL_C: float = 117.0
 const WIND_MAX_MS: float = 115.0
 const GAUGE_SWEEP_DEG: float = 240.0
-const HORIZON_CENTER: Vector2 = Vector2(154.0, 84.0)
+const HORIZON_CENTER: Vector2 = Vector2(98.0, 72.0)
 const HORIZON_RADIUS_PX: float = 52.0
 const PIXELS_PER_DEG: float = 1.7
-const AOA_SCALE_DEG: float = 25.0
 
 const PANEL_BG: Color = Color(0.07, 0.045, 0.02, 0.82)
 const BRASS: Color = Color(0.85, 0.66, 0.3)
@@ -48,25 +45,20 @@ const ENERGY_BLUE: Color = Color(0.35, 0.75, 1.0)
 const OXYGEN_GREEN: Color = Color(0.25, 0.9, 0.6)
 const BALLOON_GOLD: Color = Color(1.0, 0.68, 0.2)
 const ACID_YELLOW: Color = Color(0.82, 0.95, 0.25)
-## Fascia centrale: 5 quadranti di volo in due righe (3 + 2).
-const FLIGHT_DIAL_RADIUS: float = 27.0
-const FLIGHT_ROW1_Y: float = 200.0
-const FLIGHT_ROW2_Y: float = 266.0
-const FLIGHT_ROW1_XS: Array = [56.0, 160.0, 264.0]
-const FLIGHT_ROW2_XS: Array = [88.0, 232.0]
-const PRESSURE_TEXT_X: float = 160.0
-const DIVIDER_TOP_Y: float = 166.0
-const DIVIDER_SUIT_Y: float = 302.0
-## Fascia della tuta: griglia 2x2 di quadranti ad arco + targa del pallone.
-const SUIT_DIAL_RADIUS: float = 28.0
-const SUIT_ROW1_Y: float = 339.0
-const SUIT_ROW2_Y: float = 410.0
-const SUIT_COL_LEFT_X: float = 84.0
-const SUIT_COL_RIGHT_X: float = 236.0
-## Area logica della fascia tuta (solo riferimento per i test: nessun riempimento disegnato).
-const SUIT_PANEL_RECT: Rect2 = Rect2(10.0, 302.0, 300.0, 174.0)
-const BALLOON_PLAQUE_RECT: Rect2 = Rect2(18.0, 452.0, 284.0, 20.0)
-const SUIT_DIAL_BEZEL: float = 3.0
+## Sei quadranti grandi: due colonne, tre file.
+const BIG_DIAL_RADIUS: float = 52.0
+const DIAL_COL_XS: Array = [98.0, 278.0]
+const DIAL_ROW_YS: Array = [72.0, 212.0, 352.0]
+const DIAL_BEZEL: float = 3.0
+## Velocita' verticale: zero a ore 9, +-VARIO_RANGE_MS su +-150 gradi.
+const VSI_SWEEP_DEG: float = 150.0
+const INFO_LINE_YS: Array = [452.0, 474.0]
+const DIVIDER_SUIT_Y: float = 488.0
+## Barre della tuta (solo la barra: etichetta e valore stanno nei 16 px sopra).
+const SUIT_BAR_RECTS: Array = [Rect2(20.0, 512.0, 158.0, 12.0), Rect2(198.0, 512.0, 158.0, 12.0),
+	Rect2(20.0, 552.0, 158.0, 12.0), Rect2(198.0, 552.0, 158.0, 12.0)]
+const BALLOON_PLAQUE_RECT: Rect2 = Rect2(20.0, 572.0, 336.0, 22.0)
+const STALL_BLINK_HZ: float = 2.0
 ## Lunetta aperta nella bocca inferiore dell'arco (rad oltre la scala): valore ed etichetta restano liberi.
 const BEZEL_MOUTH_MARGIN: float = 0.12
 const BALLOON_MIN_O2_PCT: float = 16.0
@@ -158,49 +150,129 @@ static func gauge_ratio(value: float, min_val: float, max_val: float) -> float:
 	return clampf((value - min_val) / (max_val - min_val), 0.0, 1.0)
 
 
+# --- Letture (pure, testate) -----------------------------------------------------------
+
+## Angolo dell'ago della velocita' verticale (radianti, coordinate schermo con y in basso):
+## PI = ore 9 (zero), salita verso l'alto, discesa verso il basso, limitato a +-VSI_SWEEP_DEG.
+static func vsi_needle_angle(vs_ms: float) -> float:
+	return PI + FlightInstrumentsScript.normalized_vario(vs_ms) * deg_to_rad(VSI_SWEEP_DEG)
+
+
+## Lampeggio della scritta STALL (STALL_BLINK_HZ, acceso meta' periodo); tempo non valido: acceso.
+static func stall_text_visible(time_s: float) -> bool:
+	if is_nan(time_s) or is_inf(time_s):
+		return true
+	return fposmod(time_s * STALL_BLINK_HZ, 1.0) < 0.5
+
+
+func stall_alarm() -> bool:
+	return is_stalled_aoa or absf(aoa_deg) >= FlightInstrumentsScript.STALL_AOA_DEG
+
+
+## Testo dell'angolo d'attacco: in stallo la parola STALL lampeggia, il valore resta sempre.
+func aoa_segment_text(time_s: float) -> String:
+	var t := "AoA %.0f°" % aoa_deg
+	if stall_alarm() and stall_text_visible(time_s):
+		t += " STALL"
+	return t
+
+
+## Descrizione deterministica dei 6 quadranti grandi (layout, rapporti, zone e colori).
+func flight_gauge_specs() -> Array:
+	var r := BIG_DIAL_RADIUS
+	var temp_col := ALERT_RED if temp_c >= TEMP_LETHAL_C else (AMBER if temp_c >= TEMP_WARN_C else TEXT)
+	var warn := gauge_ratio(TEMP_WARN_C, TEMP_MIN_C, TEMP_MAX_C)
+	var lethal := gauge_ratio(TEMP_LETHAL_C, TEMP_MIN_C, TEMP_MAX_C)
+	var alt_zones: Array = []
+	for band: Dictionary in ZONE_BANDS:
+		alt_zones.append([altitude_to_ratio(float(band["min_km"])), altitude_to_ratio(float(band["max_km"])), band["color"]])
+	var vs_col := OK_GREEN if vertical_speed >= 0.0 else ALERT_RED
+	return [
+		{"id": "attitude", "label": "ATTITUDE", "kind": "horizon", "center": _dial_center(0, 0), "radius": r,
+			"value_text": "%+.0f° / %+.0f°" % [pitch_deg, roll_deg], "ratio": 0.0, "color": TEXT, "zones": []},
+		{"id": "altitude", "label": "ALT km", "kind": "arc", "center": _dial_center(1, 0), "radius": r,
+			"value_text": "%.1f" % alt_km, "ratio": altitude_to_ratio(alt_km),
+			"color": zone_color_for_altitude(alt_km).lightened(0.45), "zones": alt_zones},
+		{"id": "airspeed", "label": "AIR m/s", "kind": "arc", "center": _dial_center(0, 1), "radius": r,
+			"value_text": "%.0f" % airspeed, "ratio": gauge_ratio(airspeed, 0.0, AIRSPEED_MAX_MS), "color": TEXT, "zones": []},
+		{"id": "vertical", "label": "VERT m/s", "kind": "vsi", "center": _dial_center(1, 1), "radius": r,
+			"value_text": "%+.1f" % vertical_speed, "ratio": FlightInstrumentsScript.normalized_vario(vertical_speed),
+			"color": vs_col, "zones": []},
+		{"id": "thrust", "label": "THRUST %", "kind": "arc", "center": _dial_center(0, 2), "radius": r,
+			"value_text": "%.0f%%" % (thrust * 100.0), "ratio": clampf(thrust, 0.0, 1.0), "color": AMBER,
+			"zones": [[0.0, 0.7, AMBER.darkened(0.45)], [0.7, 1.0, AMBER]]},
+		{"id": "temp", "label": "TEMP °C", "kind": "arc", "center": _dial_center(1, 2), "radius": r,
+			"value_text": "%.0f°" % temp_c, "ratio": gauge_ratio(temp_c, TEMP_MIN_C, TEMP_MAX_C), "color": temp_col,
+			"zones": [[0.0, warn, OK_GREEN], [warn, lethal, AMBER], [lethal, 1.0, ALERT_RED]]},
+	]
+
+
+static func _dial_center(col: int, row: int) -> Vector2:
+	return Vector2(float(DIAL_COL_XS[col]), float(DIAL_ROW_YS[row]))
+
+
+## Due righe di testo come segmenti [testo, colore]: vento/acido/AoA e pressione/ali/motore.
+func info_line_segments() -> Array:
+	var acid_col := ALERT_RED if acid_intensity > 0.7 else (ACID_YELLOW if acid_intensity > 0.25 else TEXT)
+	return [
+		[["WIND %.0f m/s" % wind_speed_ms, TEXT], ["ACID %.0f%%" % (acid_intensity * 100.0), acid_col],
+			[aoa_segment_text(Time.get_ticks_msec() / 1000.0), ALERT_RED if stall_alarm() else TEXT]],
+		[["P %.2f bar" % pressure_bar, TEXT], ["WINGS %.0f%%" % wing_integrity, wing_status_color(wing_integrity)],
+			["ENGINE %.0f%%" % engine_integrity, wing_status_color(engine_integrity)]],
+	]
+
+
+## Colore della lettura WINGS: verde >= 75%, ambra >= 40%, rosso sotto (e a rottura).
+static func wing_status_color(integrity_pct: float) -> Color:
+	var w := _num(integrity_pct, 0.0)
+	if w >= 75.0:
+		return OK_GREEN
+	if w >= 40.0:
+		return AMBER
+	return ALERT_RED
+
+
+static func balloon_status_text(oxygen_pct: float, stored_o2_pct: float) -> String:
+	if not is_nan(stored_o2_pct) and stored_o2_pct > 0.0:
+		return "BALLOON: ACTIVE +%.0f%% O2" % stored_o2_pct
+	if not is_nan(oxygen_pct) and oxygen_pct >= BALLOON_MIN_O2_PCT:
+		return "BALLOON: READY"
+	return "BALLOON: LOW O2"
+
+
+## Descrizione deterministica delle 4 barre della tuta (rettangolo, rapporti, soglie e colori).
+func suit_gauge_specs() -> Array:
+	var energy_col := ALERT_RED if energy <= 10.0 else (AMBER if energy < 25.0 else ENERGY_BLUE)
+	var oxy_col := ALERT_RED if oxygen < 20.0 else OXYGEN_GREEN
+	var heat_col := ALERT_RED if suit_heat > 75.0 else (AMBER if suit_heat > 50.0 else OK_GREEN)
+	var acid_col := ALERT_RED if acid_wear > 75.0 else ACID_YELLOW
+	var oxy_ratio := gauge_ratio(oxygen, 0.0, 100.0)
+	var oxy_extra := clampf((oxygen + balloon_stored_o2) / 100.0, oxy_ratio, 1.0) if balloon_stored_o2 > 0.0 else 0.0
+	return [
+		{"id": "energy", "label": "ENERGY", "rect": SUIT_BAR_RECTS[0],
+			"value": energy, "ratio": gauge_ratio(energy, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.0, "color": energy_col,
+			"zones": [[0.0, 0.10, ALERT_RED], [0.10, 0.25, AMBER], [0.25, 1.0, ENERGY_BLUE.darkened(0.45)]]},
+		{"id": "oxygen", "label": "OXYGEN", "rect": SUIT_BAR_RECTS[1],
+			"value": oxygen, "ratio": oxy_ratio, "extra_ratio": oxy_extra, "tick_ratio": 0.16, "color": oxy_col,
+			"zones": [[0.0, 0.20, ALERT_RED], [0.20, 1.0, OXYGEN_GREEN.darkened(0.45)]]},
+		{"id": "suit_heat", "label": "SUIT HEAT", "rect": SUIT_BAR_RECTS[2],
+			"value": suit_heat, "ratio": gauge_ratio(suit_heat, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.50, "color": heat_col,
+			"zones": [[0.0, 0.50, OK_GREEN.darkened(0.45)], [0.50, 0.75, AMBER], [0.75, 1.0, ALERT_RED]]},
+		{"id": "acid_wear", "label": "ACID WEAR", "rect": SUIT_BAR_RECTS[3],
+			"value": acid_wear, "ratio": gauge_ratio(acid_wear, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.0, "color": acid_col,
+			"zones": [[0.0, 0.75, ACID_YELLOW.darkened(0.5)], [0.75, 1.0, ALERT_RED]]},
+	]
+
+
 # --- Disegno ------------------------------------------------------------------------
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	var rect := Rect2(Vector2.ZERO, DASHBOARD_SIZE)
-	draw_rect(rect, PANEL_BG)
-	draw_rect(rect, BRASS, false, 2.0)
-	draw_line(Vector2(8.0, DIVIDER_TOP_Y), Vector2(DASHBOARD_SIZE.x - 8.0, DIVIDER_TOP_Y), BRASS_DARK, 1.0)
-	draw_line(Vector2(8.0, DIVIDER_SUIT_Y), Vector2(DASHBOARD_SIZE.x - 8.0, DIVIDER_SUIT_Y), BRASS_DARK, 1.0)
-	_draw_altimeter(font)
 	_draw_horizon(font)
-	_draw_vario_aoa(font)
-	_draw_gauges(font)
+	_draw_flight_dials(font)
+	_draw_info_lines(font)
+	draw_line(Vector2(12.0, DIVIDER_SUIT_Y), Vector2(DASHBOARD_SIZE.x - 12.0, DIVIDER_SUIT_Y), BRASS_DARK, 1.0)
 	_draw_suit_gauges(font)
-	_draw_rivets()
-
-
-func _draw_altimeter(font: Font) -> void:
-	var x := 34.0
-	var w := 16.0
-	var top := 14.0
-	var bottom := 136.0
-	var h := bottom - top
-	for band: Dictionary in ZONE_BANDS:
-		var y0 := bottom - altitude_to_ratio(float(band["max_km"])) * h
-		var y1 := bottom - altitude_to_ratio(float(band["min_km"])) * h
-		var col: Color = band["color"]
-		draw_rect(Rect2(x, y0, w, y1 - y0), Color(col.r, col.g, col.b, 0.85))
-	draw_rect(Rect2(x, top, w, h), BRASS, false, 1.0)
-	var km := ALT_MIN_KM
-	while km <= ALT_MAX_KM + 0.01:
-		var y := bottom - altitude_to_ratio(km) * h
-		draw_line(Vector2(x + w, y), Vector2(x + w + 5.0, y), BRASS, 1.0)
-		if font != null:
-			draw_string(font, Vector2(x + w + 7.0, y + 4.0), "%d" % int(km), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, TEXT)
-		km += 5.0
-	# Cursore triangolare luminoso sulla quota corrente.
-	var cy := bottom - altitude_to_ratio(alt_km) * h
-	var zone_col := zone_color_for_altitude(alt_km)
-	draw_colored_polygon(PackedVector2Array([Vector2(x - 2.0, cy), Vector2(x - 14.0, cy - 7.0), Vector2(x - 14.0, cy + 7.0)]), zone_col.lightened(0.35))
-	draw_line(Vector2(x - 2.0, cy), Vector2(x + w + 2.0, cy), Color.WHITE, 2.0)
-	if font != null:
-		draw_string(font, Vector2(10.0, 156.0), "%.1f km" % alt_km, HORIZONTAL_ALIGNMENT_LEFT, 76, 16, zone_col.lightened(0.45))
 
 
 func _draw_horizon(font: Font) -> void:
@@ -230,157 +302,99 @@ func _draw_horizon(font: Font) -> void:
 		var b := c + n * off + along * tw
 		if a.distance_to(c) < r and b.distance_to(c) < r:
 			draw_line(a, b, Color(1.0, 0.95, 0.85, 0.8), 1.0)
-	draw_arc(c, r, 0.0, TAU, 48, BRASS, 3.0, true)
+	draw_arc(c, r + 1.0, 0.0, TAU, 64, BRASS, 3.0, true)
 	var optimal := is_flying and FlightInstrumentsScript.is_in_optimal_climb(pitch_deg, aoa_deg)
 	var sym := OK_GREEN if optimal else BRASS.lightened(0.2)
 	draw_polyline(PackedVector2Array([c + Vector2(-22, 0), c + Vector2(-8, 0), c + Vector2(-4, 5), c + Vector2(0, 0),
 		c + Vector2(4, 5), c + Vector2(8, 0), c + Vector2(22, 0)]), sym, 2.5, true)
 	if font != null:
-		draw_string(font, Vector2(c.x - 40.0, 156.0), "%+.0f° / %+.0f°" % [pitch_deg, roll_deg], HORIZONTAL_ALIGNMENT_CENTER, 80, 11, TEXT)
+		draw_string(font, Vector2(c.x - 50.0, c.y + r + 20.0), "ATTITUDE %+.0f° / %+.0f°" % [pitch_deg, roll_deg], HORIZONTAL_ALIGNMENT_CENTER, 100, 12, BRASS.lightened(0.3))
 
 
-func _draw_vario_aoa(font: Font) -> void:
-	var top := 14.0
-	var bottom := 126.0
-	var h := bottom - top
-	var mid := (top + bottom) * 0.5
-	# Variometro: colonnina dal centro, verde in salita e rossa in discesa.
-	var vx := 236.0
-	draw_rect(Rect2(vx, top, 18.0, h), BRASS_DARK)
-	var vn := FlightInstrumentsScript.normalized_vario(vertical_speed)
-	var fill_h := vn * h * 0.5
-	draw_rect(Rect2(vx + 2.0, mid - maxf(fill_h, 0.0), 14.0, absf(fill_h)), OK_GREEN if vn >= 0.0 else ALERT_RED)
-	draw_line(Vector2(vx - 3.0, mid), Vector2(vx + 21.0, mid), BRASS, 1.5)
-	draw_rect(Rect2(vx, top, 18.0, h), BRASS, false, 1.0)
-	# Barra AoA con soglia di stallo.
-	var ax := 276.0
-	draw_rect(Rect2(ax, top, 18.0, h), BRASS_DARK)
-	var aoa_n := clampf(absf(aoa_deg) / AOA_SCALE_DEG, 0.0, 1.0)
-	var alarm := is_stalled_aoa or absf(aoa_deg) >= FlightInstrumentsScript.STALL_AOA_DEG
-	draw_rect(Rect2(ax + 2.0, bottom - aoa_n * h, 14.0, aoa_n * h), ALERT_RED if alarm else Color(0.95, 0.85, 0.5))
-	var stall_y := bottom - (FlightInstrumentsScript.STALL_AOA_DEG / AOA_SCALE_DEG) * h
-	draw_line(Vector2(ax - 3.0, stall_y), Vector2(ax + 21.0, stall_y), ALERT_RED, 2.0)
-	draw_rect(Rect2(ax, top, 18.0, h), BRASS, false, 1.0)
-	if font != null:
-		draw_string(font, Vector2(vx - 10.0, 142.0), "%+.1f" % vertical_speed, HORIZONTAL_ALIGNMENT_CENTER, 38, 11, OK_GREEN if vn >= 0.0 else ALERT_RED)
-		draw_string(font, Vector2(ax - 10.0, 142.0), "%.0f°" % aoa_deg, HORIZONTAL_ALIGNMENT_CENTER, 38, 11, ALERT_RED if alarm else TEXT)
-		draw_string(font, Vector2(vx - 10.0, 156.0), "VAR", HORIZONTAL_ALIGNMENT_CENTER, 38, 10, BRASS.lightened(0.3))
-		draw_string(font, Vector2(ax - 10.0, 156.0), "AoA", HORIZONTAL_ALIGNMENT_CENTER, 38, 10, BRASS.lightened(0.3))
-
-
-## Descrizione deterministica dei 5 quadranti di volo (layout, rapporti, zone e colori).
-func flight_gauge_specs() -> Array:
-	var r := FLIGHT_DIAL_RADIUS
-	var warn := gauge_ratio(TEMP_WARN_C, TEMP_MIN_C, TEMP_MAX_C)
-	var lethal := gauge_ratio(TEMP_LETHAL_C, TEMP_MIN_C, TEMP_MAX_C)
-	var temp_col := ALERT_RED if temp_c >= TEMP_LETHAL_C else (AMBER if temp_c >= TEMP_WARN_C else TEXT)
-	var acid_col := ALERT_RED if acid_intensity > 0.7 else (ACID_YELLOW if acid_intensity > 0.25 else TEXT)
-	return [
-		{"id": "airspeed", "label": "AIR m/s", "center": Vector2(FLIGHT_ROW1_XS[0], FLIGHT_ROW1_Y), "radius": r,
-			"value_text": "%.0f" % airspeed, "ratio": gauge_ratio(airspeed, 0.0, AIRSPEED_MAX_MS), "color": TEXT, "zones": []},
-		{"id": "temp", "label": "TEMP °C", "center": Vector2(FLIGHT_ROW1_XS[1], FLIGHT_ROW1_Y), "radius": r,
-			"value_text": "%.0f°" % temp_c, "ratio": gauge_ratio(temp_c, TEMP_MIN_C, TEMP_MAX_C), "color": temp_col,
-			"zones": [[0.0, warn, OK_GREEN], [warn, lethal, AMBER], [lethal, 1.0, ALERT_RED]]},
-		{"id": "wind", "label": "WIND m/s", "center": Vector2(FLIGHT_ROW1_XS[2], FLIGHT_ROW1_Y), "radius": r,
-			"value_text": "%.0f" % wind_speed_ms, "ratio": gauge_ratio(wind_speed_ms, 0.0, WIND_MAX_MS), "color": TEXT, "zones": []},
-		{"id": "thrust", "label": "THRUST %", "center": Vector2(FLIGHT_ROW2_XS[0], FLIGHT_ROW2_Y), "radius": r,
-			"value_text": "%.0f%%" % (thrust * 100.0), "ratio": clampf(thrust, 0.0, 1.0), "color": AMBER,
-			"zones": [[0.0, 0.7, AMBER.darkened(0.45)], [0.7, 1.0, AMBER]]},
-		{"id": "acid", "label": "ACID %", "center": Vector2(FLIGHT_ROW2_XS[1], FLIGHT_ROW2_Y), "radius": r,
-			"value_text": "%.0f%%" % (acid_intensity * 100.0), "ratio": clampf(acid_intensity, 0.0, 1.0), "color": acid_col,
-			"zones": [[0.0, 0.25, OK_GREEN.darkened(0.45)], [0.25, 0.6, ACID_YELLOW], [0.6, 1.0, ALERT_RED]]},
-	]
-
-
-func _draw_gauges(font: Font) -> void:
+func _draw_flight_dials(font: Font) -> void:
 	for spec: Dictionary in flight_gauge_specs():
-		_draw_arc_gauge(font, spec["center"], float(spec["radius"]), float(spec["ratio"]), str(spec["value_text"]),
-			str(spec["label"]), spec["zones"], spec["color"])
-	if font != null:
-		draw_string(font, Vector2(PRESSURE_TEXT_X - 40.0, FLIGHT_ROW2_Y + 4.0), "P %.2f bar" % pressure_bar,
-			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, TEXT)
-		draw_string(font, Vector2(PRESSURE_TEXT_X - 40.0, FLIGHT_ROW2_Y + 20.0), "WINGS %.0f%%" % wing_integrity,
-			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, wing_status_color(wing_integrity))
-		draw_string(font, Vector2(PRESSURE_TEXT_X - 40.0, FLIGHT_ROW2_Y + 34.0), "ENGINE %.0f%%" % engine_integrity,
-			HORIZONTAL_ALIGNMENT_CENTER, 80, 11, wing_status_color(engine_integrity))
-
-
-## Colore della lettura WINGS: verde >= 75%, ambra >= 40%, rosso sotto (e a rottura).
-static func wing_status_color(integrity_pct: float) -> Color:
-	var w := _num(integrity_pct, 0.0)
-	if w >= 75.0:
-		return OK_GREEN
-	if w >= 40.0:
-		return AMBER
-	return ALERT_RED
+		var kind := str(spec["kind"])
+		if kind == "arc":
+			_draw_arc_gauge(font, spec["center"], float(spec["radius"]), float(spec["ratio"]), str(spec["value_text"]),
+				str(spec["label"]), spec["zones"], spec["color"])
+		elif kind == "vsi":
+			_draw_vsi(font, spec["center"], float(spec["radius"]), str(spec["value_text"]), str(spec["label"]), spec["color"])
 
 
 ## Quadrante ad arco di 240 gradi (apertura in basso) senza disco di fondo: lunetta d'ottone,
-## pista sottile, zone colorate opzionali, tacche, ago, valore ed etichetta nella bocca dell'arco.
+## pista, zone colorate opzionali, tacche, ago, valore grande nella bocca e etichetta sotto.
 func _draw_arc_gauge(font: Font, c: Vector2, radius: float, ratio: float, value_text: String, label: String,
 		zones: Array, value_color: Color = TEXT) -> void:
 	var start := deg_to_rad(90.0 + (360.0 - GAUGE_SWEEP_DEG) * 0.5)
 	var sweep := deg_to_rad(GAUGE_SWEEP_DEG)
-	draw_arc(c, radius + 3.0, start - BEZEL_MOUTH_MARGIN, start + sweep + BEZEL_MOUTH_MARGIN, 40, BRASS, 1.5, true)
-	draw_arc(c, radius - 1.0, start, start + sweep, 40, BRASS_DARK, 3.0, true)
+	draw_arc(c, radius + DIAL_BEZEL, start - BEZEL_MOUTH_MARGIN, start + sweep + BEZEL_MOUTH_MARGIN, 56, BRASS, 2.5, true)
+	draw_arc(c, radius - 3.0, start, start + sweep, 56, BRASS_DARK, 5.0, true)
 	for z: Array in zones:
-		draw_arc(c, radius - 1.0, start + sweep * float(z[0]), start + sweep * float(z[1]), 16, z[2], 3.0, true)
-	for i in range(7):
-		var a := start + sweep * float(i) / 6.0
+		draw_arc(c, radius - 3.0, start + sweep * float(z[0]), start + sweep * float(z[1]), 24, z[2], 5.0, true)
+	for i in range(11):
+		var a := start + sweep * float(i) / 10.0
 		var d := Vector2(cos(a), sin(a))
-		draw_line(c + d * (radius - 7.0), c + d * (radius - 3.0), BRASS.lightened(0.2), 1.0)
+		var inner := radius - (14.0 if i % 5 == 0 else 10.0)
+		draw_line(c + d * inner, c + d * (radius - 6.0), BRASS.lightened(0.3), 2.0 if i % 5 == 0 else 1.0)
 	var na := start + sweep * clampf(ratio, 0.0, 1.0)
-	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 6.0), Color(1.0, 0.4, 0.25), 2.0, true)
-	draw_circle(c, 3.0, BRASS)
+	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 10.0), Color(1.0, 0.45, 0.25), 3.0, true)
+	draw_circle(c, 4.5, BRASS)
 	if font != null:
-		draw_string(font, Vector2(c.x - 30.0, c.y + 15.0), value_text, HORIZONTAL_ALIGNMENT_CENTER, 60, 13, value_color)
-		draw_string(font, Vector2(c.x - 40.0, c.y + 27.0), label, HORIZONTAL_ALIGNMENT_CENTER, 80, 9, BRASS.lightened(0.3))
+		draw_string(font, Vector2(c.x - 45.0, c.y + radius * 0.62), value_text, HORIZONTAL_ALIGNMENT_CENTER, 90, 20, value_color)
+		draw_string(font, Vector2(c.x - 50.0, c.y + radius + 20.0), label, HORIZONTAL_ALIGNMENT_CENTER, 100, 12, BRASS.lightened(0.3))
 
 
-static func balloon_status_text(oxygen_pct: float, stored_o2_pct: float) -> String:
-	if not is_nan(stored_o2_pct) and stored_o2_pct > 0.0:
-		return "BALLOON: ACTIVE +%.0f%% O2" % stored_o2_pct
-	if not is_nan(oxygen_pct) and oxygen_pct >= BALLOON_MIN_O2_PCT:
-		return "BALLOON: READY"
-	return "BALLOON: LOW O2"
+## Velocita' verticale: zero a ore 9, salita (verde) verso l'alto, discesa (rossa) verso il basso.
+func _draw_vsi(font: Font, c: Vector2, radius: float, value_text: String, label: String, value_color: Color) -> void:
+	var sweep := deg_to_rad(VSI_SWEEP_DEG)
+	draw_arc(c, radius + DIAL_BEZEL, 0.0, TAU, 64, BRASS, 2.5, true)
+	draw_arc(c, radius - 3.0, PI, PI + sweep, 32, Color(OK_GREEN.r, OK_GREEN.g, OK_GREEN.b, 0.55), 5.0, true)
+	draw_arc(c, radius - 3.0, PI - sweep, PI, 32, Color(ALERT_RED.r, ALERT_RED.g, ALERT_RED.b, 0.55), 5.0, true)
+	var step := FlightInstrumentsScript.VARIO_RANGE_MS / 6.0
+	for i in range(-6, 7):
+		var a := vsi_needle_angle(float(i) * step)
+		var d := Vector2(cos(a), sin(a))
+		var major := i % 3 == 0
+		draw_line(c + d * (radius - (14.0 if major else 10.0)), c + d * (radius - 6.0), BRASS.lightened(0.3), 2.0 if major else 1.0)
+		if major and font != null:
+			var at := c + d * (radius - 23.0)
+			draw_string(font, at + Vector2(-12.0, 4.0), "%d" % absi(int(round(float(i) * step))), HORIZONTAL_ALIGNMENT_CENTER, 24, 10, TEXT)
+	var na := vsi_needle_angle(vertical_speed)
+	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 10.0), Color(1.0, 0.45, 0.25), 3.0, true)
+	draw_circle(c, 4.5, BRASS)
+	if font != null:
+		draw_string(font, Vector2(c.x - 30.0, c.y + radius * 0.62), value_text, HORIZONTAL_ALIGNMENT_CENTER, 90, 20, value_color)
+		draw_string(font, Vector2(c.x - 50.0, c.y + radius + 20.0), label, HORIZONTAL_ALIGNMENT_CENTER, 100, 12, BRASS.lightened(0.3))
 
 
-## Descrizione deterministica dei 4 quadranti della tuta (layout, rapporti, soglie e colori).
-func suit_gauge_specs() -> Array:
-	var r := SUIT_DIAL_RADIUS
-	var energy_col := ALERT_RED if energy <= 10.0 else (AMBER if energy < 25.0 else ENERGY_BLUE)
-	var oxy_col := ALERT_RED if oxygen < 20.0 else OXYGEN_GREEN
-	var heat_col := ALERT_RED if suit_heat > 75.0 else (AMBER if suit_heat > 50.0 else OK_GREEN)
-	var acid_col := ALERT_RED if acid_wear > 75.0 else ACID_YELLOW
-	var oxy_ratio := gauge_ratio(oxygen, 0.0, 100.0)
-	var oxy_extra := clampf((oxygen + balloon_stored_o2) / 100.0, oxy_ratio, 1.0) if balloon_stored_o2 > 0.0 else 0.0
-	return [
-		{"id": "energy", "label": "ENERGY", "center": Vector2(SUIT_COL_LEFT_X, SUIT_ROW1_Y), "radius": r,
-			"value": energy, "ratio": gauge_ratio(energy, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.0, "color": energy_col,
-			"zones": [[0.0, 0.10, ALERT_RED], [0.10, 0.25, AMBER], [0.25, 1.0, ENERGY_BLUE.darkened(0.45)]]},
-		{"id": "oxygen", "label": "OXYGEN", "center": Vector2(SUIT_COL_RIGHT_X, SUIT_ROW1_Y), "radius": r,
-			"value": oxygen, "ratio": oxy_ratio, "extra_ratio": oxy_extra, "tick_ratio": 0.16, "color": oxy_col,
-			"zones": [[0.0, 0.20, ALERT_RED], [0.20, 1.0, OXYGEN_GREEN.darkened(0.45)]]},
-		{"id": "suit_heat", "label": "SUIT HEAT", "center": Vector2(SUIT_COL_LEFT_X, SUIT_ROW2_Y), "radius": r,
-			"value": suit_heat, "ratio": gauge_ratio(suit_heat, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.50, "color": heat_col,
-			"zones": [[0.0, 0.50, OK_GREEN.darkened(0.45)], [0.50, 0.75, AMBER], [0.75, 1.0, ALERT_RED]]},
-		{"id": "acid_wear", "label": "ACID WEAR", "center": Vector2(SUIT_COL_RIGHT_X, SUIT_ROW2_Y), "radius": r,
-			"value": acid_wear, "ratio": gauge_ratio(acid_wear, 0.0, 100.0), "extra_ratio": 0.0, "tick_ratio": 0.0, "color": acid_col,
-			"zones": [[0.0, 0.75, ACID_YELLOW.darkened(0.5)], [0.75, 1.0, ALERT_RED]]},
-	]
+## Righe di testo centrate, segmenti separati da un punto medio.
+func _draw_info_lines(font: Font) -> void:
+	if font == null:
+		return
+	var lines := info_line_segments()
+	for li in range(lines.size()):
+		var segs: Array = lines[li]
+		var sep := "  ·  "
+		var total := 0.0
+		for i in range(segs.size()):
+			total += font.get_string_size(str(segs[i][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			if i < segs.size() - 1:
+				total += font.get_string_size(sep, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var x := (DASHBOARD_SIZE.x - total) * 0.5
+		var y := float(INFO_LINE_YS[li])
+		for i in range(segs.size()):
+			var txt := str(segs[i][0])
+			draw_string(font, Vector2(x, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, segs[i][1])
+			x += font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			if i < segs.size() - 1:
+				draw_string(font, Vector2(x, y), sep, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, BRASS)
+				x += font.get_string_size(sep, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 
 
-## Rettangolo occupato da un quadrante (lunetta compresa e testi sotto il perno).
-static func suit_dial_rect(center: Vector2, radius: float) -> Rect2:
-	var outer := radius + SUIT_DIAL_BEZEL
-	return Rect2(center - Vector2(outer, outer), Vector2(outer, outer) * 2.0)
-
-
-## Fascia della tuta: 4 quadranti ad arco sullo sfondo unico del pannello e targa del pallone.
+## Fascia della tuta: 4 barre con numero grande e targa del pallone.
 func _draw_suit_gauges(font: Font) -> void:
 	for spec: Dictionary in suit_gauge_specs():
-		_draw_suit_dial(font, spec)
-	# Targa del pallone in ottone brunito con spia di stato.
+		_draw_suit_bar(font, spec)
 	var plaque := BALLOON_PLAQUE_RECT
 	var status := balloon_status_text(oxygen, balloon_stored_o2)
 	var lamp := BALLOON_GOLD if balloon_stored_o2 > 0.0 else (OK_GREEN if oxygen >= BALLOON_MIN_O2_PCT else ALERT_RED)
@@ -390,53 +404,33 @@ func _draw_suit_gauges(font: Font) -> void:
 	draw_circle(lamp_c, 5.5, BRASS_DARK)
 	draw_circle(lamp_c, 4.0, lamp)
 	if font != null:
-		draw_string(font, Vector2(plaque.position.x + 24.0, plaque.position.y + 14.5), status,
-			HORIZONTAL_ALIGNMENT_CENTER, plaque.size.x - 30.0, 11, lamp.lightened(0.3))
+		draw_string(font, Vector2(plaque.position.x + 24.0, plaque.position.y + 16.0), status,
+			HORIZONTAL_ALIGNMENT_CENTER, plaque.size.x - 30.0, 13, lamp.lightened(0.3))
 
 
-## Quadrante ad arco di 240 gradi: pista, zone, riempimento, arco dorato opzionale (O2 nel
-## pallone), tacca di soglia, lancetta, valore e etichetta nella bocca inferiore dell'arco.
-func _draw_suit_dial(font: Font, spec: Dictionary) -> void:
-	var c: Vector2 = spec["center"]
-	var radius: float = spec["radius"]
+## Barra della tuta: etichetta a sinistra e valore grande a destra sopra la barra; riempimento,
+## tratto dorato opzionale (O2 nel pallone), tacca di soglia bianca e striscia delle zone sotto.
+func _draw_suit_bar(font: Font, spec: Dictionary) -> void:
+	var r: Rect2 = spec["rect"]
 	var col: Color = spec["color"]
 	var ratio := clampf(float(spec["ratio"]), 0.0, 1.0)
 	var extra := clampf(float(spec["extra_ratio"]), 0.0, 1.0)
 	var tick := float(spec["tick_ratio"])
-	var start := deg_to_rad(90.0 + (360.0 - GAUGE_SWEEP_DEG) * 0.5)
-	var sweep := deg_to_rad(GAUGE_SWEEP_DEG)
-	draw_arc(c, radius + SUIT_DIAL_BEZEL, start - BEZEL_MOUTH_MARGIN, start + sweep + BEZEL_MOUTH_MARGIN, 40, BRASS, 1.5, true)
-	draw_arc(c, radius - 3.0, start, start + sweep, 40, Color(BRASS_DARK.r, BRASS_DARK.g, BRASS_DARK.b, 0.55), 6.0, true)
-	for z: Array in spec["zones"]:
-		draw_arc(c, radius - 8.5, start + sweep * float(z[0]), start + sweep * float(z[1]), 16, z[2], 2.0, true)
+	draw_rect(r, Color(BRASS_DARK.r, BRASS_DARK.g, BRASS_DARK.b, 0.6))
 	if ratio > 0.002:
-		draw_arc(c, radius - 3.0, start, start + sweep * ratio, 40, col, 6.0, true)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * ratio, r.size.y)), col)
 	if extra > ratio + 0.002:
-		draw_arc(c, radius - 3.0, start + sweep * ratio, start + sweep * extra, 24, BALLOON_GOLD, 6.0, true)
-	for i in range(5):
-		var a := start + sweep * float(i) / 4.0
-		var d := Vector2(cos(a), sin(a))
-		draw_line(c + d * (radius - 12.0), c + d * (radius - 9.0), BRASS.lightened(0.2), 1.0)
+		draw_rect(Rect2(r.position + Vector2(r.size.x * ratio, 0.0), Vector2(r.size.x * (extra - ratio), r.size.y)), BALLOON_GOLD)
+	for z: Array in spec["zones"]:
+		draw_rect(Rect2(r.position.x + r.size.x * float(z[0]), r.end.y + 1.0, r.size.x * (float(z[1]) - float(z[0])), 2.0), z[2])
 	if tick > 0.0:
-		var ta := start + sweep * tick
-		var td := Vector2(cos(ta), sin(ta))
-		draw_line(c + td * (radius - 9.0), c + td * (radius + 1.0), Color.WHITE, 2.0)
-	var na := start + sweep * ratio
-	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 10.0), Color(1.0, 0.4, 0.25), 2.0, true)
-	draw_circle(c, 3.5, BRASS)
-	draw_circle(c, 1.5, BRASS_DARK)
+		var tx := r.position.x + r.size.x * tick
+		draw_line(Vector2(tx, r.position.y - 2.0), Vector2(tx, r.end.y + 2.0), Color.WHITE, 2.0)
+	draw_rect(r, BRASS, false, 1.0)
 	if font != null:
-		draw_string(font, Vector2(c.x - 30.0, c.y + 16.0), "%.0f%%" % clampf(float(spec["value"]), 0.0, 100.0),
-			HORIZONTAL_ALIGNMENT_CENTER, 60, 14, col.lightened(0.3))
-		draw_string(font, Vector2(c.x - 40.0, c.y + 27.0), str(spec["label"]), HORIZONTAL_ALIGNMENT_CENTER, 80, 9, BRASS.lightened(0.35))
-
-
-## Rivetti d'ottone agli angoli del cruscotto.
-func _draw_rivets() -> void:
-	for p: Vector2 in [Vector2(6.0, 6.0), Vector2(DASHBOARD_SIZE.x - 6.0, 6.0),
-			Vector2(6.0, DASHBOARD_SIZE.y - 6.0), Vector2(DASHBOARD_SIZE.x - 6.0, DASHBOARD_SIZE.y - 6.0)]:
-		draw_circle(p, 2.6, BRASS_DARK)
-		draw_circle(p, 1.6, BRASS.lightened(0.15))
+		draw_string(font, Vector2(r.position.x, r.position.y - 4.0), str(spec["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, BRASS.lightened(0.35))
+		draw_string(font, Vector2(r.position.x, r.position.y - 3.0), "%.0f%%" % clampf(float(spec["value"]), 0.0, 100.0),
+			HORIZONTAL_ALIGNMENT_RIGHT, r.size.x, 16, col.lightened(0.3))
 
 
 static func _num(v: Variant, fallback: float) -> float:

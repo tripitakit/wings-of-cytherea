@@ -115,6 +115,7 @@ func _initialize() -> void:
 	_run("suit_relaxed_balance", _test_suit_relaxed_balance)
 	_run("audio_electric_engine_and_soft_alarm", _test_audio_engine_alarm)
 	_run("cockpit_dashboard_unit", _test_cockpit_dashboard_unit)
+	_run("dashboard_vsi_and_stall", _test_dashboard_vsi_and_stall)
 	_run("suit_gauges_dashboard", _test_suit_gauges)
 	_run("collision_rebound", _test_collision_rebound)
 	_run("primary_feathers_orientation", _test_primary_feathers_unit)
@@ -2864,7 +2865,7 @@ func _test_audio_engine_alarm() -> void:
 
 func _test_cockpit_dashboard_unit() -> void:
 	var D := CockpitDashboardScript
-	_check(D.DASHBOARD_SIZE == Vector2(320.0, 484.0), "cruscotto 320x484")
+	_check(D.DASHBOARD_SIZE == Vector2(376.0, 600.0), "cruscotto 376x600")
 	_approx(D.altitude_to_ratio(40.0), 0.0, 0.0001, "40 km in fondo alla scala")
 	_approx(D.altitude_to_ratio(70.0), 1.0, 0.0001, "70 km in cima alla scala")
 	_approx(D.altitude_to_ratio(55.0), 0.5, 0.0001, "55 km a meta'")
@@ -2908,50 +2909,79 @@ func _test_cockpit_dashboard_unit() -> void:
 	dash.free()
 
 
+func _test_dashboard_vsi_and_stall() -> void:
+	var D := CockpitDashboardScript
+	var sweep := deg_to_rad(150.0)
+	_approx(D.vsi_needle_angle(0.0), PI, 0.0001, "variometro: zero a ore 9")
+	_approx(D.vsi_needle_angle(15.0), PI + sweep, 0.0001, "variometro: +15 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(-15.0), PI - sweep, 0.0001, "variometro: -15 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(100.0), D.vsi_needle_angle(15.0), 0.0001, "variometro limitato")
+	for bad: float in [NAN, INF, -INF]:
+		var a: float = D.vsi_needle_angle(bad)
+		_check(is_finite(a) and a >= PI - sweep - 0.0001 and a <= PI + sweep + 0.0001, "variometro con %s nel settore" % str(bad))
+	_check(Vector2.from_angle(D.vsi_needle_angle(5.0)).y < 0.0, "salita: ago verso l'alto")
+	_check(Vector2.from_angle(D.vsi_needle_angle(-5.0)).y > 0.0, "discesa: ago verso il basso")
+	var on := 0
+	for i in range(1000):
+		if D.stall_text_visible(float(i) / 1000.0):
+			on += 1
+	_check(on >= 450 and on <= 550, "lampeggio STALL acceso meta' del tempo (%d/1000)" % on)
+	_check(D.stall_text_visible(NAN), "tempo non valido: scritta visibile")
+	var dash: Variant = D.new()
+	dash.update_from_telemetry({"aoa_deg": 12.0, "is_stalled_aoa": false})
+	_check(not dash.stall_alarm(), "niente stallo a 12 gradi")
+	dash.update_from_telemetry({"aoa_deg": 19.5, "is_stalled_aoa": false})
+	_check(dash.stall_alarm(), "stallo alla soglia 19.5 gradi")
+	dash.update_from_telemetry({"aoa_deg": 5.0, "is_stalled_aoa": true})
+	_check(dash.stall_alarm(), "stallo segnalato dalla fisica")
+	var seg: Array = dash.info_line_segments()[0][2]
+	_check(seg[1] == D.ALERT_RED, "AoA rosso in stallo")
+	var texts := {}
+	for t: float in [0.0, 0.1, 0.3, 0.6]:
+		texts[str(dash.aoa_segment_text(t))] = true
+	_check(texts.has("AoA 5° STALL"), "scritta STALL accesa")
+	_check(texts.has("AoA 5°"), "scritta STALL spenta nel lampeggio, valore sempre visibile")
+	dash.free()
+
+
 func _test_suit_gauges() -> void:
 	var D := CockpitDashboardScript
 	var dash: Control = D.new()
-	_check(not dash.has_method("_draw_suit_bars") and not dash.has_method("_draw_bar"), "vecchie barre rimosse")
-	_check(dash.has_method("_draw_suit_gauges") and dash.has_method("_draw_suit_dial"), "quadranti della tuta presenti")
+	_check(not dash.has_method("_draw_suit_dial") and dash.has_method("_draw_suit_bar"), "tuta a barre (niente quadranti piccoli)")
 	dash.update_from_telemetry({"energy": 70.0, "oxygen": 60.0, "balloon_stored_o2": 15.0, "suit_heat": 30.0, "acid_wear": 12.0})
 	var specs: Array = dash.suit_gauge_specs()
-	_check(specs.size() == 4, "4 quadranti")
+	_check(specs.size() == 4, "4 barre della tuta")
 	var ids := []
 	var labels := []
 	for sp: Dictionary in specs:
 		ids.append(sp["id"])
 		labels.append(sp["label"])
-	_check(ids == ["energy", "oxygen", "suit_heat", "acid_wear"], "ordine dei quadranti")
-	_check(labels == ["ENERGY", "OXYGEN", "SUIT HEAT", "ACID WEAR"], "etichette dei quadranti")
-	var centers := [Vector2(84, 339), Vector2(236, 339), Vector2(84, 410), Vector2(236, 410)]
+	_check(ids == ["energy", "oxygen", "suit_heat", "acid_wear"], "ordine delle barre")
+	_check(labels == ["ENERGY", "OXYGEN", "SUIT HEAT", "ACID WEAR"], "etichette delle barre")
 	var panel := Rect2(Vector2.ZERO, D.DASHBOARD_SIZE)
 	var rects: Array[Rect2] = []
 	for i in range(4):
 		var sp: Dictionary = specs[i]
-		_check(sp["center"] == centers[i] and float(sp["radius"]) == 28.0, "%s: centro e raggio" % sp["id"])
-		var r: Rect2 = D.suit_dial_rect(sp["center"], sp["radius"])
+		_check(sp["rect"] == D.SUIT_BAR_RECTS[i], "%s: rettangolo della barra" % sp["id"])
+		var r: Rect2 = (sp["rect"] as Rect2).grow_side(SIDE_TOP, 16.0)
 		rects.append(r)
 		_check(panel.encloses(r), "%s dentro il cruscotto" % sp["id"])
-		_check(D.SUIT_PANEL_RECT.encloses(r), "%s dentro la sotto-plancia" % sp["id"])
-		_check(r.position.y > 302.0, "%s sotto la fascia centrale" % sp["id"])
-		_check(not r.intersects(D.BALLOON_PLAQUE_RECT), "%s non copre la targa del pallone" % sp["id"])
-		# Valore ed etichetta nella bocca inferiore dell'arco, sopra la targa.
-		_check(Vector2(sp["center"]).y + 29.0 < D.BALLOON_PLAQUE_RECT.position.y, "%s: testi sopra la targa" % sp["id"])
+		_check(r.position.y > D.DIVIDER_SUIT_Y, "%s sotto la linea della tuta" % sp["id"])
+		_check(r.end.y <= D.BALLOON_PLAQUE_RECT.position.y, "%s sopra la targa del pallone" % sp["id"])
 	for a in range(4):
 		for b in range(a + 1, 4):
-			_check(not rects[a].intersects(rects[b]), "quadranti %d e %d separati" % [a, b])
-	_check(panel.encloses(D.BALLOON_PLAQUE_RECT) and D.SUIT_PANEL_RECT.encloses(D.BALLOON_PLAQUE_RECT), "targa dentro la sotto-plancia")
+			_check(not rects[a].intersects(rects[b]), "barre %d e %d separate" % [a, b])
+	_check(panel.encloses(D.BALLOON_PLAQUE_RECT), "targa dentro il cruscotto")
 	var oxy: Dictionary = specs[1]
 	_approx(float(oxy["ratio"]), 0.6, 0.0001, "O2 al 60%")
-	_approx(float(oxy["extra_ratio"]), 0.75, 0.0001, "arco dorato fino al 75% (O2 nel pallone)")
+	_approx(float(oxy["extra_ratio"]), 0.75, 0.0001, "tratto dorato fino al 75% (O2 nel pallone)")
 	_approx(float(oxy["tick_ratio"]), 0.16, 0.0, "tacca minima O2 al 16%")
 	_approx(float(specs[2]["tick_ratio"]), 0.5, 0.0, "tacca calore al 50%")
-	_approx(float(specs[0]["extra_ratio"]) + float(specs[0]["tick_ratio"]), 0.0, 0.0, "energia senza arco extra")
+	_approx(float(specs[0]["extra_ratio"]) + float(specs[0]["tick_ratio"]), 0.0, 0.0, "energia senza tratto extra")
 	dash.update_from_telemetry({"energy": 70.0, "oxygen": 95.0, "balloon_stored_o2": 15.0, "suit_heat": 30.0, "acid_wear": 12.0})
-	_approx(float(dash.suit_gauge_specs()[1]["extra_ratio"]), 1.0, 0.0001, "arco dorato limitato a 100%")
+	_approx(float(dash.suit_gauge_specs()[1]["extra_ratio"]), 1.0, 0.0001, "tratto dorato limitato a 100%")
 	dash.update_from_telemetry({"energy": 70.0, "oxygen": 60.0, "balloon_stored_o2": 0.0, "suit_heat": 30.0, "acid_wear": 12.0})
-	_approx(float(dash.suit_gauge_specs()[1]["extra_ratio"]), 0.0, 0.0, "nessun arco dorato a pallone chiuso")
-	# Colori alle soglie.
+	_approx(float(dash.suit_gauge_specs()[1]["extra_ratio"]), 0.0, 0.0, "nessun tratto dorato a pallone chiuso")
 	var cases := [
 		[{"energy": 8.0}, 0, D.ALERT_RED], [{"energy": 20.0}, 0, D.AMBER], [{"energy": 60.0}, 0, D.ENERGY_BLUE],
 		[{"oxygen": 15.0}, 1, D.ALERT_RED], [{"oxygen": 50.0}, 1, D.OXYGEN_GREEN],
@@ -2963,7 +2993,6 @@ func _test_suit_gauges() -> void:
 		dash.update_from_telemetry(data)
 		var col: Color = dash.suit_gauge_specs()[c[1]]["color"]
 		_check(col == c[2], "colore %s con %s" % [specs[c[1]]["id"], c[0]])
-	# Targa del pallone.
 	_check(D.balloon_status_text(60.0, 15.0) == "BALLOON: ACTIVE +15% O2", "targa: pallone attivo")
 	_check(D.balloon_status_text(60.0, 0.0) == "BALLOON: READY", "targa: pronto")
 	_check(D.balloon_status_text(10.0, 0.0) == "BALLOON: LOW O2", "targa: O2 scarso")
@@ -5456,51 +5485,54 @@ func _test_doubled_drafts() -> void:
 func _test_flight_gauges_integrated() -> void:
 	var D := CockpitDashboardScript
 	var dash: Variant = D.new()
-	dash.update_from_telemetry({"airspeed": 40.0, "thrust": 0.3, "atmo": {"temp_c": 90.0, "wind_speed_ms": 70.0, "acid_intensity": 0.4, "pressure_bar": 0.8}})
+	dash.update_from_telemetry({"alt_km": 51.3, "airspeed": 40.0, "thrust": 0.3, "aoa_deg": 12.0, "wing_integrity": 42.0,
+		"atmo": {"temp_c": 90.0, "wind_speed_ms": 70.0, "acid_intensity": 0.4, "pressure_bar": 0.8}})
 	var specs: Array = dash.flight_gauge_specs()
 	var ids := []
 	var labels := []
+	var kinds := []
 	for sp: Dictionary in specs:
 		ids.append(sp["id"])
 		labels.append(sp["label"])
-	_check(ids == ["airspeed", "temp", "wind", "thrust", "acid"], "5 quadranti di volo in ordine")
-	_check(labels == ["AIR m/s", "TEMP °C", "WIND m/s", "THRUST %", "ACID %"], "etichette dei quadranti di volo")
-	var centers := [Vector2(56, 200), Vector2(160, 200), Vector2(264, 200), Vector2(88, 266), Vector2(232, 266)]
+		kinds.append(sp["kind"])
+	_check(ids == ["attitude", "altitude", "airspeed", "vertical", "thrust", "temp"], "6 quadranti grandi in ordine")
+	_check(labels == ["ATTITUDE", "ALT km", "AIR m/s", "VERT m/s", "THRUST %", "TEMP °C"], "etichette dei quadranti")
+	_check(kinds == ["horizon", "arc", "arc", "vsi", "arc", "arc"], "tipi dei quadranti")
+	var centers := [Vector2(98, 72), Vector2(278, 72), Vector2(98, 212), Vector2(278, 212), Vector2(98, 352), Vector2(278, 352)]
 	var panel := Rect2(Vector2.ZERO, D.DASHBOARD_SIZE)
 	var rects: Array[Rect2] = []
-	for i in range(5):
+	for i in range(6):
 		var sp: Dictionary = specs[i]
-		_check(sp["center"] == centers[i] and float(sp["radius"]) == 27.0, "%s: centro e raggio" % sp["id"])
-		var r: Rect2 = D.suit_dial_rect(sp["center"], sp["radius"])
+		_check(sp["center"] == centers[i] and float(sp["radius"]) == 52.0, "%s: centro e raggio" % sp["id"])
+		var c: Vector2 = sp["center"]
+		var outer := float(sp["radius"]) + 3.0
+		var r := Rect2(c - Vector2(outer, outer), Vector2(outer * 2.0, c.y + float(sp["radius"]) + 20.0 - (c.y - outer)))
 		rects.append(r)
 		_check(panel.encloses(r), "%s dentro il cruscotto" % sp["id"])
-		_check(r.position.y > D.DIVIDER_TOP_Y and r.end.y < D.DIVIDER_SUIT_Y, "%s tra le linee y=166 e y=302" % sp["id"])
-		# Valore (cy+15) ed etichetta (cy+27) restano sopra la linea successiva.
-		_check(Vector2(sp["center"]).y + 27.0 < D.DIVIDER_SUIT_Y, "%s: testi dentro la fascia" % sp["id"])
-	for sp: Dictionary in dash.suit_gauge_specs():
-		var r: Rect2 = D.suit_dial_rect(sp["center"], sp["radius"])
-		rects.append(r)
-		_check(r.position.y > D.DIVIDER_SUIT_Y and not r.intersects(D.BALLOON_PLAQUE_RECT), "%s sotto y=302 e sopra la targa" % sp["id"])
-	_check(rects.size() == 9, "9 quadranti in tutto")
-	for a in range(rects.size()):
-		for b in range(a + 1, rects.size()):
+		_check(r.end.y < float(D.INFO_LINE_YS[0]) - 12.0, "%s sopra le righe di testo" % sp["id"])
+	for a in range(6):
+		for b in range(a + 1, 6):
 			_check(not rects[a].intersects(rects[b]), "quadranti %d e %d separati" % [a, b])
-	# Pressione centrata tra THRUST e ACID senza toccarli.
-	var p_rect := Rect2(D.PRESSURE_TEXT_X - 40.0, D.FLIGHT_ROW2_Y - 8.0, 80.0, 14.0)
-	_check(not p_rect.intersects(rects[3]) and not p_rect.intersects(rects[4]), "pressione tra i due quadranti")
-	# Valori e colori.
-	var thr: Dictionary = specs[3]
+	var thr: Dictionary = specs[4]
 	_approx(float(thr["ratio"]), 0.3, 0.0001, "THRUST ratio 0.3")
 	_check(thr["value_text"] == "30%" and thr["color"] == D.AMBER, "THRUST 30% ambra")
-	_check(str(specs[4]["value_text"]) == "40%" and specs[4]["color"] == D.ACID_YELLOW, "ACID 40% giallo")
-	_check(specs[1]["color"] == D.AMBER, "TEMP 90 C ambra")
+	_check(specs[5]["color"] == D.AMBER, "TEMP 90 C ambra")
+	var alt: Dictionary = specs[1]
+	_approx(float(alt["ratio"]), D.altitude_to_ratio(51.3), 0.0001, "quota sulla scala 40-70 km")
+	_check(alt["value_text"] == "51.3" and alt["color"] == D.zone_color_for_altitude(51.3).lightened(0.45), "quota 51.3 col colore della fascia")
+	_check((alt["zones"] as Array).size() == D.ZONE_BANDS.size(), "fasce di quota sul quadrante")
+	_approx(float((alt["zones"] as Array)[0][1]), D.altitude_to_ratio(float(D.ZONE_BANDS[0]["max_km"])), 0.0001, "prima fascia fino a 44 km")
+	var lines: Array = dash.info_line_segments()
+	_check(lines.size() == 2, "due righe di testo")
+	_check(lines[0] == [["WIND 70 m/s", D.TEXT], ["ACID 40%", D.ACID_YELLOW], ["AoA 12°", D.TEXT]], "riga vento/acido/AoA (%s)" % str(lines[0]))
+	_check(lines[1] == [["P 0.80 bar", D.TEXT], ["WINGS 42%", D.AMBER], ["ENGINE 100%", D.OK_GREEN]], "riga pressione/ali/motore (%s)" % str(lines[1]))
 	dash.update_from_telemetry({"atmo": {"acid_intensity": 0.8}})
-	_check(dash.flight_gauge_specs()[4]["color"] == D.ALERT_RED, "ACID oltre 70% rosso")
+	_check(dash.info_line_segments()[0][1][1] == D.ALERT_RED, "ACID oltre 70% rosso")
 	dash.update_from_telemetry({"atmo": {"acid_intensity": 0.1}})
-	_check(dash.flight_gauge_specs()[4]["color"] == D.TEXT, "ACID basso neutro")
+	_check(dash.info_line_segments()[0][1][1] == D.TEXT, "ACID basso neutro")
 	dash.update_from_telemetry({"thrust": 5.0, "atmo": {"acid_intensity": NAN}})
-	_approx(float(dash.flight_gauge_specs()[3]["ratio"]), 1.0, 0.0, "THRUST limitato a 100%")
-	_approx(float(dash.flight_gauge_specs()[4]["ratio"]), 0.0, 0.0, "ACID NaN -> 0")
+	_approx(float(dash.flight_gauge_specs()[4]["ratio"]), 1.0, 0.0, "THRUST limitato a 100%")
+	_check(dash.info_line_segments()[0][1][0] == "ACID 0%", "ACID NaN -> 0")
 	dash.free()
 
 
@@ -5905,7 +5937,7 @@ func _test_wing_damage_ui() -> void:
 	_approx(float(dash.wing_integrity), 42.0, 0.0, "cruscotto: integrita' ali dalla telemetria")
 	dash.update_from_telemetry({"wing_integrity": NAN})
 	_approx(float(dash.wing_integrity), 100.0, 0.0, "cruscotto: NaN -> 100")
-	_check(dash.flight_gauge_specs().size() == 5 and dash.suit_gauge_specs().size() == 4, "quadranti invariati")
+	_check(dash.flight_gauge_specs().size() == 6 and dash.suit_gauge_specs().size() == 4, "6 quadranti e 4 barre")
 	dash.free()
 	var fx := FlightEffectsScript.new()
 	fx.update_effects(0.016, {"state": 1, "airspeed": 60.0, "roll_deg": 40.0, "density_factor": 1.0})

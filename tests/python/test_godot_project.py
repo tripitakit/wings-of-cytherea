@@ -1882,10 +1882,10 @@ def test_hud_aoa_and_stall_alarm_source():
     alarms = func_body(text, "_update_alarms")
     assert "AERODYNAMIC STALL - lower the nose" in alarms
     assert re.search(r"elif state == STATE_FLYING and bool\(data\.get\(\"is_stalled_aoa\", false\)\)", alarms)
-    # L'angolo d'attacco ora e' sul cruscotto grafico (barra AoA con soglia di stallo).
+    # L'angolo d'attacco e' nella riga di testo del cruscotto (rosso e STALL lampeggiante in stallo).
     dash = read("src/cockpit_dashboard.gd")
     assert 'aoa_deg = _num(data.get("aoa_deg", 0.0), 0.0)' in dash
-    assert "FlightInstrumentsScript.STALL_AOA_DEG" in func_body(dash, "_draw_vario_aoa")
+    assert "FlightInstrumentsScript.STALL_AOA_DEG" in func_body(dash, "stall_alarm")
 
 
 # --------------------------------------------------------------------------------
@@ -2357,22 +2357,20 @@ def _rect_overlap(a, b):
 
 
 def test_suit_gauges_layout():
-    c = gd_constants("src/cockpit_dashboard.gd")
-    assert (c["SUIT_DIAL_RADIUS"], c["SUIT_ROW1_Y"], c["SUIT_ROW2_Y"]) == (28.0, 339.0, 410.0)
-    assert (c["SUIT_COL_LEFT_X"], c["SUIT_COL_RIGHT_X"]) == (84.0, 236.0)
     text = read("src/cockpit_dashboard.gd")
-    assert "const BALLOON_PLAQUE_RECT: Rect2 = Rect2(18.0, 452.0, 284.0, 20.0)" in text
-    assert "const SUIT_PANEL_RECT: Rect2 = Rect2(10.0, 302.0, 300.0, 174.0)" in text
-    plaque = (18.0, 452.0, 302.0, 472.0)
-    panel = (10.0, 302.0, 310.0, 476.0)
-    rects = suit_gauge_layout(c)
+    bars = [tuple(float(v) for v in m) for m in re.findall(r"Rect2\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)",
+            re.search(r"const SUIT_BAR_RECTS: Array = \[(.*?)\]\n", text, re.S).group(1))]
+    assert bars == [(20.0, 512.0, 158.0, 12.0), (198.0, 512.0, 158.0, 12.0), (20.0, 552.0, 158.0, 12.0), (198.0, 552.0, 158.0, 12.0)]
+    assert "const BALLOON_PLAQUE_RECT: Rect2 = Rect2(20.0, 572.0, 336.0, 22.0)" in text
+    assert gd_constants("src/cockpit_dashboard.gd")["DIVIDER_SUIT_Y"] == 488.0
+    plaque = (20.0, 572.0, 356.0, 594.0)
+    rects = [(x, y - 16.0, x + w, y + h) for x, y, w, h in bars]
     for r in rects:
-        assert r[0] >= panel[0] and r[1] >= panel[1] and r[2] <= panel[2] and r[3] <= panel[3], r
-        assert r[1] > 302.0 and not _rect_overlap(r, plaque), r
+        assert r[0] >= 0.0 and r[2] <= 376.0 and r[1] > 488.0 and r[3] <= plaque[1], r
     for i in range(4):
         for j in range(i + 1, 4):
             assert not _rect_overlap(rects[i], rects[j]), (i, j)
-    assert plaque[3] <= 484.0 and panel[3] <= 484.0
+    assert plaque[2] <= 376.0 and plaque[3] <= 600.0
 
 
 def balloon_status(oxygen, stored):
@@ -2398,8 +2396,8 @@ def test_suit_gauge_specs_source():
     assert "ALERT_RED if oxygen < 20.0 else OXYGEN_GREEN" in body
     assert "ALERT_RED if suit_heat > 75.0 else (AMBER if suit_heat > 50.0 else OK_GREEN)" in body
     assert "ALERT_RED if acid_wear > 75.0 else ACID_YELLOW" in body
-    dial = func_body(read("src/cockpit_dashboard.gd"), "_draw_suit_dial")
-    assert "BALLOON_GOLD" in dial and "GAUGE_SWEEP_DEG" in dial and "Color.WHITE" in dial
+    bar = func_body(read("src/cockpit_dashboard.gd"), "_draw_suit_bar")
+    assert "BALLOON_GOLD" in bar and "Color.WHITE" in bar
 
 
 def rebound(c, pv, ov, n, bio):
@@ -3423,7 +3421,7 @@ def dash_ratio(alt):
 def test_cockpit_dashboard_source():
     text = read("src/cockpit_dashboard.gd")
     c = gd_constants("src/cockpit_dashboard.gd")
-    assert "const DASHBOARD_SIZE: Vector2 = Vector2(320.0, 484.0)" in text
+    assert "const DASHBOARD_SIZE: Vector2 = Vector2(376.0, 600.0)" in text
     assert c["ALT_MIN_KM"] == 40.0 and c["ALT_MAX_KM"] == 70.0
     bands = re.findall(r'\{"name": "(\w+)", "min_km": ([\d.]+), "max_km": ([\d.]+), "color": Color\(', text)
     assert [(n, float(lo), float(hi)) for n, lo, hi in bands] == DASH_BANDS
@@ -3438,9 +3436,10 @@ def test_cockpit_dashboard_source():
         assert re.search(r"(?m)^var %s: " % var, text), var
     assert "MOUSE_FILTER_IGNORE" in text
     draw = func_body(text, "_draw")
-    for part in ("_draw_altimeter", "_draw_horizon", "_draw_vario_aoa", "_draw_gauges", "_draw_suit_gauges"):
+    for part in ("_draw_horizon", "_draw_flight_dials", "_draw_info_lines", "_draw_suit_gauges"):
         assert part in draw, part
-    assert "func _draw_suit_bars" not in text and "func _draw_bar(" not in text, "vecchie barre rimosse"
+    for gone in ("func _draw_altimeter", "func _draw_vario_aoa", "func _draw_suit_dial", "func _draw_rivets"):
+        assert gone not in text, gone
     specs = func_body(text, "suit_gauge_specs")
     for label in ('"ENERGY"', '"OXYGEN"', '"SUIT HEAT"', '"ACID WEAR"'):
         assert label in specs, label
@@ -3448,11 +3447,11 @@ def test_cockpit_dashboard_source():
     for label in ("BALLOON: ACTIVE", "BALLOON: READY", "BALLOON: LOW O2"):
         assert label in status, label
     flight = func_body(text, "flight_gauge_specs")
-    for label in ('"AIR m/s"', '"TEMP °C"', '"WIND m/s"', '"THRUST %"', '"ACID %"'):
+    for label in ('"ATTITUDE"', '"ALT km"', '"AIR m/s"', '"VERT m/s"', '"THRUST %"', '"TEMP °C"'):
         assert label in flight, label
-    gauges = func_body(text, "_draw_gauges")
-    assert "flight_gauge_specs()" in gauges and '"P %.2f bar"' in gauges
-    assert "THRUST %.0f%%" not in text and "ACID %.0f%%" not in text, "vecchie micro-barre rimosse"
+    info = func_body(text, "info_line_segments")
+    for part in ('"P %.2f bar"', '"WIND %.0f m/s"', '"ACID %.0f%%"', "wing_status_color(wing_integrity)"):
+        assert part in info, part
     assert c["TEMP_WARN_C"] == 80.0 and c["TEMP_LETHAL_C"] == 117.0
 
 
@@ -4125,49 +4124,44 @@ def test_drafts_doubled_json_and_fallback(data):
         assert re.search(r'"id": "%s",[^\n]*"radius_m": %.1f,' % (cid, r), text), cid
 
 
-def flight_gauge_layout(c):
-    r = c["FLIGHT_DIAL_RADIUS"] + c["SUIT_DIAL_BEZEL"]
-    centers = [(56.0, c["FLIGHT_ROW1_Y"]), (160.0, c["FLIGHT_ROW1_Y"]), (264.0, c["FLIGHT_ROW1_Y"]),
-               (88.0, c["FLIGHT_ROW2_Y"]), (232.0, c["FLIGHT_ROW2_Y"])]
-    return [(x - r, y - r, x + r, y + r) for x, y in centers]
+def flight_gauge_layout(c, text):
+    """Sei quadranti grandi: quadrato con lunetta piu' la riga dell'etichetta sotto (cy + r + 20)."""
+    r = c["BIG_DIAL_RADIUS"] + c["DIAL_BEZEL"]
+    xs = [float(v) for v in re.search(r"const DIAL_COL_XS: Array = \[([^\]]*)\]", text).group(1).split(",")]
+    ys = [float(v) for v in re.search(r"const DIAL_ROW_YS: Array = \[([^\]]*)\]", text).group(1).split(",")]
+    return [(x - r, y - r, x + r, y + c["BIG_DIAL_RADIUS"] + 20.0) for y in ys for x in xs]
 
 
 def test_flight_gauges_layout():
     c = gd_constants("src/cockpit_dashboard.gd")
     text = read("src/cockpit_dashboard.gd")
-    assert (c["FLIGHT_DIAL_RADIUS"], c["FLIGHT_ROW1_Y"], c["FLIGHT_ROW2_Y"]) == (27.0, 200.0, 266.0)
-    assert "const FLIGHT_ROW1_XS: Array = [56.0, 160.0, 264.0]" in text
-    assert "const FLIGHT_ROW2_XS: Array = [88.0, 232.0]" in text
-    assert (c["PRESSURE_TEXT_X"], c["DIVIDER_TOP_Y"], c["DIVIDER_SUIT_Y"]) == (160.0, 166.0, 302.0)
-    flight = flight_gauge_layout(c)
-    suit = suit_gauge_layout(c)
-    plaque = (18.0, 452.0, 302.0, 472.0)
+    assert c["BIG_DIAL_RADIUS"] == 52.0 and c["VSI_SWEEP_DEG"] == 150.0
+    assert "const DIAL_COL_XS: Array = [98.0, 278.0]" in text
+    assert "const DIAL_ROW_YS: Array = [72.0, 212.0, 352.0]" in text
+    assert "const INFO_LINE_YS: Array = [452.0, 474.0]" in text
+    flight = flight_gauge_layout(c, text)
+    assert len(flight) == 6
     for r in flight:
-        assert r[0] >= 0.0 and r[2] <= 320.0 and r[1] > 166.0 and r[3] < 302.0, r
-    for r in suit:
-        assert r[1] > 302.0 and not _rect_overlap(r, plaque), r
-    allr = flight + suit
-    for i in range(len(allr)):
-        for j in range(i + 1, len(allr)):
-            assert not _rect_overlap(allr[i], allr[j]), (i, j)
-    pressure = (120.0, 258.0, 200.0, 272.0)
-    assert not _rect_overlap(pressure, flight[3]) and not _rect_overlap(pressure, flight[4])
+        assert r[0] >= 0.0 and r[2] <= 376.0 and r[1] >= 0.0 and r[3] < 452.0 - 12.0, r
+    for i in range(len(flight)):
+        for j in range(i + 1, len(flight)):
+            assert not _rect_overlap(flight[i], flight[j]), (i, j)
 
 
 def test_dashboard_no_black_backgrounds():
     text = read("src/cockpit_dashboard.gd")
-    for fn in ("_draw_suit_gauges", "_draw_suit_dial", "_draw_arc_gauge"):
+    for fn in ("_draw_suit_gauges", "_draw_suit_bar", "_draw_arc_gauge", "_draw_vsi"):
         body = func_body(text, fn)
         assert "Color(0.035, 0.022, 0.01" not in body and "Color(0.05, 0.03, 0.01" not in body, fn
     suit = func_body(text, "_draw_suit_gauges")
-    assert "SUIT_PANEL_RECT" not in suit, "nessun rettangolo di sotto-plancia disegnato"
     assert "Color(BRASS_DARK.r, BRASS_DARK.g, BRASS_DARK.b, 0.45)" in suit
     draw = func_body(text, "_draw")
-    assert "DIVIDER_TOP_Y" in draw and "DIVIDER_SUIT_Y" in draw and "draw_rect(rect, PANEL_BG)" in draw
+    # Lo sfondo lo disegna il pannello laterale: il cruscotto disegna solo la linea della tuta.
+    assert "DIVIDER_SUIT_Y" in draw and "PANEL_BG" not in draw
     specs = func_body(text, "flight_gauge_specs")
     assert '"zones": [[0.0, 0.7, AMBER.darkened(0.45)], [0.7, 1.0, AMBER]]' in specs
-    assert '"zones": [[0.0, 0.25, OK_GREEN.darkened(0.45)], [0.25, 0.6, ACID_YELLOW], [0.6, 1.0, ALERT_RED]]' in specs
-    assert "ALERT_RED if acid_intensity > 0.7 else (ACID_YELLOW if acid_intensity > 0.25 else TEXT)" in specs
+    info = func_body(text, "info_line_segments")
+    assert "ALERT_RED if acid_intensity > 0.7 else (ACID_YELLOW if acid_intensity > 0.25 else TEXT)" in info
 
 
 # --- Iterazione: decollo verso l'esterno dalle piattaforme degli habitat ---
@@ -4482,8 +4476,8 @@ def test_wing_ui_source():
     assert "WING DAMAGE (%.0f%%) - repair at habitat" in hud and "repair only at a habitat" in hud
     dash = read("src/cockpit_dashboard.gd")
     assert re.search(r"(?m)^var wing_integrity: float = 100\.0", dash)
-    assert '"WINGS %.0f%%"' in func_body(dash, "_draw_gauges")
-    assert "FLIGHT_ROW2_Y + 20.0" in func_body(dash, "_draw_gauges")
+    assert '"WINGS %.0f%%"' in func_body(dash, "info_line_segments")
+    assert "wing_status_color(wing_integrity)" in func_body(dash, "info_line_segments")
 
 
 # --- Ottimizzazione FPS (SPEC #8): batching statico, materiali condivisi, luci, LOD, shader nuvole ---
