@@ -1,0 +1,228 @@
+class_name AviatorTraffic
+extends Node3D
+
+## Traffico di aviatori NPC tra gli habitat: scenografia deterministica (nessun numero casuale).
+## Ogni NPC ripete tappe decollo -> crociera -> atterraggio -> sosta; la posizione dipende
+## solo dal tempo di gioco. Gli NPC d'alta quota volano tra gli habitat >= HIGH_ALT_KM,
+## quelli di profondita' tra gli habitat bassi/medi, le rotte miste attraversano la soglia.
+
+const AviatorModelScript := preload("res://src/aviator_model.gd")
+
+const HIGH_ALT_KM: float = 58.0
+const CRUISE_SPEED_MIN: float = 18.0
+const CRUISE_SPEED_MAX: float = 22.0
+const REST_MIN_S: float = 20.0
+const REST_MAX_S: float = 60.0
+## Punto di sosta: di lato rispetto al punto d'attracco del giocatore, mai sopra di esso.
+const REST_SIDE_OFFSET_M: float = 6.0
+const REST_UP_M: float = 0.5
+## Curva di Bezier della tappa: uscita/ingresso lungo la direzione d'attracco.
+const LEG_HANDLE_M: float = 120.0
+const LEG_HANDLE_UP_M: float = 20.0
+const LEG_SWAY_MAX_M: float = 60.0
+const LEG_SAMPLES: int = 64
+const MAX_LEGS: int = 10000
+const VEL_SAMPLE_S: float = 0.05
+
+@export var high_count: int = 12
+@export var deep_count: int = 5
+@export var mixed_count: int = 2
+
+
+static func weyl(n: int) -> float:
+	return fposmod(float(n) * 0.6180339887 + 0.1234, 1.0)
+
+
+## Divide gli habitat ({id, alt_km, dock_pos, dock_fwd}) in alti (>= HIGH_ALT_KM) e bassi.
+static func classify(habitats: Array) -> Dictionary:
+	var high: Array = []
+	var low: Array = []
+	for h in habitats:
+		if not (h is Dictionary):
+			continue
+		if float((h as Dictionary).get("alt_km", 0.0)) >= HIGH_ALT_KM:
+			high.append(h)
+		else:
+			low.append(h)
+	return {"high": high, "low": low}
+
+
+static func make_population(classes: Dictionary, high_n: int, deep_n: int, mixed_n: int) -> Array:
+	var out: Array = []
+	var plan := [["high", maxi(high_n, 0)], ["deep", maxi(deep_n, 0)], ["mixed", maxi(mixed_n, 0)]]
+	for entry in plan:
+		for _i in range(int(entry[1])):
+			var idx := out.size()
+			var group: String = entry[0]
+			out.append({
+				"index": idx,
+				"group": group,
+				"kind": AviatorModelScript.KIND_HITECH if group == "high" else AviatorModelScript.KIND_STEAMPUNK,
+				"palette_index": idx,
+				"speed": lerpf(CRUISE_SPEED_MIN, CRUISE_SPEED_MAX, weyl(idx * 11 + 5)),
+			})
+	return out
+
+
+static func _fallback_habitat() -> Dictionary:
+	return {"id": "", "alt_km": 0.0, "dock_pos": Vector3.ZERO, "dock_fwd": Vector3.RIGHT}
+
+
+static func _pool(group: String, classes: Dictionary, leg: int) -> Array:
+	var high: Array = classes.get("high", [])
+	var low: Array = classes.get("low", [])
+	var pool: Array
+	match group:
+		"high":
+			pool = high
+		"deep":
+			pool = low
+		_:
+			# Rotta mista: tappe pari verso l'alto, dispari (e la partenza) verso il basso.
+			pool = high if posmod(leg, 2) == 0 else low
+	if pool.is_empty():
+		pool = high if not high.is_empty() else low
+	return pool
+
+
+## Habitat di arrivo della tappa leg (leg = -1: punto di partenza). Le rotte non miste
+## avanzano di un passo in [1, n-1] nel pool: due arrivi consecutivi non coincidono mai.
+static func _destination(group: String, classes: Dictionary, npc_index: int, leg: int) -> Dictionary:
+	var target := clampi(leg, -1, MAX_LEGS)
+	if group == "mixed":
+		var pool_m := _pool(group, classes, target)
+		if pool_m.is_empty():
+			return _fallback_habitat()
+		return pool_m[int(weyl(npc_index * 131 + target * 17) * pool_m.size()) % pool_m.size()]
+	var pool := _pool(group, classes, 0)
+	if pool.is_empty():
+		return _fallback_habitat()
+	var n := pool.size()
+	var idx := int(weyl(npc_index * 53 + 7) * n) % n
+	if n > 1:
+		for j in range(target + 1):
+			idx = (idx + 1 + int(weyl(npc_index * 131 + j * 17) * (n - 1))) % n
+	return pool[idx]
+
+
+## [partenza, arrivo] della tappa leg: la partenza e' l'arrivo della tappa precedente.
+static func leg_endpoints(group: String, classes: Dictionary, npc_index: int, leg: int) -> Array:
+	return [_destination(group, classes, npc_index, leg - 1), _destination(group, classes, npc_index, leg)]
+
+
+static func _horizontal_side(dir: Vector3) -> Vector3:
+	var side := Vector3(-dir.z, 0.0, dir.x)
+	if not side.is_finite() or side.length_squared() < 0.0001:
+		return Vector3.RIGHT
+	return side.normalized()
+
+
+## Punto di sosta accanto al pad (lato alternato per indice), mai sul punto d'attracco.
+static func rest_spot(hab: Dictionary, npc_index: int) -> Vector3:
+	var dock: Vector3 = hab.get("dock_pos", Vector3.ZERO)
+	var fwd: Vector3 = hab.get("dock_fwd", Vector3.RIGHT)
+	var sign := 1.0 if posmod(npc_index, 2) == 0 else -1.0
+	return dock + _horizontal_side(fwd) * REST_SIDE_OFFSET_M * sign + Vector3.UP * REST_UP_M
+
+
+static func leg_point(a: Vector3, a_out: Vector3, b: Vector3, b_out: Vector3, s: float, sway: float) -> Vector3:
+	if not (a.is_finite() and a_out.is_finite() and b.is_finite() and b_out.is_finite()) or is_nan(s) or is_nan(sway):
+		return a if a.is_finite() else Vector3.ZERO
+	var t := clampf(s, 0.0, 1.0)
+	var up := Vector3.UP * LEG_HANDLE_UP_M
+	var p1 := a + a_out * LEG_HANDLE_M + up
+	var p2 := b + b_out * LEG_HANDLE_M + up
+	var u := 1.0 - t
+	var p := a * (u * u * u) + p1 * (3.0 * u * u * t) + p2 * (3.0 * u * t * t) + b * (t * t * t)
+	return p + _horizontal_side(b - a) * sin(PI * t) * sway
+
+
+static func _arc_table(a: Vector3, a_out: Vector3, b: Vector3, b_out: Vector3, sway: float) -> PackedFloat32Array:
+	var table := PackedFloat32Array()
+	table.append(0.0)
+	var prev := leg_point(a, a_out, b, b_out, 0.0, sway)
+	var acc := 0.0
+	for i in range(1, LEG_SAMPLES + 1):
+		var p := leg_point(a, a_out, b, b_out, float(i) / LEG_SAMPLES, sway)
+		acc += prev.distance_to(p)
+		table.append(acc)
+		prev = p
+	return table
+
+
+static func leg_length(a: Vector3, a_out: Vector3, b: Vector3, b_out: Vector3, sway: float) -> float:
+	var table := _arc_table(a, a_out, b, b_out, sway)
+	return table[table.size() - 1]
+
+
+## Parametro s della curva alla distanza d percorsa (velocita' costante lungo la tappa).
+static func _s_at_distance(table: PackedFloat32Array, d: float) -> float:
+	var total := table[table.size() - 1]
+	if total <= 0.0:
+		return 0.0
+	var dd := clampf(d, 0.0, total)
+	for i in range(1, table.size()):
+		if table[i] >= dd:
+			var seg := table[i] - table[i - 1]
+			var f := (dd - table[i - 1]) / seg if seg > 0.0 else 0.0
+			return (float(i - 1) + f) / float(table.size() - 1)
+	return 1.0
+
+
+## Geometria e tempi della tappa leg dell'NPC record.
+static func leg_info(record: Dictionary, classes: Dictionary, leg: int) -> Dictionary:
+	var idx := int(record.get("index", 0))
+	var group := str(record.get("group", "high"))
+	var ends := leg_endpoints(group, classes, idx, leg)
+	var from: Dictionary = ends[0]
+	var to: Dictionary = ends[1]
+	var a := rest_spot(from, idx)
+	var b := rest_spot(to, idx)
+	var a_out: Vector3 = from.get("dock_fwd", Vector3.RIGHT)
+	var b_out: Vector3 = to.get("dock_fwd", Vector3.RIGHT)
+	var sway := (weyl(idx * 7 + leg * 3) - 0.5) * 2.0 * LEG_SWAY_MAX_M
+	var table := _arc_table(a, a_out, b, b_out, sway)
+	var speed := clampf(float(record.get("speed", CRUISE_SPEED_MIN)), CRUISE_SPEED_MIN, CRUISE_SPEED_MAX)
+	var length := maxf(table[table.size() - 1], 1.0)
+	return {"from": from, "to": to, "a": a, "b": b, "a_out": a_out, "b_out": b_out, "sway": sway,
+		"table": table, "length": length, "speed": speed, "flight_s": length / speed,
+		"rest_s": lerpf(REST_MIN_S, REST_MAX_S, weyl(idx * 31 + leg))}
+
+
+static func _point_on_leg(info: Dictionary, local_t: float) -> Vector3:
+	var s := _s_at_distance(info["table"], local_t * float(info["speed"]))
+	return leg_point(info["a"], info["a_out"], info["b"], info["b_out"], s, float(info["sway"]))
+
+
+## Stato dell'NPC al tempo di gioco t: {pos, vel, resting, leg}. Memorizza nel record l'ultima
+## tappa raggiunta (_leg, _leg_start), cosi' il calcolo riparte da li' e non da zero.
+static func state_at(record: Dictionary, classes: Dictionary, t: float) -> Dictionary:
+	var time := t if (not is_nan(t) and not is_inf(t)) else 0.0
+	var idx := int(record.get("index", 0))
+	var leg := 0
+	var start := 0.0
+	var info := leg_info(record, classes, 0)
+	var t_eff := time + weyl(idx) * (float(info["flight_s"]) + float(info["rest_s"]))
+	if record.has("_leg") and float(record.get("_leg_start", 0.0)) <= t_eff:
+		leg = int(record["_leg"])
+		start = float(record["_leg_start"])
+		var cached: Variant = record.get("_info")
+		info = cached if cached is Dictionary else leg_info(record, classes, leg)
+	var guard := 0
+	while t_eff >= start + float(info["flight_s"]) + float(info["rest_s"]) and guard < MAX_LEGS:
+		start += float(info["flight_s"]) + float(info["rest_s"])
+		leg += 1
+		guard += 1
+		info = leg_info(record, classes, leg)
+	record["_leg"] = leg
+	record["_leg_start"] = start
+	record["_info"] = info
+	var local_t := t_eff - start
+	if local_t >= float(info["flight_s"]):
+		return {"pos": info["b"], "vel": Vector3.ZERO, "resting": true, "leg": leg, "info": info}
+	var pos := _point_on_leg(info, local_t)
+	var ahead := _point_on_leg(info, local_t + VEL_SAMPLE_S)
+	var vel := (ahead - pos) / VEL_SAMPLE_S
+	if local_t + VEL_SAMPLE_S > float(info["flight_s"]):
+		vel = (pos - _point_on_leg(info, maxf(local_t - VEL_SAMPLE_S, 0.0))) / VEL_SAMPLE_S
+	return {"pos": pos, "vel": vel, "resting": false, "leg": leg, "info": info}

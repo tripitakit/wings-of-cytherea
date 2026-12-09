@@ -50,6 +50,7 @@ SPEC_SCRIPTS = {
     "src/upgrade_card.gd": ("UpgradeCard", "PanelContainer"),
     "src/nav_terminal.gd": ("NavTerminal", "Control"),
     "src/aviator_model.gd": ("AviatorModel", "RefCounted"),
+    "src/aviator_traffic.gd": ("AviatorTraffic", "Node3D"),
     "tests/test_runner.gd": (None, "SceneTree"),
 }
 

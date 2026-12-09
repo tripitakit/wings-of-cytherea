@@ -26,6 +26,7 @@ const PauseMenuScript := preload("res://src/pause_menu.gd")
 const MainScript := preload("res://src/main.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
 const AviatorModelScript := preload("res://src/aviator_model.gd")
+const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
 const HabitatStationScript := preload("res://src/habitat_station.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
@@ -62,6 +63,7 @@ func _initialize() -> void:
 	_run("player_model_snapshot", _test_player_model_snapshot)
 	_run("aviator_palettes", _test_aviator_palettes)
 	_run("aviator_hitech_model", _test_aviator_hitech_model)
+	_run("aviator_traffic_model", _test_aviator_traffic_model)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -3071,6 +3073,95 @@ static func model_fingerprint(visual: Node) -> Dictionary:
 	var color_list: Array = colors.keys()
 	color_list.sort()
 	return {"meshes": meshes, "names": names, "colors": color_list, "geo": snappedf(geo, 0.001)}
+
+
+func _traffic_habitats() -> Array:
+	var m := _model()
+	var out: Array = []
+	for h in m.habitats:
+		var xz: Vector2 = h["pos_xz"]
+		out.append({"id": str(h["id"]), "alt_km": float(h["alt_km"]),
+			"dock_pos": Vector3(xz.x, m.altitude_km_to_world_y(float(h["alt_km"])) + 4.0, xz.y),
+			"dock_fwd": Vector3.RIGHT})
+	return out
+
+
+func _test_aviator_traffic_model() -> void:
+	var T := AviatorTrafficScript
+	var habs := _traffic_habitats()
+	var classes: Dictionary = T.classify(habs)
+	_check((classes["high"] as Array).size() == 14 and (classes["low"] as Array).size() == 6, "14 habitat alti e 6 bassi")
+	var low_ids: Array = []
+	for h in classes["low"]:
+		low_ids.append(h["id"])
+	_check("lowgale" in low_ids and "windward_rest" in low_ids and "shadow_cove" in low_ids, "lowgale, shadow_cove e windward_rest sono bassi")
+	var pop: Array = T.make_population(classes, 12, 5, 2)
+	_check(pop.size() == 19, "19 NPC")
+	var groups := {"high": 0, "deep": 0, "mixed": 0}
+	for r in pop:
+		groups[r["group"]] += 1
+		var want := AviatorModelScript.KIND_HITECH if r["group"] == "high" else AviatorModelScript.KIND_STEAMPUNK
+		_check(r["kind"] == want, "NPC %d (%s): tipo %s" % [r["index"], r["group"], want])
+		_check(float(r["speed"]) >= T.CRUISE_SPEED_MIN and float(r["speed"]) <= T.CRUISE_SPEED_MAX, "velocita' di crociera nei limiti")
+	_check(groups == {"high": 12, "deep": 5, "mixed": 2}, "gruppi 12/5/2: %s" % str(groups))
+	for r in pop:
+		var prev_to := ""
+		for leg in range(50):
+			var ends: Array = T.leg_endpoints(r["group"], classes, int(r["index"]), leg)
+			var from: Dictionary = ends[0]
+			var to: Dictionary = ends[1]
+			_check(from["id"] != to["id"], "NPC %d tappa %d: partenza diversa dall'arrivo" % [r["index"], leg])
+			if leg > 0:
+				_check(from["id"] == prev_to, "NPC %d tappa %d: parte dove era arrivato" % [r["index"], leg])
+			prev_to = to["id"]
+			var hi_from := float(from["alt_km"]) >= T.HIGH_ALT_KM
+			var hi_to := float(to["alt_km"]) >= T.HIGH_ALT_KM
+			match str(r["group"]):
+				"high":
+					_check(hi_from and hi_to, "alta quota: entrambi gli estremi alti")
+				"deep":
+					_check(not hi_from and not hi_to, "profondita': entrambi gli estremi bassi")
+				"mixed":
+					_check(hi_from != hi_to, "rotta mista: attraversa la soglia")
+	var a := Vector3(0, 100, 0)
+	var b := Vector3(800, 300, -400)
+	_check(T.leg_point(a, Vector3.RIGHT, b, Vector3.LEFT, 0.0, 40.0).is_equal_approx(a), "leg_point s=0 -> partenza")
+	_check(T.leg_point(a, Vector3.RIGHT, b, Vector3.LEFT, 1.0, 40.0).is_equal_approx(b), "leg_point s=1 -> arrivo")
+	_check(T.leg_point(Vector3(NAN, 0, 0), Vector3.RIGHT, b, Vector3.LEFT, 0.5, 0.0).is_finite(), "leg_point con input non finito resta finito")
+	_check(T.leg_length(a, Vector3.RIGHT, b, Vector3.LEFT, 0.0) >= a.distance_to(b), "lunghezza >= distanza in linea d'aria")
+	# Determinismo e cinematica lungo una giornata di gioco.
+	var docks := {}
+	for h in habs:
+		docks[h["id"]] = h["dock_pos"]
+	for r in pop:
+		var r2: Dictionary = r.duplicate(true)
+		var flying_seen := false
+		var resting_seen := false
+		var t := 0.0
+		while t < 900.0:
+			var st: Dictionary = T.state_at(r, classes, t)
+			var st2: Dictionary = T.state_at(r2, classes, t)
+			_check((st["pos"] as Vector3).is_equal_approx(st2["pos"]), "NPC %d: stato deterministico a t=%.0f" % [r["index"], t])
+			_check((st["pos"] as Vector3).is_finite(), "posizione finita")
+			if bool(st["resting"]):
+				resting_seen = true
+				var near := INF
+				for id in docks:
+					near = minf(near, (st["pos"] as Vector3).distance_to(docks[id]))
+				_check(near >= 4.0, "NPC %d in sosta a >= 4 m dal punto d'attracco (%.1f)" % [r["index"], near])
+			else:
+				flying_seen = true
+				var spd := (st["vel"] as Vector3).length()
+				_check(spd >= 10.0 and spd <= 30.0, "NPC %d: velocita' in volo %.1f m/s" % [r["index"], spd])
+			t += 7.3
+		_check(flying_seen and resting_seen, "NPC %d: vola e sosta" % r["index"])
+	var stn: Dictionary = T.state_at(pop[0], classes, NAN)
+	_check((stn["pos"] as Vector3).is_finite(), "t NaN -> posizione finita")
+	# Gruppo con un solo habitat: nessuna tappa di lunghezza zero, nessun NaN.
+	var lone := {"high": [habs[3]], "low": []}
+	var lone_rec: Dictionary = T.make_population(lone, 1, 0, 0)[0]
+	var st_l: Dictionary = T.state_at(lone_rec, lone, 30.0)
+	_check((st_l["pos"] as Vector3).is_finite(), "gruppo con un habitat: posizione finita")
 
 
 func _test_aviator_palettes() -> void:
