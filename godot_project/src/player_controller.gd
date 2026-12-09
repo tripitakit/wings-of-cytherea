@@ -27,6 +27,8 @@ signal collided(impact_speed: float, severity: float, obstacle_name: String)
 
 const SAFETY_FLOOR_ALT_KM: float = 39.5
 const DOCK_MAX_SPEED: float = 8.0
+const DOCK_SPEED_BY_ALT: Array = [[49.0, 8.0], [50.0, 9.5], [52.0, 11.0], [54.0, 12.5], [56.0, 14.5], [58.0, 16.0],
+	[59.0, 17.5], [60.0, 20.5], [61.0, 23.0], [62.0, 25.5], [63.0, 28.0], [64.0, 30.0]]
 const LAUNCH_SPEED: float = 22.0
 const LAUNCH_LIFT: float = 3.5
 ## Stallo aerodinamico: il muso cala da solo (rad/s) finche' punta sopra questa soglia.
@@ -239,7 +241,7 @@ func _process_flying(delta: float, alt: float) -> void:
 	# Attracco prima degli urti: un atterraggio morbido nella zona pad non fa danni.
 	# Solo automatico (nessun tasto): zona stretta sopra il pad e velocita' relativa bassa.
 	if pad_zone_station != null:
-		if _dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < DOCK_MAX_SPEED:
+		if _dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < station_dock_limit(pad_zone_station, _pilot_alt_km()):
 			dock_at(pad_zone_station)
 			return
 	_resolve_collisions(pre_slide_vel)
@@ -555,6 +557,36 @@ static func relative_approach_speed(pilot_vel: Vector3, station: Node3D, air_dri
 	return (v - air).length()
 
 
+## Soglia d'attracco per quota (km, m/s): fino a 49 km 8 m/s; sopra, l'aria rarefatta frena meno
+## e la soglia e' la velocita' minima di una richiamata reale (fisica vera) piu' circa 3 m/s.
+static func dock_speed_limit(alt_km: float) -> float:
+	if is_nan(alt_km) or is_inf(alt_km):
+		return DOCK_MAX_SPEED
+	var table := DOCK_SPEED_BY_ALT
+	if alt_km <= float(table[0][0]):
+		return DOCK_MAX_SPEED
+	for i in range(1, table.size()):
+		var a0: float = table[i - 1][0]
+		var a1: float = table[i][0]
+		if alt_km <= a1:
+			return lerpf(float(table[i - 1][1]), float(table[i][1]), (alt_km - a0) / (a1 - a0))
+	return float(table[table.size() - 1][1])
+
+
+## Soglia alla quota della stazione (habitat e organismi hanno alt_km), altrimenti a quella del pilota.
+static func station_dock_limit(station: Node3D, pilot_alt_km: float) -> float:
+	var alt := pilot_alt_km
+	if station != null and is_instance_valid(station):
+		var a: Variant = station.get("alt_km")
+		if a is float or a is int:
+			alt = float(a)
+	return dock_speed_limit(alt)
+
+
+func _pilot_alt_km() -> float:
+	return float(last_atmo.get("alt_km", NAN))
+
+
 ## Aria in cui vola il pilota adesso (vento medio + vento meteo orizzontale).
 func _air_drift() -> Vector3:
 	var extra: Variant = last_weather.get("wind_delta", Vector3.ZERO)
@@ -571,7 +603,7 @@ func on_pad_entered(station: Node3D, body: Node3D) -> void:
 	if body != self:
 		return
 	pad_zone_station = station
-	if state == FlightState.FLYING and _dock_cooldown <= 0.0 and relative_approach_speed(velocity, station, _air_drift()) < DOCK_MAX_SPEED:
+	if state == FlightState.FLYING and _dock_cooldown <= 0.0 and relative_approach_speed(velocity, station, _air_drift()) < station_dock_limit(station, _pilot_alt_km()):
 		dock_at(station)
 
 

@@ -73,6 +73,8 @@ func _initialize() -> void:
 	_run("aviator_review2_minors", _test_aviator_review2_minors)
 	_run("dock_speed_relative_to_air", _test_dock_relative_to_air)
 	_run("dock_reachable_with_balloon", _test_dock_reachable_balloon)
+	_run("dock_speed_limit_by_altitude", _test_dock_limit_by_altitude)
+	_run("dock_reachable_by_flare", _test_dock_reachable_flare)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
@@ -3549,7 +3551,7 @@ func _test_stricter_docking() -> void:
 		_check(false, "pilota e Windward Rest presenti")
 		return
 	var cases := [[Vector3(0, 0, -12), false, "12 m/s: niente attracco"], [Vector3(0, -2, -5.5), true, "6 m/s in discesa: attracco"],
-		[Vector3(0, 3, -5), true, "cabrata di frenata (sale a 3 m/s, 5.8 m/s): attracco"], [Vector3(0, 0, -9), false, "9 m/s: niente attracco"]]
+		[Vector3(0, 3, -5), true, "cabrata di frenata (sale a 3 m/s, 5.8 m/s): attracco"], [Vector3(0, 0, -11.5), false, "52 km, 11.5 m/s (soglia 11): niente attracco"]]
 	for c in cases:
 		if int(player.get("state")) != 1:
 			if int(player.get("state")) == 2:
@@ -3561,6 +3563,24 @@ func _test_stricter_docking() -> void:
 		player.call("on_pad_entered", station, player)
 		_check((int(player.get("state")) == 0) == bool(c[1]), str(c[2]))
 		player.call("on_pad_exited", station, player)
+	# In alta quota l'aria rarefatta frena meno: soglia piu' alta (Sextant, 62.8 km).
+	var high: Node3D = null
+	for st in _scene.get_node("Habitats").get_children():
+		if str(st.get("habitat_id")) == "sextant_observatory":
+			high = st
+	_check(high != null, "Sextant Observatory presente")
+	if high != null:
+		for c in [[Vector3(0, -3, -15), true, "62.8 km, 15 m/s: attracco"], [Vector3(0, 0, -32), false, "62.8 km, 32 m/s: niente attracco"]]:
+			if int(player.get("state")) != 1:
+				if int(player.get("state")) == 2:
+					player.call("respawn")
+				player.call("launch")
+			player.set("_dock_cooldown", 0.0)
+			player.global_position = (high.call("get_dock_position") as Vector3) + Vector3(0, 2, 0)
+			player.set("velocity", c[0] + FlightPhysicsScript.air_drift(player.get("last_atmo"), Vector3.ZERO))
+			player.call("on_pad_entered", high, player)
+			_check((int(player.get("state")) == 0) == bool(c[1]), str(c[2]))
+			player.call("on_pad_exited", high, player)
 	if int(player.get("state")) != 0:
 		player.call("respawn")
 
@@ -3750,7 +3770,72 @@ func _test_dock_reachable_balloon() -> void:
 					if i > 30:
 						best = minf(best, PlayerControllerScript.relative_approach_speed(v, t[2], air))
 			worst = maxf(worst, best)
-		_check(worst < PlayerControllerScript.DOCK_MAX_SPEED, "%s (%.1f km): attracco raggiungibile da ogni direzione sotto %.0f m/s (%.2f)" % [t[0], t[1], PlayerControllerScript.DOCK_MAX_SPEED, worst])
+		var lim: float = PlayerControllerScript.dock_speed_limit(float(t[1]))
+		_check(worst < lim, "%s (%.1f km): attracco raggiungibile da ogni direzione sotto %.1f m/s (%.2f)" % [t[0], t[1], lim, worst])
+		if t[2] != null:
+			(t[2] as Node).free()
+
+
+func _test_dock_limit_by_altitude() -> void:
+	var P := PlayerControllerScript
+	_approx(P.dock_speed_limit(46.0), 8.0, 0.0001, "in basso: 8 m/s")
+	_approx(P.dock_speed_limit(49.0), 8.0, 0.0001, "fino a 49 km: 8 m/s")
+	_approx(P.dock_speed_limit(50.0), 9.5, 0.0001, "50 km: 9.5 m/s")
+	_approx(P.dock_speed_limit(52.0), 11.0, 0.0001, "52 km: 11 m/s")
+	_approx(P.dock_speed_limit(61.5), 24.25, 0.0001, "interpolazione tra 61 e 62 km")
+	_approx(P.dock_speed_limit(70.0), 30.0, 0.0001, "tetto 30 m/s")
+	_approx(P.dock_speed_limit(NAN), 8.0, 0.0001, "quota non valida: 8 m/s")
+	var prev := 0.0
+	var mono := true
+	for i in range(0, 200):
+		var l: float = P.dock_speed_limit(45.0 + i * 0.1)
+		mono = mono and l >= prev
+		prev = l
+	_check(mono, "soglia che non cala mai salendo")
+	var hab := Node3D.new()
+	hab.set_meta("unused", true)
+	_approx(P.station_dock_limit(null, 60.0), P.dock_speed_limit(60.0), 0.0001, "senza stazione: quota del pilota")
+	var h: Node3D = HabitatStationScript.new()
+	h.set("alt_km", 61.0)
+	_approx(P.station_dock_limit(h, 50.0), P.dock_speed_limit(61.0), 0.0001, "con stazione: quota della stazione")
+	h.free()
+	hab.free()
+
+
+## Senza pallone: una richiamata reale (fisica vera) deve portare sotto la soglia della quota
+## a ogni habitat e organismo, arrivando col vento al traverso.
+func _test_dock_reachable_flare() -> void:
+	var m := _model()
+	var targets: Array = []
+	for h in m.habitats:
+		targets.append([str(h.get("id", "?")), float(h["alt_km"]), null])
+	for spec in _ecosystem().organisms:
+		var org: Node3D = FloatingOrganismScript.new()
+		org.call("configure", spec)
+		targets.append([str(spec.get("id", "?")), float(org.get("alt_km")), org])
+	for t in targets:
+		var atmo := m.sample(float(t[1]))
+		var air: Vector3 = FlightPhysicsScript.air_drift(atmo, Vector3.ZERO)
+		var best := INF
+		for v0: float in [30.0, 45.0]:
+			for deg: float in [40.0, 50.0, 70.0, 130.0]:
+				for th: float in [0.0, 1.0]:
+					var fp := FlightPhysicsScript.new()
+					fp.turbulence_enabled = false
+					var b := Basis.looking_at(Vector3.FORWARD, Vector3.UP)
+					var target := deg_to_rad(deg)
+					var pitched := 0.0
+					var v: Vector3 = air + Vector3.FORWARD * v0
+					for i in range(480):
+						var dt := 1.0 / 60.0
+						if pitched < target:
+							var step := minf(1.15 * dt, target - pitched)
+							b = (b * Basis(Vector3.RIGHT, step)).orthonormalized()
+							pitched += step
+						v = fp.compute_step(v, b, atmo, th, false, dt)["velocity"]
+						best = minf(best, PlayerControllerScript.relative_approach_speed(v, t[2], air))
+		var lim: float = PlayerControllerScript.dock_speed_limit(float(t[1]))
+		_check(best < lim - 1.0, "%s (%.1f km): richiamata sotto %.1f m/s con margine (%.2f)" % [t[0], t[1], lim, best])
 		if t[2] != null:
 			(t[2] as Node).free()
 

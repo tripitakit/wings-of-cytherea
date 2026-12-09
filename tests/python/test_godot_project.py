@@ -2328,8 +2328,10 @@ def test_player_relative_dock_speed_source():
     # Habitat fermi: velocita' rispetto all'aria in cui vola il pilota.
     assert "(v - air).length()" in rel
     assert "FlightPhysicsScript.air_drift(last_atmo" in func_body(text, "_air_drift")
-    assert "relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < DOCK_MAX_SPEED" in func_body(text, "_process_flying")
-    assert "relative_approach_speed(velocity, station, _air_drift()) < DOCK_MAX_SPEED" in func_body(text, "on_pad_entered")
+    # Soglia per quota della stazione (aria rarefatta in alto: si frena meno).
+    assert "relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < station_dock_limit(pad_zone_station, _pilot_alt_km())" in func_body(text, "_process_flying")
+    assert "relative_approach_speed(velocity, station, _air_drift()) < station_dock_limit(station, _pilot_alt_km())" in func_body(text, "on_pad_entered")
+    assert "DOCK_SPEED_BY_ALT" in func_body(text, "dock_speed_limit")
     assert "velocity.length() < DOCK_MAX_SPEED" not in text
     assert "_set_station_pilot_docked(station, true)" in func_body(text, "dock_at")
     assert "_set_station_pilot_docked(station, false)" in func_body(text, "launch")
