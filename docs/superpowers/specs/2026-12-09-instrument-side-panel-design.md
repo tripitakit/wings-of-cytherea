@@ -39,7 +39,7 @@ Il vecchio cruscotto in alto a destra e il radar separato in basso a destra spar
 ## Comportamento degli strumenti
 - **Velocità verticale:** scala ±15 m/s (`FlightInstruments.VARIO_RANGE_MS`); zero a ore 9, salita verso
   l'alto in verde, discesa verso il basso in rosso; valore numerico grande con segno.
-- **Angolo d'attacco:** solo testo; in stallo (`FlightInstruments.is_stall_alarm`) valore rosso
+- **Angolo d'attacco:** solo testo; in stallo (`is_stalled_aoa` oppure |AoA| ≥ `FlightInstruments.STALL_AOA_DEG`, come oggi) valore rosso
   lampeggiante e scritta STALL ben visibile.
 - **Acido:** valore colorato come il quadrante di oggi (verde/giallo/rosso).
 - Quadranti, barre e colori riusano gli helper puri esistenti (`gauge_ratio`, `wing_status_color`,
