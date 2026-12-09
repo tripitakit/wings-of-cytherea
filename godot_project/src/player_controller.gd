@@ -116,6 +116,8 @@ var _wing_left: Node3D
 var _wing_right: Node3D
 var _engine_material: StandardMaterial3D
 var _engine_light: OmniLight3D
+## Scia del motore (la stessa degli NPC).
+var _plume: MeshInstance3D
 var _balloon_root: Node3D
 var _balloon_scale: float = 0.0
 ## Ultima rotta orizzontale valida: serve quando il pilota punta il muso in verticale.
@@ -822,6 +824,7 @@ func _build_visuals() -> void:
 	_engine_material = model._engine_material
 	_engine_light = model._engine_light
 	_visor_material = model._visor_material
+	_plume = AviatorModelScript.build_plume(_visual_root.find_child("PlumeOrigin", true, false) as Node3D)
 	_build_balloon()
 
 
@@ -924,8 +927,10 @@ func _update_visuals(delta: float) -> void:
 		last_pose = animator.step(0.0)
 	_apply_pose(last_pose)
 
-	_engine_material.emission_energy_multiplier = 0.2 + thrust_ratio * 4.0
-	_engine_light.light_energy = thrust_ratio * 2.5
+	# Motore come gli NPC: ugelli e scia azzurri, solo in volo con spinta.
+	var engine_t := thrust_ratio if state == FlightState.FLYING else 0.0
+	AviatorModelScript.apply_engine_thrust(engine_t, _engine_material, _plume)
+	_engine_light.light_energy = engine_t * 2.5
 
 	var target := 1.0 if balloon_active else 0.0
 	_balloon_scale = move_toward(_balloon_scale, target, delta * 1.6)

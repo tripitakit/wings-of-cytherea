@@ -16,7 +16,6 @@ const STATE_FLYING: int = 1
 
 var wing_trail_left: MeshInstance3D
 var wing_trail_right: MeshInstance3D
-var engine_plume: CPUParticles3D
 var decon_steam: CPUParticles3D
 
 var trail_points_left: Array[Vector3] = []
@@ -72,15 +71,9 @@ func update_effects(delta: float, data: Dictionary) -> void:
 		_rebuild_trail(wing_trail_left, trail_points_left)
 		_rebuild_trail(wing_trail_right, trail_points_right)
 
-	# Scia del motore: solo in volo con spinta.
+	# Motore in spinta (stato per chi ascolta: la scia visibile e' il cono del modello, AviatorModel).
 	var thrust := clampf(_num(data.get("thrust", 0.0)), 0.0, 1.0)
 	plume_active = flying and thrust > PLUME_THRUST_MIN
-	if is_inside_tree():
-		engine_plume.emitting = plume_active
-		if _engine != null and is_instance_valid(_engine) and _engine.is_inside_tree():
-			engine_plume.global_transform = _engine.global_transform
-	engine_plume.initial_velocity_min = 2.0 + 6.0 * thrust
-	engine_plume.initial_velocity_max = 4.0 + 10.0 * thrust
 
 	# Vapore di decontaminazione: attraccato su una stazione che ripara l'acido.
 	decon_active = bool(data.get("decon_active", false))
@@ -140,22 +133,6 @@ func _build() -> void:
 	_trail_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	wing_trail_left = _make_trail("WingTrailLeft")
 	wing_trail_right = _make_trail("WingTrailRight")
-
-	engine_plume = CPUParticles3D.new()
-	engine_plume.name = "EnginePlume"
-	engine_plume.emitting = false
-	engine_plume.amount = 48
-	engine_plume.lifetime = 0.9
-	engine_plume.local_coords = false
-	engine_plume.direction = Vector3(0.0, 0.0, 1.0)   # dietro il motore (+Z locale)
-	engine_plume.spread = 12.0
-	engine_plume.gravity = Vector3(0.0, 0.6, 0.0)
-	engine_plume.scale_amount_min = 0.25
-	engine_plume.scale_amount_max = 0.6
-	engine_plume.mesh = _particle_mesh(0.3)
-	engine_plume.material_override = _particle_material(Color(1.0, 0.85, 0.65, 0.35))
-	engine_plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(engine_plume)
 
 	decon_steam = CPUParticles3D.new()
 	decon_steam.name = "DeconSteam"

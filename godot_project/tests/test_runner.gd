@@ -71,6 +71,7 @@ func _initialize() -> void:
 	_run("aviator_minor_fixes", _test_aviator_minor_fixes)
 	_run("aviator_far_lod", _test_aviator_far_lod)
 	_run("aviator_engine_and_flex", _test_aviator_engine_flex)
+	_run("engine_feedback_shared_azure", _test_engine_feedback_shared)
 	_run("aviator_review2_minors", _test_aviator_review2_minors)
 	_run("aviator_far_lod_transparency", _test_aviator_far_transparency)
 	_run("dock_speed_relative_to_air", _test_dock_relative_to_air)
@@ -196,6 +197,7 @@ func _process(_delta: float) -> bool:
 		_run("aviators_in_scene", _test_scene_aviators)
 		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
 		_run("stricter_docking", _test_stricter_docking)
+		_run("engine_feedback_player", _test_engine_feedback_player)
 		_run("aviators_lod_in_scene", _test_scene_aviator_lod)
 		_run("primary_feathers_in_scene", _test_primary_feathers_scene)
 		_run("wing_no_vertical_spoilers", _test_wing_no_spoilers_scene)
@@ -1231,7 +1233,8 @@ func _test_flight_effects_unit() -> void:
 		_approx(F.compute_trail_intensity(40.0, 0.5, bad, true), 0.0, 0.0001, "densita' non finita")
 	var fx := F.new()
 	_check(fx.wing_trail_left.top_level and fx.wing_trail_right.top_level, "scie in spazio mondo (top_level)")
-	_check(fx.wing_trail_left.mesh is ImmediateMesh and fx.engine_plume is CPUParticles3D and fx.decon_steam is CPUParticles3D, "nodi degli effetti")
+	_check(fx.wing_trail_left.mesh is ImmediateMesh and fx.decon_steam is CPUParticles3D, "nodi degli effetti")
+	_check(fx.find_child("EnginePlume", true, false) == null, "niente particelle del motore: la scia e' il cono del modello")
 	_check(fx.wing_trail_left.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "scie senza ombre")
 	fx.update_effects(0.016, {"state": 1, "thrust": 0.8, "airspeed": 40.0})
 	_check(fx.plume_active, "scia motore in volo con spinta")
@@ -2564,7 +2567,7 @@ func _test_flight_effects_scene() -> void:
 	var right: Array = fx.get("trail_points_right")
 	_check(left.size() >= 10 and right.size() >= 10, "scie popolate ad alta velocita' (%d, %d)" % [left.size(), right.size()])
 	_check(left.size() <= FlightEffectsScript.TRAIL_MAX_POINTS, "scia limitata a TRAIL_MAX_POINTS")
-	_check((fx.get("engine_plume") as CPUParticles3D).emitting, "scia del motore in volo con spinta")
+	_check(fx.plume_active, "scia del motore in volo con spinta")
 	var mesh := (fx.get("wing_trail_left") as MeshInstance3D).mesh as ImmediateMesh
 	_check(mesh.get_surface_count() == 1, "nastro della scia costruito")
 	# Telemetria di assetto in volo.
@@ -2588,7 +2591,7 @@ func _test_flight_effects_scene() -> void:
 	_check(bool(player.call("is_decon_active")), "decontaminazione su habitat con acido > 0.5")
 	player.call("_emit_telemetry")
 	fx.call("update_effects", 0.016, player.get("last_telemetry"))
-	_check((fx.get("decon_steam") as CPUParticles3D).emitting and not (fx.get("engine_plume") as CPUParticles3D).emitting, "vapore su habitat, motore spento")
+	_check((fx.get("decon_steam") as CPUParticles3D).emitting and not fx.plume_active, "vapore su habitat, motore spento")
 	suit.acid_wear = 0.0
 	_check(not bool(player.call("is_decon_active")), "nessuna decontaminazione senza usura")
 	var floater := _pick_organism(EcosystemModelScript.KIND_WILD_FLOATER, false, true)
@@ -3122,11 +3125,11 @@ func _test_impact_shake_flash_unit() -> void:
 	visor.free()
 
 
-## Impronta del pilota prima del refactor AviatorModel (non deve cambiare).
-const SNAPSHOT_MESH_COUNT: int = 135
-const SNAPSHOT_GEO: float = 518.368
-const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
-const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800", "1.000,0.450,0.120", "1.000,0.500,0.150"]
+## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
+const SNAPSHOT_MESH_COUNT: int = 136
+const SNAPSHOT_GEO: float = 524.414
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800", "1.000,0.450,0.120"]
 
 
 ## Impronta del rig visivo del pilota: numero di mesh, nomi dei nodi e colori dei materiali.
@@ -3945,6 +3948,64 @@ func _test_dock_reachable_flare() -> void:
 		_check(best < lim - 1.0, "%s (%.1f km): richiamata sotto %.1f m/s con margine (%.2f)" % [t[0], t[1], lim, best])
 		if t[2] != null:
 			(t[2] as Node).free()
+
+
+func _test_engine_feedback_shared() -> void:
+	var A := AviatorModelScript
+	var azure: Color = A.ENGINE_GLOW_COLOR
+	_check(azure.b >= 0.9 and azure.b > azure.r + 0.3 and azure.g > azure.r, "colore del motore azzurro (%s)" % azure)
+	_check(A.PLUME_COLOR.b > A.PLUME_COLOR.r + 0.3 and A.PLUME_COLOR.a < 1.0, "scia azzurra e trasparente")
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var root := Node3D.new()
+		var m: RefCounted = A.new(kind, A.palette_for(kind, 2))
+		m.call("build", root)
+		var mat: StandardMaterial3D = m.get("_engine_material")
+		_check(mat.emission == azure, "%s: ugelli azzurri" % kind)
+		_check((m.get("_engine_light") as OmniLight3D).light_color == azure, "%s: luce del motore azzurra" % kind)
+		root.free()
+	var origin := Node3D.new()
+	var plume: MeshInstance3D = A.build_plume(origin)
+	_check(plume != null and plume.name == "Plume" and plume.get_parent() == origin, "scia creata sotto l'origine")
+	_check(not plume.visible and (plume.material_override as StandardMaterial3D).albedo_color == A.PLUME_COLOR, "scia spenta e azzurra")
+	var em := StandardMaterial3D.new()
+	A.apply_engine_thrust(1.0, em, plume)
+	_check(plume.visible and is_equal_approx(plume.scale.y, 1.0), "spinta piena: scia lunga")
+	_approx(em.emission_energy_multiplier, 4.2, 0.0001, "spinta piena: ugelli accesi")
+	A.apply_engine_thrust(0.0, em, plume)
+	_check(not plume.visible, "motore spento: niente scia")
+	_approx(em.emission_energy_multiplier, 0.2, 0.0001, "motore spento: brace")
+	A.apply_engine_thrust(NAN, em, plume)
+	_check(not plume.visible, "spinta NaN: spento")
+	A.apply_engine_thrust(0.5, null, null)
+	origin.free()
+
+
+## Pilota: stessa scia degli NPC, accesa solo in volo con spinta.
+func _test_engine_feedback_player() -> void:
+	var A := AviatorModelScript
+	var player := _scene.get_node_or_null("Player")
+	if player == null:
+		_check(false, "pilota presente")
+		return
+	var pp := _rig_node(player, "Plume") as MeshInstance3D
+	_check(pp != null and pp.get_parent().name == "PlumeOrigin", "pilota: scia sotto PlumeOrigin")
+	if pp == null:
+		return
+	var npc: Node3D = AviatorNpcScript.new()
+	npc.call("setup", {"index": 1, "group": "x", "kind": A.KIND_HITECH, "palette_index": 1, "speed": 20.0})
+	var np := npc.find_child("Plume", true, false) as MeshInstance3D
+	_check(np != null and np.material_override == pp.material_override and np.mesh.get_aabb().size.is_equal_approx(pp.mesh.get_aabb().size), "pilota e NPC: stessa scia")
+	npc.free()
+	if int(player.get("state")) != 1:
+		if int(player.get("state")) == 2:
+			player.call("respawn")
+		player.call("launch")
+	player.set("thrust_ratio", 1.0)
+	player.call("_update_visuals", 0.016)
+	_check(pp.visible, "pilota in volo con spinta: scia accesa")
+	player.set("thrust_ratio", 0.0)
+	player.call("_update_visuals", 0.016)
+	_check(not pp.visible, "pilota senza spinta: scia spenta")
 
 
 func _test_aviator_palettes() -> void:

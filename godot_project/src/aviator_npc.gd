@@ -33,11 +33,8 @@ static var _far_glass: StandardMaterial3D
 const FAR_GLOW_MIN_ENERGY: float = 0.5
 const NPC_RADIAL_SEGMENTS: int = 12
 ## Motore: ugelli emissivi e scia leggera (nessuna luce), solo sul modello vicino.
-const PLUME_LENGTH_M: float = 1.8
-const PLUME_RADIUS_M: float = 0.14
 ## Flessione delle ali come il pilota: velocita' di riferimento e ritmo dell'onda.
 const FLEX_SPEED_REF_MS: float = 30.0
-static var _plume_mat: StandardMaterial3D
 var _engine_mat: StandardMaterial3D
 var _plume: MeshInstance3D
 var _flex_wave: float = 0.0
@@ -349,45 +346,13 @@ func set_collision_active(on: bool) -> void:
 
 ## Posa dell'NPC: in volo prono lungo vel con rollio bank (+ barcollamento); in sosta in
 ## piedi sul pad, rivolto verso face.
-## Scia calda dietro gli ugelli (cono additivo condiviso), creata dopo la cottura del modello lontano.
+## Scia del motore (la stessa del pilota), creata dopo la cottura del modello lontano.
 func _build_plume() -> void:
-	var origin := _rig.find_child("PlumeOrigin", true, false) as Node3D
-	if origin == null:
-		return
-	if _plume_mat == null:
-		_plume_mat = StandardMaterial3D.new()
-		_plume_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_plume_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_plume_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_plume_mat.albedo_color = Color(1.0, 0.62, 0.3, 0.55)
-		_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var cone := CylinderMesh.new()
-	# Ruotato di +90 gradi su X: la base (-Y) va sull'ugello, la punta (+Y) indietro (+Z).
-	cone.top_radius = 0.0
-	cone.bottom_radius = PLUME_RADIUS_M
-	cone.height = PLUME_LENGTH_M
-	cone.radial_segments = 8
-	cone.rings = 0
-	_plume = MeshInstance3D.new()
-	_plume.name = "Plume"
-	_plume.mesh = cone
-	_plume.material_override = _plume_mat
-	_plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_plume.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-	_plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5)
-	_plume.visible = false
-	origin.add_child(_plume)
+	_plume = AviatorModelScript.build_plume(_rig.find_child("PlumeOrigin", true, false) as Node3D)
 
 
 func _update_engine(thrust: float) -> void:
-	var t := clampf(thrust if not is_nan(thrust) else 0.0, 0.0, 1.0)
-	if _engine_mat != null:
-		_engine_mat.emission_energy_multiplier = 0.2 + t * 4.0
-	if _plume != null:
-		_plume.visible = t > 0.05
-		var len_k := maxf(t, 0.05)
-		_plume.scale = Vector3(1.0, len_k, 1.0)
-		_plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5 * len_k)
+	AviatorModelScript.apply_engine_thrust(thrust, _engine_mat, _plume)
 
 
 ## Flessione segmento per segmento: alla posa aperta del modello si somma la variazione

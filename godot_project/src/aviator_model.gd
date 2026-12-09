@@ -55,6 +55,15 @@ const WORN_ROUGHNESS: float = 0.9
 ## Ala d'alta quota: [apertura, corda radice, corda punta, freccia], piu' allungata della steampunk.
 const HITECH_WING_SEGMENTS: Array = [[1.6, 1.0, 0.8, 0.08], [1.7, 0.8, 0.55, 0.16], [1.5, 0.55, 0.2, 0.28]]
 const GRAPHITE_COLOR: Color = Color(0.16, 0.17, 0.19)
+## Motore elettrico (pilota e NPC): ugelli e luce azzurri, non un getto rovente.
+const ENGINE_GLOW_COLOR: Color = Color(0.45, 0.8, 1.0)
+const ENGINE_ALBEDO_COLOR: Color = Color(0.3, 0.6, 0.9)
+## Scia del motore: cono additivo azzurro dietro gli ugelli, lungo quanto la spinta.
+const PLUME_COLOR: Color = Color(0.45, 0.8, 1.0, 0.55)
+const PLUME_LENGTH_M: float = 1.8
+const PLUME_RADIUS_M: float = 0.14
+const PLUME_THRUST_MIN: float = 0.05
+static var _plume_mat: StandardMaterial3D
 
 var kind: String = KIND_STEAMPUNK
 var palette: Dictionary = {}
@@ -350,9 +359,9 @@ func _build_flatpack_engine() -> void:
 	for i in range(6):
 		_add_mesh(engine, _box(Vector3(FLATPACK_SIZE.x * 0.8, 0.05, 0.02)), _copper_mat(), Vector3(0.0, FLATPACK_SIZE.y * 0.5 + 0.04, -0.3 + i * 0.12))
 	# Doppi ugelli rettangolari emissivi.
-	_engine_material = _mat(Color(1.0, 0.5, 0.15), 0.3)
+	_engine_material = _mat(ENGINE_ALBEDO_COLOR, 0.3)
 	_engine_material.emission_enabled = true
-	_engine_material.emission = Color(1.0, 0.55, 0.2)
+	_engine_material.emission = ENGINE_GLOW_COLOR
 	_engine_material.emission_energy_multiplier = 0.2
 	for side in [-1.0, 1.0]:
 		var nozzle_x: float = side * FLATPACK_SIZE.x * 0.25
@@ -373,7 +382,7 @@ func _build_flatpack_engine() -> void:
 	dial.name = "PressureGauge"
 	_add_mesh(engine, _cylinder(0.03, 0.12), _brass_mat(), Vector3(-0.22, FLATPACK_SIZE.y * 0.5 + 0.08, -0.35))
 	_engine_light = OmniLight3D.new()
-	_engine_light.light_color = Color(1.0, 0.55, 0.2)
+	_engine_light.light_color = ENGINE_GLOW_COLOR
 	_engine_light.omni_range = 6.0
 	_engine_light.light_energy = 0.0
 	_engine_light.position = Vector3(0.0, 0.0, FLATPACK_SIZE.z * 0.5 + 0.6)
@@ -557,9 +566,9 @@ func _build_engine_hitech() -> void:
 	pod.height = 0.95
 	var body := _add_mesh(engine, pod, _mat(GRAPHITE_COLOR, 0.25, 0.5), Vector3.ZERO, Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.6, 0.7, 1.0))
 	body.name = "FlatpackBody"
-	_engine_material = _mat(_pal("accent", Color.WHITE), 0.3)
+	_engine_material = _mat(ENGINE_ALBEDO_COLOR, 0.3)
 	_engine_material.emission_enabled = true
-	_engine_material.emission = _pal("accent", Color.WHITE)
+	_engine_material.emission = ENGINE_GLOW_COLOR
 	_engine_material.emission_energy_multiplier = 0.2
 	for side in [-1.0, 1.0]:
 		var glow := _add_mesh(engine, _cylinder(0.07, 0.03), _engine_material, Vector3(side * 0.16, 0.0, 0.5), Vector3(PI * 0.5, 0.0, 0.0))
@@ -569,11 +578,54 @@ func _build_engine_hitech() -> void:
 	plume_origin.position = Vector3(0.0, 0.0, 0.58)
 	engine.add_child(plume_origin)
 	_engine_light = OmniLight3D.new()
-	_engine_light.light_color = _pal("accent", Color.WHITE)
+	_engine_light.light_color = ENGINE_GLOW_COLOR
 	_engine_light.omni_range = 6.0
 	_engine_light.light_energy = 0.0
 	_engine_light.position = Vector3(0.0, 0.0, 1.1)
 	engine.add_child(_engine_light)
+
+
+## Scia del motore sotto origin (PlumeOrigin): cono additivo condiviso, spento all'inizio.
+## Ruotato di +90 gradi su X: la base (-Y) va sull'ugello, la punta (+Y) indietro (+Z).
+static func build_plume(origin: Node3D) -> MeshInstance3D:
+	if origin == null:
+		return null
+	if _plume_mat == null:
+		_plume_mat = StandardMaterial3D.new()
+		_plume_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_plume_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_plume_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_plume_mat.albedo_color = PLUME_COLOR
+		_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = PLUME_RADIUS_M
+	cone.height = PLUME_LENGTH_M
+	cone.radial_segments = 8
+	cone.rings = 0
+	var plume := MeshInstance3D.new()
+	plume.name = "Plume"
+	plume.mesh = cone
+	plume.material_override = _plume_mat
+	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plume.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5)
+	plume.visible = false
+	origin.add_child(plume)
+	return plume
+
+
+## Risposta del motore alla spinta [0, 1], identica per pilota e NPC: ugelli da brace (0.2) a
+## pieni (4.2) e scia visibile sopra PLUME_THRUST_MIN, lunga in proporzione alla spinta.
+static func apply_engine_thrust(thrust: float, engine_mat: StandardMaterial3D, plume: MeshInstance3D) -> void:
+	var t := clampf(thrust if not is_nan(thrust) else 0.0, 0.0, 1.0)
+	if engine_mat != null:
+		engine_mat.emission_energy_multiplier = 0.2 + t * 4.0
+	if plume != null:
+		plume.visible = t > PLUME_THRUST_MIN
+		var len_k := maxf(t, 0.05)
+		plume.scale = Vector3(1.0, len_k, 1.0)
+		plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5 * len_k)
 
 
 static func _add_mesh(parent: Node3D, mesh: Mesh, material: Material, pos: Vector3,
