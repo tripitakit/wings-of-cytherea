@@ -15,7 +15,7 @@ const REST_MIN_S: float = 20.0
 const REST_MAX_S: float = 60.0
 ## Punto di sosta: di lato rispetto al punto d'attracco del giocatore, mai sopra di esso.
 const REST_SIDE_OFFSET_M: float = 6.0
-const REST_UP_M: float = 0.5
+const REST_UP_M: float = 0.0
 ## Curva di Bezier della tappa: uscita/ingresso lungo la direzione d'attracco.
 const LEG_HANDLE_M: float = 120.0
 const LEG_HANDLE_UP_M: float = 20.0
@@ -36,9 +36,136 @@ const DODGE_OMEGA: float = 2.0
 const STAGGER_S: float = 2.0
 const STAGGER_PUSH_MS: float = 6.0
 
+## Livello di dettaglio: modello entro MODEL_SPAWN_M dal pilota, liberato oltre MODEL_FREE_M;
+## corpo solido entro COLLISION_RADIUS_M e solo col pilota in volo.
+const MODEL_SPAWN_M: float = 1500.0
+const MODEL_FREE_M: float = 1800.0
+const COLLISION_RADIUS_M: float = 300.0
+## Rollio in virata dall'accelerazione laterale (atan(a/g)), limitato e smorzato.
+const BANK_MAX_RAD: float = 0.6
+const BANK_SMOOTH_RATE: float = 3.0
+const GRAVITY_MS2: float = 9.81
+const PLAYER_FLYING_STATE: int = 1
+
 @export var high_count: int = 12
 @export var deep_count: int = 5
 @export var mixed_count: int = 2
+
+var classes: Dictionary = {}
+var records: Array = []
+var game_time: float = 0.0
+var _player: Node3D = null
+var _npcs: Dictionary = {}
+var _npc_script: GDScript = null
+
+
+## Costruisce rotte e popolazione dagli habitat in scena (HabitatStation).
+func setup(stations: Array, player: Node3D) -> void:
+	_player = player
+	_npc_script = load("res://src/aviator_npc.gd")
+	var habs: Array = []
+	for st in stations:
+		var node := st as Node3D
+		if node == null or not node.has_method("get_dock_position"):
+			continue
+		var fwd: Vector3 = node.call("get_dock_forward") if node.has_method("get_dock_forward") else Vector3.RIGHT
+		habs.append({"id": str(node.get("habitat_id")), "alt_km": float(node.get("alt_km")),
+			"dock_pos": node.call("get_dock_position"), "dock_fwd": fwd})
+	classes = classify(habs)
+	records = make_population(classes, high_count, deep_count, mixed_count)
+	for r in records:
+		r["_off"] = Vector3.ZERO
+		r["_ov"] = Vector3.ZERO
+		r["_bank"] = 0.0
+		r["_prev_vel"] = Vector3.ZERO
+		r["_pos"] = Vector3.ZERO
+		r["_resting"] = false
+
+
+func _physics_process(delta: float) -> void:
+	step(delta)
+
+
+func model_count() -> int:
+	return _npcs.size()
+
+
+## Avanza il traffico di dt secondi di gioco (fermo in pausa: _physics_process non gira).
+func step(dt: float) -> void:
+	if records.is_empty() or is_nan(dt) or is_inf(dt) or dt <= 0.0:
+		return
+	game_time += dt
+	var has_player := _player != null and is_instance_valid(_player)
+	var ppos := _player.global_position if has_player and _player.is_inside_tree() else Vector3.INF
+	var pvel := Vector3.ZERO
+	var flying := false
+	if has_player:
+		var v: Variant = _player.get("velocity")
+		pvel = v if v is Vector3 else Vector3.ZERO
+		flying = int(_player.get("state")) == PLAYER_FLYING_STATE
+	for r in records:
+		var idx := int(r["index"])
+		var st := state_at(r, classes, game_time)
+		var base_pos: Vector3 = st["pos"]
+		var base_vel: Vector3 = st["vel"]
+		var resting := bool(st["resting"])
+		var npc: Node3D = _npcs.get(idx)
+		var off: Vector3 = r["_off"]
+		var ov: Vector3 = r["_ov"]
+		if npc != null:
+			var kick: Vector3 = npc.get("pending_kick")
+			if kick != Vector3.ZERO:
+				ov += kick
+				npc.set("pending_kick", Vector3.ZERO)
+		var target := Vector3.ZERO
+		var near := ppos.is_finite() and (base_pos + off).distance_to(ppos) < COLLISION_RADIUS_M
+		if not resting and flying and near:
+			target = dodge_target(base_pos + off, base_vel + ov, ppos, pvel)
+		if resting:
+			off = Vector3.ZERO
+			ov = Vector3.ZERO
+		else:
+			var res := step_offset(off, ov, target, dt)
+			off = res[0]
+			ov = res[1]
+		r["_off"] = off
+		r["_ov"] = ov
+		var pos := base_pos + off
+		var vel := base_vel + ov
+		# Rollio dall'accelerazione laterale rispetto alla direzione di volo.
+		var accel := (vel - (r["_prev_vel"] as Vector3)) / dt
+		r["_prev_vel"] = vel
+		var bank := 0.0
+		if not resting and vel.length() > 1.0:
+			var right := vel.normalized().cross(Vector3.UP)
+			if right.length_squared() > 0.0001:
+				bank = clampf(atan(accel.dot(right.normalized()) / GRAVITY_MS2), -BANK_MAX_RAD, BANK_MAX_RAD)
+		r["_bank"] = lerpf(float(r["_bank"]), bank, clampf(dt * BANK_SMOOTH_RATE, 0.0, 1.0))
+		r["_pos"] = pos
+		r["_resting"] = resting
+		var dist := pos.distance_to(ppos) if ppos.is_finite() else INF
+		if npc == null and dist < MODEL_SPAWN_M:
+			npc = _spawn_npc(r)
+		elif npc != null and dist > MODEL_FREE_M:
+			_npcs.erase(idx)
+			npc.queue_free()
+			npc = null
+		if npc != null:
+			var info: Dictionary = st["info"]
+			var face: Vector3 = (info["to"] as Dictionary).get("dock_fwd", Vector3.RIGHT)
+			npc.call("apply_state", pos, vel, float(r["_bank"]), dt, resting, face)
+			npc.call("set_collision_active", flying and not resting and dist < COLLISION_RADIUS_M)
+
+
+func _spawn_npc(r: Dictionary) -> Node3D:
+	if _npc_script == null:
+		_npc_script = load("res://src/aviator_npc.gd")
+	var npc: Node3D = _npc_script.new()
+	npc.name = "Aviator_%d" % int(r["index"])
+	npc.call("setup", r)
+	add_child(npc)
+	_npcs[int(r["index"])] = npc
+	return npc
 
 
 static func weyl(n: int) -> float:

@@ -27,6 +27,7 @@ const MainScript := preload("res://src/main.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
 const AviatorModelScript := preload("res://src/aviator_model.gd")
 const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
+const AviatorNpcScript := preload("res://src/aviator_npc.gd")
 const HabitatStationScript := preload("res://src/habitat_station.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
@@ -65,6 +66,7 @@ func _initialize() -> void:
 	_run("aviator_hitech_model", _test_aviator_hitech_model)
 	_run("aviator_traffic_model", _test_aviator_traffic_model)
 	_run("aviator_dodge", _test_aviator_dodge)
+	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -178,6 +180,7 @@ func _process(_delta: float) -> bool:
 		_run("calm_band_visuals", _test_calm_band_visuals)
 		_run("hull_colliders_in_scene", _test_hull_colliders_scene)
 		_run("collisions_in_scene", _test_collisions_scene)
+		_run("aviators_in_scene", _test_scene_aviators)
 		_run("primary_feathers_in_scene", _test_primary_feathers_scene)
 		_run("wing_no_vertical_spoilers", _test_wing_no_spoilers_scene)
 		_run("wing_3d_articulation_in_scene", _test_wing_articulation_scene)
@@ -3220,6 +3223,101 @@ func _test_aviator_dodge() -> void:
 	_check(kick.z > 0.0, "spinta nel verso del moto relativo del giocatore")
 	_check(T.stagger_kick(Vector3.ZERO, Vector3.ZERO).is_equal_approx(Vector3.UP * T.STAGGER_PUSH_MS), "spinta di riserva verso l'alto")
 	_approx(T.STAGGER_S, 2.0, 0.0001, "barcollamento di 2 s")
+
+
+func _test_aviator_npc_unit() -> void:
+	var rec := {"index": 3, "group": "high", "kind": AviatorModelScript.KIND_HITECH, "palette_index": 3, "speed": 20.0}
+	var npc: Node3D = AviatorNpcScript.new()
+	npc.call("setup", rec)
+	_check(bool(npc.call("is_aviator")), "is_aviator")
+	_check(str(npc.get("display_name")) == "aviator", "nome HUD 'aviator'")
+	_check(not npc.has_method("get_dock_position"), "un NPC non e' attraccabile")
+	_check(str(npc.get("model_kind")) == AviatorModelScript.KIND_HITECH, "NPC alta quota con modello hi-tech")
+	var merged := npc.find_children("MergedParts", "MeshInstance3D", true, false)
+	_check(merged.size() == 4 and npc.find_children("*", "MeshInstance3D", true, false).size() == 4, "rig fuso in 4 mesh (%d)" % merged.size())
+	npc.call("apply_state", Vector3(10, 20, 30), Vector3(0, 0, -20), 0.3, 1.0 / 60.0, false, Vector3.RIGHT)
+	_check((npc.call("get_drift_velocity") as Vector3).is_equal_approx(Vector3(0, 0, -20)), "velocita' esposta all'urto")
+	_check(npc.position.is_equal_approx(Vector3(10, 20, 30)), "posizione applicata")
+	_check((-npc.basis.z).dot(Vector3(0, 0, -1)) > 0.9, "NPC orientato lungo la velocita'")
+	npc.call("notify_struck", Vector3(0, 0, 20))
+	_approx(float(npc.get("stagger_s")), AviatorTrafficScript.STAGGER_S, 0.001, "barcollamento dopo l'urto")
+	_check((npc.get("pending_kick") as Vector3).length() > 0.0, "spinta in attesa per il traffico")
+	npc.call("set_collision_active", false)
+	var shapes := npc.find_children("*", "CollisionShape3D", true, false)
+	_check(shapes.size() == 2, "corpo e ali con collider (%d)" % shapes.size())
+	var all_off := true
+	for sh in shapes:
+		all_off = all_off and (sh as CollisionShape3D).disabled
+	_check(all_off and (npc as CollisionObject3D).collision_layer == 0, "collisioni disattivate")
+	npc.call("set_collision_active", true)
+	_check(not (shapes[0] as CollisionShape3D).disabled and (npc as CollisionObject3D).collision_layer == 1, "collisioni attive")
+	var col_child: Node = shapes[0]
+	_check(PlayerControllerScript._collision_station(col_child) == npc, "il pilota riconosce l'NPC come ostacolo")
+	npc.call("apply_state", Vector3(0, 5, 0), Vector3.ZERO, 0.0, 1.0 / 60.0, true, Vector3.RIGHT)
+	var rig := npc.find_child("BodyRig", true, false) as Node3D
+	_approx(rig.rotation.x, PI * 0.5, 0.01, "in sosta: NPC in piedi")
+	npc.free()
+	var deep: Node3D = AviatorNpcScript.new()
+	deep.call("setup", {"index": 14, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 14, "speed": 20.0})
+	_check(str(deep.get("model_kind")) == AviatorModelScript.KIND_STEAMPUNK, "NPC di profondita' con modello steampunk")
+	deep.free()
+
+
+func _test_scene_aviators() -> void:
+	var traffic := _scene.get_node_or_null("AviatorTraffic")
+	var player := _scene.get_node_or_null("Player") as Node3D
+	_check(traffic != null and player != null, "AviatorTraffic in scena")
+	if traffic == null or player == null:
+		return
+	var records: Array = traffic.get("records")
+	_check(records.size() == 19, "19 aviatori (%d)" % records.size())
+	if int(player.get("state")) != 0:
+		player.call("respawn")
+	traffic.call("step", 1.0 / 60.0)
+	var expected := 0
+	for r in records:
+		if (r["_pos"] as Vector3).distance_to(player.global_position) < AviatorTrafficScript.MODEL_SPAWN_M:
+			expected += 1
+	_check(int(traffic.call("model_count")) == expected, "modelli solo entro 1500 m (%d attesi, %d)" % [expected, int(traffic.call("model_count"))])
+	var any_active := false
+	for npc in traffic.get_children():
+		any_active = any_active or (npc as CollisionObject3D).collision_layer != 0
+	_check(not any_active, "pilota attraccato: nessun NPC solido")
+	var dock: Vector3 = player.global_position
+	for i in range(240):
+		traffic.call("step", 0.5)
+		for r in records:
+			if bool(r["_resting"]):
+				_check((r["_pos"] as Vector3).distance_to(dock) >= 4.0, "nessun NPC in sosta sul punto d'attracco del pilota")
+	# Allontanamento: oltre 1800 m tutti i modelli vengono liberati.
+	var saved := player.global_position
+	player.global_position = saved + Vector3(0, 0, 50000)
+	traffic.call("step", 1.0 / 60.0)
+	_check(int(traffic.call("model_count")) == 0, "lontano da tutti: nessun modello (%d)" % int(traffic.call("model_count")))
+	player.global_position = saved
+	traffic.call("step", 1.0 / 60.0)
+	# Urto in volo contro un aviatore.
+	var npc: Node3D = AviatorNpcScript.new()
+	npc.call("setup", {"index": 0, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 0, "speed": 20.0})
+	_scene.add_child(npc)
+	var spot := saved + Vector3(0, 400, 0)
+	var surface := spot + Vector3.BACK * AviatorNpcScript.BODY_RADIUS
+	npc.call("apply_state", spot, Vector3(0, 0, 20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT)
+	npc.call("set_collision_active", true)
+	npc.force_update_transform()
+	var captured: Array = []
+	var cb := func(sp: float, sev: float, nm: String) -> void: captured.append([sp, sev, nm])
+	player.connect("collided", cb)
+	_fly_into(player, surface, Vector3.BACK, 22.0, Vector3.ZERO, captured)
+	player.disconnect("collided", cb)
+	_check(captured.size() == 1, "urto contro l'aviatore rilevato (%d)" % captured.size())
+	if captured.size() == 1:
+		_check(str(captured[0][2]) == "aviator", "ostacolo: %s" % captured[0][2])
+		_check(float(captured[0][0]) > 30.0, "velocita' di avvicinamento ~42 m/s (%.1f)" % captured[0][0])
+	_check(float(npc.get("stagger_s")) > 0.0, "l'aviatore barcolla dopo l'urto")
+	_check(int(player.get("state")) == 2, "frontale a ~42 m/s: pilota morto")
+	npc.queue_free()
+	player.call("respawn")
 
 
 func _test_aviator_palettes() -> void:

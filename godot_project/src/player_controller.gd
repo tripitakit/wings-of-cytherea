@@ -496,6 +496,9 @@ func _resolve_collisions(pre_slide_vel: Vector3) -> void:
 	var eff := float(best["effective_speed"])
 	if _impact_cooldown > 0.0 or eff < CONTACT_FEEDBACK_SPEED_MS:
 		return
+	# Aviatore NPC urtato: barcolla e viene spinto via, poi riprende la rotta.
+	if best_station != null and best_station.has_method("notify_struck"):
+		best_station.call("notify_struck", pre_slide_vel)
 	var obstacle := _station_name(best_station) if best_station != null else "struttura"
 	if eff < SuitSystemsScript.IMPACT_SAFE_SPEED_MS:
 		# Contatto lieve: si sente e si vede, la tuta resta integra.
@@ -523,7 +526,8 @@ func _resolve_collisions(pre_slide_vel: Vector3) -> void:
 static func _collision_station(collider: Node) -> Node3D:
 	var n := collider
 	while n != null:
-		if n.has_method("get_dock_position"):
+		# Habitat e organismi (attraccabili) o aviatori NPC (ostacoli in moto, non attraccabili).
+		if n.has_method("get_dock_position") or n.has_method("is_aviator"):
 			return n as Node3D
 		n = n.get_parent()
 	return null

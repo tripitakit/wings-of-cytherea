@@ -51,6 +51,7 @@ SPEC_SCRIPTS = {
     "src/nav_terminal.gd": ("NavTerminal", "Control"),
     "src/aviator_model.gd": ("AviatorModel", "RefCounted"),
     "src/aviator_traffic.gd": ("AviatorTraffic", "Node3D"),
+    "src/aviator_npc.gd": ("AviatorNpc", "StaticBody3D"),
     "tests/test_runner.gd": (None, "SceneTree"),
 }
 
@@ -4985,3 +4986,14 @@ def test_aviator_hitech_source():
         for metal in ("_brass_mat()", "_copper_mat()", "_iron_mat()"):
             assert metal not in body, (fn, metal)
     assert 'visor.name = "DarkVisor"' in func_body(text, "_build_helmet_hitech")
+
+
+def test_aviator_wiring_source():
+    main = read("src/main.gd")
+    assert 'aviator_traffic.name = "AviatorTraffic"' in main and "aviator_traffic.setup(stations, player)" in main
+    pc = read("src/player_controller.gd")
+    assert 'n.has_method("get_dock_position") or n.has_method("is_aviator")' in func_body(pc, "_collision_station")
+    assert 'best_station.call("notify_struck", pre_slide_vel)' in func_body(pc, "_resolve_collisions")
+    npc = read("src/aviator_npc.gd")
+    assert "func get_dock_position" not in npc, "un aviatore non e' attraccabile"
+    assert 'var display_name: String = "aviator"' in npc

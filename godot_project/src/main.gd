@@ -8,6 +8,7 @@ const HabitatStationScript := preload("res://src/habitat_station.gd")
 const WeatherSystemScript := preload("res://src/weather_system.gd")
 const EcosystemModelScript := preload("res://src/ecosystem_model.gd")
 const FloatingOrganismScript := preload("res://src/floating_organism.gd")
+const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 ## Velocita' del suono per ritardare il tuono rispetto al lampo (con un tetto giocabile).
 const SPEED_OF_SOUND_MS: float = 343.0
@@ -48,6 +49,7 @@ var ecosystem: EcosystemModelScript
 var missions: MissionSystemScript
 var organisms: Array = []
 var ecosystem_root: Node3D
+var aviator_traffic: AviatorTrafficScript
 var _spawn_done: bool = false
 
 
@@ -91,6 +93,11 @@ func _ready() -> void:
 		station.set("lod_target", player)
 	for org in organisms:
 		org.set("lod_target", player)
+	# Aviatori NPC tra gli habitat (scenografia solida in volo).
+	aviator_traffic = AviatorTrafficScript.new()
+	aviator_traffic.name = "AviatorTraffic"
+	add_child(aviator_traffic)
+	aviator_traffic.setup(stations, player)
 
 	visuals.call("setup", atmosphere, player)
 	visuals.call("setup_weather", weather.cells)
