@@ -2322,11 +2322,14 @@ def test_organism_wind_trail_and_weather_source():
 
 def test_player_relative_dock_speed_source():
     text = read("src/player_controller.gd")
-    assert "static func relative_approach_speed(pilot_vel: Vector3, station: Node3D) -> float" in text
+    assert "static func relative_approach_speed(pilot_vel: Vector3, station: Node3D, air_drift: Vector3 = Vector3.ZERO) -> float" in text
     rel = func_body(text, "relative_approach_speed")
     assert 'has_method("get_drift_velocity")' in rel and "(v - (drift as Vector3)).length()" in rel
-    assert "relative_approach_speed(pre_slide_vel, pad_zone_station) < DOCK_MAX_SPEED" in func_body(text, "_process_flying")
-    assert "relative_approach_speed(velocity, station) < DOCK_MAX_SPEED" in func_body(text, "on_pad_entered")
+    # Habitat fermi: velocita' rispetto all'aria in cui vola il pilota.
+    assert "(v - air).length()" in rel
+    assert "FlightPhysicsScript.air_drift(last_atmo" in func_body(text, "_air_drift")
+    assert "relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < DOCK_MAX_SPEED" in func_body(text, "_process_flying")
+    assert "relative_approach_speed(velocity, station, _air_drift()) < DOCK_MAX_SPEED" in func_body(text, "on_pad_entered")
     assert "velocity.length() < DOCK_MAX_SPEED" not in text
     assert "_set_station_pilot_docked(station, true)" in func_body(text, "dock_at")
     assert "_set_station_pilot_docked(station, false)" in func_body(text, "launch")

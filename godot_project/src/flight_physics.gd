@@ -111,7 +111,7 @@ func compute_step(
 	var up := _axis_or(basis.y, Vector3.UP)
 	var right := _axis_or(basis.x, Vector3.RIGHT)
 
-	var wind := Vector3(wind_speed * WIND_DRIFT_SCALE + flow.x, 0.0, flow.z)
+	var wind := air_drift(atmo, flow)
 	var v_air := v - wind
 	var airspeed := v_air.length()
 	var v_fwd := v_air.dot(fwd)
@@ -214,6 +214,14 @@ func compute_step(
 
 ## Polare dell'ala: ritorna Vector2(CL, CD) per l'angolo d'attacco dato (radianti).
 ## Oltre STALL_AOA_RAD la portanza crolla e la resistenza cresce con una transizione morbida.
+## Velocita' orizzontale dell'aria in cui vola il pilota: vento medio scalato piu' il
+## vento meteo (vortici e raffiche). La verticale resta alla fisica (updraft/downdraft).
+static func air_drift(atmo: Dictionary, extra_wind: Vector3) -> Vector3:
+	var flow := _sanitize_vector(extra_wind)
+	var w := _get_float(atmo, "wind_speed_ms", 0.0)
+	return Vector3(w * WIND_DRIFT_SCALE + flow.x, 0.0, flow.z)
+
+
 static func lift_drag_coeffs(aoa_rad: float) -> Vector2:
 	var a := 0.0 if (is_nan(aoa_rad) or is_inf(aoa_rad)) else aoa_rad
 	if absf(a) <= STALL_AOA_RAD:

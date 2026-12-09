@@ -239,7 +239,7 @@ func _process_flying(delta: float, alt: float) -> void:
 	# Attracco prima degli urti: un atterraggio morbido nella zona pad non fa danni.
 	# Solo automatico (nessun tasto): zona stretta sopra il pad e velocita' relativa bassa.
 	if pad_zone_station != null:
-		if _dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station) < DOCK_MAX_SPEED:
+		if _dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station, _air_drift()) < DOCK_MAX_SPEED:
 			dock_at(pad_zone_station)
 			return
 	_resolve_collisions(pre_slide_vel)
@@ -542,15 +542,23 @@ static func is_biological_station(station: Node3D) -> bool:
 	return str(station.get("style")) == "bio_harvester"
 
 
-## Velocita' del pilota relativa alla stazione: sottrae la deriva di un organismo in moto
-## (gli habitat statici non hanno get_drift_velocity: velocita' assoluta).
-static func relative_approach_speed(pilot_vel: Vector3, station: Node3D) -> float:
+## Velocita' del pilota relativa alla stazione: sottrae la deriva di un organismo in moto.
+## Gli habitat sono fermi ma il pilota vola dentro il vento (9-11 m/s in quota): per loro conta
+## la velocita' rispetto all'aria (air_drift), cosi' una frenata col pallone attracca da ogni lato.
+static func relative_approach_speed(pilot_vel: Vector3, station: Node3D, air_drift: Vector3 = Vector3.ZERO) -> float:
 	var v := pilot_vel if pilot_vel.is_finite() else Vector3.ZERO
 	if station != null and is_instance_valid(station) and station.has_method("get_drift_velocity"):
 		var drift: Variant = station.call("get_drift_velocity")
 		if drift is Vector3 and (drift as Vector3).is_finite():
 			return (v - (drift as Vector3)).length()
-	return v.length()
+	var air := air_drift if air_drift.is_finite() else Vector3.ZERO
+	return (v - air).length()
+
+
+## Aria in cui vola il pilota adesso (vento medio + vento meteo orizzontale).
+func _air_drift() -> Vector3:
+	var extra: Variant = last_weather.get("wind_delta", Vector3.ZERO)
+	return FlightPhysicsScript.air_drift(last_atmo, extra if extra is Vector3 else Vector3.ZERO)
 
 
 func _set_station_pilot_docked(station: Node3D, is_docked: bool) -> void:
@@ -563,7 +571,7 @@ func on_pad_entered(station: Node3D, body: Node3D) -> void:
 	if body != self:
 		return
 	pad_zone_station = station
-	if state == FlightState.FLYING and _dock_cooldown <= 0.0 and relative_approach_speed(velocity, station) < DOCK_MAX_SPEED:
+	if state == FlightState.FLYING and _dock_cooldown <= 0.0 and relative_approach_speed(velocity, station, _air_drift()) < DOCK_MAX_SPEED:
 		dock_at(station)
 
 

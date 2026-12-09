@@ -65,6 +65,7 @@ const COLLISION_ARM_CLEAR_M: float = 6.0
 ## modello resta in memoria nascosto e riappare senza ricostruirlo.
 const MAX_BUILDS_PER_STEP: int = 1
 ## Negli ultimi LANDING_FADE_S secondi della tappa la schivata si spegne: atterraggio morbido.
+const MAX_FRAME_DT_S: float = 8.0 / 60.0
 const LANDING_FADE_S: float = 4.0
 ## Posti di sosta: REST_SLOTS posizioni distinte sui due lati del pad, a passi di REST_SLOT_STEP_M.
 const REST_SLOTS: int = 20
@@ -115,7 +116,15 @@ func setup(stations: Array, player: Node3D) -> void:
 ## Una volta per frame disegnato (come gli organismi), non per ogni passo di fisica:
 ## a frame rate basso _physics_process girerebbe 2-3 volte per frame.
 func _process(delta: float) -> void:
-	step(delta)
+	step(frame_dt(delta))
+
+
+## Passo del traffico per un frame disegnato, limitato come il pilota (8 tick di fisica):
+## dopo un blocco lungo gli NPC non saltano avanti rispetto al pilota.
+static func frame_dt(delta: float) -> float:
+	if is_nan(delta) or is_inf(delta):
+		return 0.0
+	return clampf(delta, 0.0, MAX_FRAME_DT_S)
 
 
 ## Modelli visibili (quelli lontani restano nascosti in memoria).

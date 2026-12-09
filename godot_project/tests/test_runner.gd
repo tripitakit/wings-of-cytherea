@@ -70,6 +70,9 @@ func _initialize() -> void:
 	_run("aviator_minor_fixes", _test_aviator_minor_fixes)
 	_run("aviator_far_lod", _test_aviator_far_lod)
 	_run("aviator_engine_and_flex", _test_aviator_engine_flex)
+	_run("aviator_review2_minors", _test_aviator_review2_minors)
+	_run("dock_speed_relative_to_air", _test_dock_relative_to_air)
+	_run("dock_reachable_with_balloon", _test_dock_reachable_balloon)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
@@ -3554,7 +3557,7 @@ func _test_stricter_docking() -> void:
 			player.call("launch")
 		player.set("_dock_cooldown", 0.0)
 		player.global_position = (station.call("get_dock_position") as Vector3) + Vector3(0, 2, 0)
-		player.set("velocity", c[0])
+		player.set("velocity", c[0] + FlightPhysicsScript.air_drift(player.get("last_atmo"), Vector3.ZERO))
 		player.call("on_pad_entered", station, player)
 		_check((int(player.get("state")) == 0) == bool(c[1]), str(c[2]))
 		player.call("on_pad_exited", station, player)
@@ -3648,6 +3651,108 @@ func _test_aviator_engine_flex() -> void:
 		_check(changed, "%s: ali che si flettono in volo" % kind)
 		_approx(sum_y / 120.0, open_y, 0.06, "%s: freccia media dell'ala conservata" % kind)
 		npc.free()
+
+
+func _test_aviator_review2_minors() -> void:
+	# M1: il traffico non avanza piu' del pilota in un blocco lungo (8 tick di fisica).
+	var T := AviatorTrafficScript
+	_approx(T.frame_dt(1.0), 8.0 / 60.0, 0.0001, "blocco di 1 s: traffico limitato a 8 tick")
+	_approx(T.frame_dt(1.0 / 60.0), 1.0 / 60.0, 0.0001, "frame normale invariato")
+	_approx(T.frame_dt(NAN), 0.0, 0.0001, "delta non finito: fermo")
+	for kind in [AviatorModelScript.KIND_STEAMPUNK, AviatorModelScript.KIND_HITECH]:
+		var npc: Node3D = AviatorNpcScript.new()
+		npc.call("setup", {"index": 3, "group": "x", "kind": kind, "palette_index": 3, "speed": 20.0})
+		npc.call("set_lod", true)
+		var wing := npc.find_child("WingLeft", true, false) as Node3D
+		var open: Array = (npc.get("_wing_open") as Dictionary)[wing]
+		# Punto di giunzione di ogni segmento nel riferimento del precedente (posa aperta).
+		var joints: Array = []
+		for n in range(1, open.size()):
+			var xp: Transform3D = (open[n - 1] as Array)[1]
+			var xn: Transform3D = (open[n] as Array)[1]
+			joints.append(xp.affine_inverse() * xn.origin)
+		var worst := 0.0
+		for i in range(90):
+			npc.call("apply_state", Vector3.ZERO, Vector3(0, 0, -30), 0.0, 1.0 / 60.0, false, Vector3.RIGHT, 0.0)
+			for n in range(1, open.size()):
+				var sp := (open[n - 1] as Array)[0] as Node3D
+				var sn := (open[n] as Array)[0] as Node3D
+				worst = maxf(worst, (sp.transform * (joints[n - 1] as Vector3)).distance_to(sn.position))
+		_check(worst < 0.002, "%s: ali flesse senza fessure alle giunzioni (%.4f m)" % [kind, worst])
+		# M3: l'inizio dell'atterraggio parte dalla posa flessa, senza scatto.
+		var before: Array = []
+		for pair: Array in open:
+			before.append(((pair as Array)[0] as Node3D).basis)
+		# Passo minuscolo: misura il salto, non l'avanzamento normale della piega.
+		npc.call("apply_state", Vector3.ZERO, Vector3.ZERO, 0.0, 1.0 / 600.0, true, Vector3.RIGHT, 0.0)
+		var jump := 0.0
+		for n in range(open.size()):
+			var b0: Basis = before[n]
+			var b1 := ((open[n] as Array)[0] as Node3D).basis
+			jump = maxf(jump, b0.get_rotation_quaternion().angle_to(b1.get_rotation_quaternion()))
+		_check(jump < 0.03, "%s: inizio atterraggio senza scatto delle ali (%.3f rad)" % [kind, jump])
+		npc.free()
+
+
+func _test_dock_relative_to_air() -> void:
+	var FP := FlightPhysicsScript
+	var atmo := {"wind_speed_ms": 80.0}
+	_check(FP.air_drift(atmo, Vector3.ZERO).is_equal_approx(Vector3(80.0 * FP.WIND_DRIFT_SCALE, 0.0, 0.0)), "deriva dell'aria dal vento medio")
+	_check(FP.air_drift(atmo, Vector3(1.0, 5.0, 2.0)).is_equal_approx(Vector3(80.0 * FP.WIND_DRIFT_SCALE + 1.0, 0.0, 2.0)), "piu' il vento meteo orizzontale")
+	_check(FP.air_drift({}, Vector3(NAN, 0.0, 0.0)) == Vector3.ZERO, "input non validi: nessuna deriva")
+	var P := PlayerControllerScript
+	var habitat := Node3D.new()
+	var air := Vector3(10.0, 0.0, 0.0)
+	_approx(P.relative_approach_speed(air + Vector3(0.0, -3.0, -4.0), habitat, air), 5.0, 0.0001, "habitat: velocita' rispetto all'aria")
+	_approx(P.relative_approach_speed(Vector3(20.0, 0.0, 0.0), habitat), 20.0, 0.0001, "senza aria: velocita' assoluta")
+	var org: Node3D = FloatingOrganismScript.new()
+	org.call("configure", _ecosystem().organisms[0])
+	var drift: Vector3 = org.call("get_drift_velocity")
+	_approx(P.relative_approach_speed(drift + Vector3(3.0, 0.0, 0.0), org, air), 3.0, 0.0001, "organismo: sempre rispetto alla sua deriva")
+	habitat.free()
+	org.free()
+
+
+## Da ogni direzione d'arrivo (sopravento, sottovento, traverso) deve esistere una frenata reale
+## (fisica vera, senza turbolenza) che porta sotto la soglia d'attracco a ogni habitat e organismo:
+## col pallone (in alto si resta fermi nell'aria) o con una richiamata (in basso l'aria e' densa).
+func _test_dock_reachable_balloon() -> void:
+	var m := _model()
+	var targets: Array = []
+	for h in m.habitats:
+		targets.append([str(h.get("id", "?")), float(h["alt_km"]), null])
+	for spec in _ecosystem().organisms:
+		var org: Node3D = FloatingOrganismScript.new()
+		org.call("configure", spec)
+		targets.append([str(spec.get("id", "?")), float(org.get("alt_km")), org])
+	# [pallone, beccheggio finale in gradi, motore]
+	var plans := [[true, 30.0, 0.0], [false, 50.0, 0.0], [false, 70.0, 1.0], [false, 130.0, 1.0]]
+	for t in targets:
+		var atmo := m.sample(float(t[1]))
+		var air: Vector3 = FlightPhysicsScript.air_drift(atmo, Vector3.ZERO)
+		var worst := 0.0
+		for d: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD]:
+			var best := INF
+			for plan: Array in plans:
+				var fp := FlightPhysicsScript.new()
+				fp.turbulence_enabled = false
+				var b := Basis.looking_at(d, Vector3.UP)
+				var target := deg_to_rad(float(plan[1]))
+				var pitched := 0.0
+				var v: Vector3 = air + d * 30.0
+				for i in range(600):
+					var dt := 1.0 / 60.0
+					if pitched < target:
+						var step := minf(1.15 * dt, target - pitched)
+						b = (b * Basis(Vector3.RIGHT, step)).orthonormalized()
+						pitched += step
+					v = fp.compute_step(v, b, atmo, float(plan[2]), bool(plan[0]), dt)["velocity"]
+					if i > 30:
+						best = minf(best, PlayerControllerScript.relative_approach_speed(v, t[2], air))
+			worst = maxf(worst, best)
+		_check(worst < PlayerControllerScript.DOCK_MAX_SPEED, "%s (%.1f km): attracco raggiungibile da ogni direzione sotto %.0f m/s (%.2f)" % [t[0], t[1], PlayerControllerScript.DOCK_MAX_SPEED, worst])
+		if t[2] != null:
+			(t[2] as Node).free()
 
 
 func _test_aviator_palettes() -> void:

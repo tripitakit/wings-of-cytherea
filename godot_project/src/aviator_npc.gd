@@ -57,6 +57,12 @@ var _phase: float = 0.0
 ## Trasformate di volo (aperte) dei segmenti d'ala, ripristinate dopo la sosta.
 var _wing_open: Dictionary = {}
 var _wing_fold: Dictionary = {}
+## Per ala: rotazioni di riferimento (posa aperta senza flessione) del pilota, costanti.
+var _wing_base: Dictionary = {}
+## Per ala: giunzione di ogni segmento nel riferimento del precedente (posa aperta).
+var _wing_joints: Dictionary = {}
+## Per ala: ultima posa flessa (Transform3D per segmento): punto di partenza delle transizioni.
+var _wing_live: Dictionary = {}
 var _posed_resting: int = -1
 ## 0 = posa di volo, 1 = in piedi con ali ripiegate.
 var _stand_k: float = 0.0
@@ -102,6 +108,11 @@ func setup(rec: Dictionary) -> void:
 			folded.append((pair[0] as Node3D).transform)
 			(pair[0] as Node3D).transform = pair[1]
 		_wing_fold[wing] = folded
+		var joints: Array = [Vector3.ZERO]
+		for n in range(1, segs.size()):
+			joints.append(((segs[n - 1] as Array)[1] as Transform3D).affine_inverse() * ((segs[n] as Array)[1] as Transform3D).origin)
+		_wing_joints[wing] = joints
+		_wing_base[wing] = PlayerControllerScript.compute_wing_segment_rotations((wing as Node3D).get_meta("side", 1.0), 0.0, 0.0)
 	_merge_group(_helmet, [])
 	_merge_group(_rig, [_helmet] + _wings)
 	_phase = float(int(rec.get("index", 0))) * 1.7
@@ -369,14 +380,25 @@ func _flex_wings(speed: float, dt: float) -> void:
 		if wing == null:
 			continue
 		var side: float = (wing as Node3D).get_meta("side", 1.0)
-		var base := PlayerControllerScript.compute_wing_segment_rotations(side, 0.0, 0.0)
-		var live := PlayerControllerScript.compute_wing_segment_rotations(side, 0.0, 0.0, sk, _flex_wave)
+		var base: Array = _wing_base.get(wing, [])
+		var joints: Array = _wing_joints.get(wing, [])
 		var open: Array = _wing_open.get(wing, [])
+		if base.is_empty() or joints.size() != open.size():
+			continue
+		var live := PlayerControllerScript.compute_wing_segment_rotations(side, 0.0, 0.0, sk, _flex_wave)
+		# Catena come il pilota: ogni segmento parte dalla giunzione del precedente (niente fessure).
+		var out: Array = []
+		var prev := Transform3D.IDENTITY
 		for n in range(open.size()):
 			var seg := (open[n] as Array)[0] as Node3D
 			var xo: Transform3D = (open[n] as Array)[1]
 			var m := mini(n, base.size() - 1)
-			seg.transform = Transform3D(Basis.from_euler(xo.basis.get_euler() + (live[m] - base[m])), xo.origin)
+			var origin: Vector3 = xo.origin if n == 0 else prev * (joints[n] as Vector3)
+			var xf := Transform3D(Basis.from_euler(xo.basis.get_euler() + (live[m] - (base[m] as Vector3))), origin)
+			seg.transform = xf
+			out.append(xf)
+			prev = xf
+		_wing_live[wing] = out
 
 
 func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bool, face: Vector3, thrust: float = 0.0) -> void:
@@ -447,9 +469,11 @@ func _set_pose_k(k: float) -> void:
 			continue
 		var open: Array = _wing_open.get(wing, [])
 		var fold: Array = _wing_fold.get(wing, [])
+		var live: Array = _wing_live.get(wing, [])
 		for n in range(mini(open.size(), fold.size())):
 			var seg := (open[n] as Array)[0] as Node3D
-			var xo: Transform3D = (open[n] as Array)[1]
+			# Dalla posa flessa corrente (se c'e'), cosi' l'inizio dell'atterraggio non scatta.
+			var xo: Transform3D = live[n] if n < live.size() else (open[n] as Array)[1]
 			var xf: Transform3D = fold[n]
 			seg.transform = xo if k <= 0.0 else (xf if k >= 1.0 else xo.interpolate_with(xf, k))
 		if k >= 1.0:
