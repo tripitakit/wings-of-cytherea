@@ -25,6 +25,9 @@ const K_PITCH: float = 3.0
 const K_GAMMA: float = 0.8
 const K_SPEED_GAMMA: float = 1.2
 const K_SPEED_THR: float = 1.5
+## Decollo: passa in crociera a questo multiplo della velocita' di stallo.
+const TAKEOFF_EXIT_MARGIN: float = 1.2
+const LAUNCH_UP_M: float = 1.5
 ## Frazione dell'incidenza di stallo che il pilota automatico non supera mai.
 const ALPHA_LIMIT: float = 0.75
 
@@ -98,6 +101,23 @@ func route_remaining() -> float:
 	return maxf(route_length() - _route_s, 0.0)
 
 
+## Lancio dal pad come il pilota: spinta in avanti e in alto piu' la deriva orizzontale del pad.
+func launch(from_pos: Vector3, dock_fwd: Vector3, pad_drift: Vector3) -> void:
+	var fwd := _flat(dock_fwd)
+	pos = (from_pos if from_pos.is_finite() else Vector3.ZERO) + Vector3.UP * LAUNCH_UP_M
+	basis = Basis.looking_at(fwd, Vector3.UP)
+	vel = fwd * PlayerControllerScript.LAUNCH_SPEED + Vector3.UP * PlayerControllerScript.LAUNCH_LIFT
+	if pad_drift.is_finite():
+		vel += Vector3(pad_drift.x, 0.0, pad_drift.z)
+	mode = Mode.TAKEOFF
+	balloon = false
+	last_flight = {}
+	_pitch_f = 0.0
+	_roll_f = 0.0
+	_thr_f = 1.0
+	_acc = 0.0
+
+
 ## Avanza di dt secondi in sotto-passi fissi da SUBSTEP_S; il resto passa al giro dopo.
 func step(dt: float, time_s: float) -> void:
 	if not is_finite(dt) or dt <= 0.0:
@@ -141,8 +161,25 @@ func _substep(h: float, t: float) -> void:
 
 ## Comandi del pilota automatico: Vector3(pitch_in, roll_in, throttle).
 func _autopilot(atmo: Dictionary, flow: Vector3) -> Vector3:
+	if mode == Mode.TAKEOFF:
+		return _takeoff(atmo, flow)
 	var target := _lookahead_point()
 	return _fly_towards(target, atmo, flow, _target_speed(atmo))
+
+
+## Decollo: ali livellate, incidenza bassa (poca resistenza), gas pieno; lascia cadere il muso
+## finche' la velocita' non basta a volare, poi crociera.
+func _takeoff(atmo: Dictionary, flow: Vector3) -> Vector3:
+	var F := FlightPhysicsScript
+	var rho := float(atmo.get("density_kg_m3", 1.0))
+	var v_air := vel - F.air_drift(atmo, flow)
+	var airspeed := v_air.length()
+	if airspeed >= stall_speed(rho) * TAKEOFF_EXIT_MARGIN and not bool(last_flight.get("is_stalled_aoa", false)):
+		mode = Mode.CRUISE
+	var roll := atan2(-basis.x.y, basis.y.y)
+	var fwd := -basis.z
+	var alpha_now := atan2(-v_air.dot(basis.y), maxf(v_air.dot(fwd), 0.5))
+	return Vector3(clampf(K_PITCH * (0.05 - alpha_now), -1.0, 1.0), clampf(-K_ROLL * roll, -1.0, 1.0), 1.0)
 
 
 ## Pendenza massima di salita sostenibile (rad) a velocita' v: spinta in eccesso sulla resistenza.

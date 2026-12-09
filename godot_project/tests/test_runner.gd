@@ -82,6 +82,7 @@ func _initialize() -> void:
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("attitude_step_shared", _test_attitude_step_shared)
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
+	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7419,3 +7420,29 @@ func _test_npc_pilot_cruise() -> void:
 	n.step(NAN, 0.0)
 	n.step(1.0 / 60.0, NAN)
 	_check(n.pos.is_finite() and n.vel.is_finite() and n.basis.x.is_finite(), "dt o tempo NaN: stato finito")
+
+
+func _test_npc_pilot_takeoff() -> void:
+	var P := NpcPilotScript
+	var m := _model()
+	for c in [[62.8, Vector3.RIGHT, 15.0], [62.8, Vector3.LEFT, 15.0], [46.0, Vector3.RIGHT, 5.0]]:
+		var alt: float = c[0]
+		var dir: Vector3 = c[1]
+		var p := P.new(m, null, 0.5, 0.0)
+		p.physics.turbulence_enabled = false
+		var pad := Vector3(0.0, m.altitude_km_to_world_y(alt), 0.0)
+		p.set_route(PackedVector3Array([pad, pad + dir * 6000.0]))
+		p.launch(pad, dir, Vector3.ZERO)
+		_check(p.mode == P.Mode.TAKEOFF, "%.1f km: decollo avviato" % alt)
+		_check(p.vel.is_equal_approx(dir * PlayerControllerScript.LAUNCH_SPEED + Vector3.UP * PlayerControllerScript.LAUNCH_LIFT),
+			"%.1f km: spinta di lancio come il pilota" % alt)
+		var min_y := p.pos.y
+		var t := 0.0
+		while p.mode == P.Mode.TAKEOFF and t < 30.0:
+			p.step(1.0 / 60.0, t)
+			t += 1.0 / 60.0
+			min_y = minf(min_y, p.pos.y)
+		_check(p.mode == P.Mode.CRUISE and t <= float(c[2]), "%.1f km verso %s: crociera entro %.0f s (%.1f s)" % [alt, str(dir), float(c[2]), t])
+		_check(pad.y - min_y <= 60.0, "%.1f km verso %s: quota persa <= 1.5 km (%.1f m)" % [alt, str(dir), pad.y - min_y])
+		var after := _fly_pilot(p, m, 10.0)
+		_check(not bool(after["stalled_any"]), "%.1f km verso %s: nessuno stallo nei 10 s dopo il decollo" % [alt, str(dir)])
