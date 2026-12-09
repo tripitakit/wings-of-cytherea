@@ -23,6 +23,18 @@ const LEG_SWAY_MAX_M: float = 60.0
 const LEG_SAMPLES: int = 64
 const MAX_LEGS: int = 10000
 const VEL_SAMPLE_S: float = 0.05
+## Schivata: previsione dell'avvicinamento minimo nei prossimi DODGE_HORIZON_S secondi;
+## sotto DODGE_TRIGGER_M l'NPC si sposta di DODGE_CLEARANCE_M con accelerazione e velocita'
+## limitate (simili al giocatore): un frontale veloce scoperto tardi resta possibile.
+const DODGE_HORIZON_S: float = 3.0
+const DODGE_TRIGGER_M: float = 15.0
+const DODGE_CLEARANCE_M: float = 22.0
+const DODGE_ACCEL: float = 9.0
+const DODGE_MAX_SPEED: float = 12.0
+const DODGE_OMEGA: float = 2.0
+## Urto col giocatore: spinta e barcollamento, poi rientro in rotta.
+const STAGGER_S: float = 2.0
+const STAGGER_PUSH_MS: float = 6.0
 
 @export var high_count: int = 12
 @export var deep_count: int = 5
@@ -226,3 +238,43 @@ static func state_at(record: Dictionary, classes: Dictionary, t: float) -> Dicti
 	if local_t + VEL_SAMPLE_S > float(info["flight_s"]):
 		vel = (pos - _point_on_leg(info, maxf(local_t - VEL_SAMPLE_S, 0.0))) / VEL_SAMPLE_S
 	return {"pos": pos, "vel": vel, "resting": false, "leg": leg, "info": info}
+
+
+## Spostamento desiderato per schivare il giocatore (Vector3.ZERO se non c'e' minaccia).
+static func dodge_target(npc_pos: Vector3, npc_vel: Vector3, player_pos: Vector3, player_vel: Vector3) -> Vector3:
+	if not (npc_pos.is_finite() and npc_vel.is_finite() and player_pos.is_finite() and player_vel.is_finite()):
+		return Vector3.ZERO
+	var dp := npc_pos - player_pos
+	var dv := npc_vel - player_vel
+	var dv2 := dv.length_squared()
+	var t_star := 0.0
+	if dv2 > 0.0001:
+		t_star = clampf(-dp.dot(dv) / dv2, 0.0, DODGE_HORIZON_S)
+	var miss := dp + dv * t_star
+	if miss.length() >= DODGE_TRIGGER_M:
+		return Vector3.ZERO
+	var dir := miss.normalized() if miss.length() > 0.01 else _horizontal_side(npc_vel)
+	return dir * DODGE_CLEARANCE_M
+
+
+## Un passo dello spostamento di schivata verso target: smorzamento critico con
+## accelerazione <= DODGE_ACCEL e velocita' <= DODGE_MAX_SPEED. Ritorna [offset, offset_vel].
+static func step_offset(offset: Vector3, offset_vel: Vector3, target: Vector3, dt: float) -> Array:
+	var off := offset if offset.is_finite() else Vector3.ZERO
+	var ov := offset_vel if offset_vel.is_finite() else Vector3.ZERO
+	var tgt := target if target.is_finite() else Vector3.ZERO
+	var step := dt if (not is_nan(dt) and not is_inf(dt)) else 0.0
+	step = clampf(step, 0.0, 0.1)
+	var acc := (tgt - off) * (DODGE_OMEGA * DODGE_OMEGA) - ov * (2.0 * DODGE_OMEGA)
+	acc = acc.limit_length(DODGE_ACCEL)
+	ov = (ov + acc * step).limit_length(DODGE_MAX_SPEED)
+	off += ov * step
+	return [off, ov]
+
+
+## Spinta impressa all'NPC dall'urto: lungo il moto relativo del giocatore, in alto di riserva.
+static func stagger_kick(player_vel: Vector3, npc_vel: Vector3) -> Vector3:
+	var rel := player_vel - npc_vel
+	if not rel.is_finite() or rel.length() < 0.01:
+		return Vector3.UP * STAGGER_PUSH_MS
+	return rel.normalized() * STAGGER_PUSH_MS

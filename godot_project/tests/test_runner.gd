@@ -64,6 +64,7 @@ func _initialize() -> void:
 	_run("aviator_palettes", _test_aviator_palettes)
 	_run("aviator_hitech_model", _test_aviator_hitech_model)
 	_run("aviator_traffic_model", _test_aviator_traffic_model)
+	_run("aviator_dodge", _test_aviator_dodge)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -3162,6 +3163,63 @@ func _test_aviator_traffic_model() -> void:
 	var lone_rec: Dictionary = T.make_population(lone, 1, 0, 0)[0]
 	var st_l: Dictionary = T.state_at(lone_rec, lone, 30.0)
 	_check((st_l["pos"] as Vector3).is_finite(), "gruppo con un habitat: posizione finita")
+
+
+func _test_aviator_dodge() -> void:
+	var T := AviatorTrafficScript
+	var head_on: Vector3 = T.dodge_target(Vector3.ZERO, Vector3(0, 0, 20), Vector3(0, 0, 60), Vector3(0, 0, -20))
+	_check(head_on.length() > 1.0, "frontale: schivata attivata")
+	_approx(head_on.length(), T.DODGE_CLEARANCE_M, 0.001, "ampiezza della schivata")
+	_check(T.dodge_target(Vector3.ZERO, Vector3(0, 0, 20), Vector3(40, 0, 0), Vector3(0, 0, 20)) == Vector3.ZERO, "passaggio parallelo a 40 m: nessuna schivata")
+	_check(T.dodge_target(Vector3.ZERO, Vector3(0, 0, 20), Vector3(0, 0, 200), Vector3(0, 0, -20)) == Vector3.ZERO, "giocatore oltre l'orizzonte di 3 s: nessuna schivata")
+	_check(T.dodge_target(Vector3.ZERO, Vector3(0, 0, 20), Vector3(0, 0, -60), Vector3(0, 0, -20)) == Vector3.ZERO, "giocatore che si allontana: nessuna schivata")
+	var away: Vector3 = T.dodge_target(Vector3(3, 0, 0), Vector3(0, 0, 20), Vector3(0, 0, 40), Vector3(0, 0, -20))
+	_check(away.x > 0.0, "schiva dalla parte opposta al giocatore")
+	_check(T.dodge_target(Vector3(NAN, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3.ZERO) == Vector3.ZERO, "input NaN: nessuna schivata")
+	# Rateo limitato e convergenza.
+	var off := Vector3.ZERO
+	var ov := Vector3.ZERO
+	var dt := 1.0 / 60.0
+	var target := Vector3(T.DODGE_CLEARANCE_M, 0, 0)
+	var ok_rate := true
+	for i in range(300):
+		var res: Array = T.step_offset(off, ov, target, dt)
+		var nv: Vector3 = res[1]
+		if nv.length() > T.DODGE_MAX_SPEED + 1e-4 or (nv - ov).length() > T.DODGE_ACCEL * dt + 1e-4:
+			ok_rate = false
+		off = res[0]
+		ov = nv
+	_check(ok_rate, "velocita' e accelerazione della schivata limitate")
+	_check(off.distance_to(target) < 0.5, "schivata raggiunta entro 5 s (%.2f)" % off.distance_to(target))
+	for i in range(300):
+		var res2: Array = T.step_offset(off, ov, Vector3.ZERO, dt)
+		off = res2[0]
+		ov = res2[1]
+	_check(off.length() < 0.5, "rientro in rotta entro 5 s (%.2f)" % off.length())
+	# Schivata imperfetta: frontale a 50 m/s scoperto a 10 m passa comunque entro 5 m.
+	var npc := Vector3.ZERO
+	var npc_v := Vector3(0, 0, 25)
+	var ply := Vector3(0, 0, 10)
+	var ply_v := Vector3(0, 0, -25)
+	off = Vector3.ZERO
+	ov = Vector3.ZERO
+	var min_d := INF
+	for i in range(30):
+		var tgt: Vector3 = T.dodge_target(npc + off, npc_v + ov, ply, ply_v)
+		var r3: Array = T.step_offset(off, ov, tgt, dt)
+		off = r3[0]
+		ov = r3[1]
+		npc += npc_v * dt
+		ply += ply_v * dt
+		min_d = minf(min_d, (npc + off).distance_to(ply))
+	_check(min_d < 5.0, "frontale veloce scoperto tardi: urto ancora possibile (%.2f m)" % min_d)
+	var bad: Array = T.step_offset(Vector3(NAN, 0, 0), Vector3.ZERO, Vector3(INF, 0, 0), dt)
+	_check((bad[0] as Vector3).is_finite() and (bad[1] as Vector3).is_finite(), "step_offset con NaN resta finito")
+	var kick: Vector3 = T.stagger_kick(Vector3(0, 0, 20), Vector3(0, 0, -20))
+	_approx(kick.length(), T.STAGGER_PUSH_MS, 0.001, "spinta d'urto")
+	_check(kick.z > 0.0, "spinta nel verso del moto relativo del giocatore")
+	_check(T.stagger_kick(Vector3.ZERO, Vector3.ZERO).is_equal_approx(Vector3.UP * T.STAGGER_PUSH_MS), "spinta di riserva verso l'alto")
+	_approx(T.STAGGER_S, 2.0, 0.0001, "barcollamento di 2 s")
 
 
 func _test_aviator_palettes() -> void:
