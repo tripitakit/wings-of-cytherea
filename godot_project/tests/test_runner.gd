@@ -34,6 +34,7 @@ const StationTerminalScript := preload("res://src/station_terminal.gd")
 const UpgradeCardScript := preload("res://src/upgrade_card.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
+const NpcPilotScript := preload("res://src/npc_pilot.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -80,6 +81,7 @@ func _initialize() -> void:
 	_run("dock_reachable_by_flare", _test_dock_reachable_flare)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("attitude_step_shared", _test_attitude_step_shared)
+	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7344,3 +7346,76 @@ func _test_attitude_step_shared() -> void:
 	var bad: Basis = P.step_attitude(Basis(), NAN, NAN, false, false, 1.0, NAN)
 	_check(bad.x.is_finite() and bad.y.is_finite() and bad.z.is_finite(), "input NaN: assetto finito")
 	n.free()
+
+
+## Pilota NPC in aria calma (turbolenza spenta, niente meteo) in volo livellato verso dir.
+func _calm_pilot(m: AtmosphereModelScript, alt_km: float, dir: Vector3, skill: float = 0.5) -> NpcPilotScript:
+	var p := NpcPilotScript.new(m, null, skill, 0.0)
+	p.physics.turbulence_enabled = false
+	p.pos = Vector3(0.0, m.altitude_km_to_world_y(alt_km), 0.0)
+	var rho := float(m.sample(alt_km)["density_kg_m3"])
+	# Velocita' rispetto all'aria: il vento medio (deriva) si somma.
+	p.vel = dir.normalized() * NpcPilotScript.safe_speed(rho) + FlightPhysicsScript.air_drift(m.sample(alt_km), Vector3.ZERO)
+	p.basis = Basis.looking_at(dir.normalized(), Vector3.UP)
+	p.mode = NpcPilotScript.Mode.CRUISE
+	return p
+
+
+## Vola per secs secondi; ritorna {min_margin (airspeed / velocita' di stallo), max_stall_run_s, stalled_any}.
+func _fly_pilot(p: NpcPilotScript, m: AtmosphereModelScript, secs: float) -> Dictionary:
+	var dt := 1.0 / 60.0
+	var min_margin := INF
+	var run := 0.0
+	var max_run := 0.0
+	var stalled_any := false
+	for i in range(int(secs * 60.0)):
+		p.step(dt, i * dt)
+		var rho := float(m.sample(p.alt_km)["density_kg_m3"])
+		var air := float(p.last_flight.get("airspeed", 0.0))
+		min_margin = minf(min_margin, air / NpcPilotScript.stall_speed(rho))
+		var st := bool(p.last_flight.get("is_stalled_aoa", false))
+		stalled_any = stalled_any or st
+		run = run + dt if st else 0.0
+		max_run = maxf(max_run, run)
+	return {"min_margin": min_margin, "max_stall_run_s": max_run, "stalled_any": stalled_any}
+
+
+func _test_npc_pilot_cruise() -> void:
+	var P := NpcPilotScript
+	var m := _model()
+	_approx(P.stall_speed(0.32), 32.4, 0.3, "velocita' di stallo a rho 0.32")
+	_approx(P.stall_speed(1.35), 15.9, 0.3, "velocita' di stallo a rho 1.35")
+	for alt in [62.8, 46.0]:
+		var p := _calm_pilot(m, alt, Vector3.RIGHT)
+		var y0 := p.pos.y
+		p.set_route(PackedVector3Array([p.pos, p.pos + Vector3(6000, 0, 0)]))
+		var r := _fly_pilot(p, m, 60.0)
+		_check(not bool(r["stalled_any"]), "%.1f km: crociera senza stallo" % alt)
+		_check(float(r["min_margin"]) >= 1.0, "%.1f km: mai sotto la velocita' di stallo (margine %.2f)" % [alt, float(r["min_margin"])])
+		_check(absf(p.pos.y - y0) < 20.0, "%.1f km: quota mantenuta (scarto %.1f m)" % [alt, p.pos.y - y0])
+		_check(absf(p.pos.z) < 30.0, "%.1f km: sulla rotta (scarto laterale %.1f m)" % [alt, p.pos.z])
+		_check(p.pos.x > 1000.0, "%.1f km: avanza lungo la rotta (%.0f m)" % [alt, p.pos.x])
+	# Salita in linea retta di una rotta mista: 54 -> 58.5 km su 900 m (pendenza ~11 gradi).
+	# Pendenze maggiori diventano spirali nella rotta (pianificazione del traffico).
+	var c := _calm_pilot(m, 54.0, Vector3.RIGHT)
+	var top := m.altitude_km_to_world_y(58.5)
+	c.set_route(PackedVector3Array([c.pos, Vector3(900.0, top, 0.0)]))
+	var t_end := 0.0
+	var stall_run := 0.0
+	var max_stall_run := 0.0
+	while c.route_remaining() > 1.0 and t_end < 90.0:
+		c.step(1.0 / 60.0, t_end)
+		t_end += 1.0 / 60.0
+		stall_run = stall_run + 1.0 / 60.0 if bool(c.last_flight.get("is_stalled_aoa", false)) else 0.0
+		max_stall_run = maxf(max_stall_run, stall_run)
+	_check(c.route_remaining() <= 1.0, "salita: fine rotta raggiunta (%.0f s)" % t_end)
+	_check(absf(c.pos.y - top) < 20.0, "salita 54 -> 58.5 km: quota raggiunta a fine rotta (scarto %.1f m)" % (c.pos.y - top))
+	_check(max_stall_run <= 2.0, "salita: mai in stallo per piu' di 2 s (%.1f s)" % max_stall_run)
+	_approx(rad_to_deg(P.climb_gamma(0.94, 25.0)), 23.0, 4.0, "pendenza massima di salita a 55 km, 25 m/s")
+	_check(P.climb_gamma(0.32, 44.0) < P.climb_gamma(0.94, 25.0), "in alto si sale meno ripido")
+	# Input non finiti.
+	var n := _calm_pilot(m, 58.0, Vector3.RIGHT)
+	n.set_route(PackedVector3Array([n.pos, n.pos + Vector3(500, 0, 0)]))
+	n.step(NAN, 0.0)
+	n.step(1.0 / 60.0, NAN)
+	_check(n.pos.is_finite() and n.vel.is_finite() and n.basis.x.is_finite(), "dt o tempo NaN: stato finito")
