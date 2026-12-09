@@ -84,6 +84,7 @@ func _initialize() -> void:
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
 	_run("npc_pilot_docking", _test_npc_pilot_docking)
+	_run("npc_pilot_balloon_and_loss", _test_npc_pilot_balloon_and_loss)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7499,3 +7500,59 @@ func _test_npc_pilot_docking() -> void:
 	_check(float(rf["t"]) > 10.0, "arrivo troppo veloce: nessun attracco al primo passaggio (%.1f s)" % float(rf["t"]))
 	_check(bool(rf["docked"]), "dopo essersi allontanato: attraccato")
 	_check(float(rf["speed"]) < PlayerControllerScript.dock_speed_limit(alt2), "attracco sotto il limite (%.1f)" % float(rf["speed"]))
+
+
+func _test_npc_pilot_balloon_and_loss() -> void:
+	var P := NpcPilotScript
+	var m := _model()
+	var dt := 1.0 / 60.0
+	# Aria troppo rarefatta a 64.5 km: pallone entro 3 s, poi ritirato vicino a 53 km.
+	var p := _calm_pilot(m, 64.5, Vector3.FORWARD)
+	p.vel = Vector3.FORWARD * 20.0
+	p.set_route(PackedVector3Array([p.pos, p.pos + Vector3.FORWARD * 5000.0]))
+	var opened_at := INF
+	var retracted := false
+	var alt_at_retract := 0.0
+	for i in range(900 * 60):
+		p.step(dt, i * dt)
+		if p.balloon and opened_at == INF:
+			opened_at = i * dt
+		if opened_at < INF and not p.balloon:
+			retracted = true
+			alt_at_retract = p.alt_km
+			break
+	_check(opened_at <= 3.0, "pallone aperto entro 3 s a 64.5 km (t=%.1f)" % opened_at)
+	_check(retracted, "pallone ritirato dopo la discesa")
+	_check(absf(alt_at_retract - 53.0) < 1.0, "ritiro vicino a 53 km (%.2f)" % alt_at_retract)
+	_check(p.needs_reroute, "dopo il pallone serve una nuova rotta")
+	_check(p.mode == P.Mode.CRUISE, "dopo il pallone si torna in crociera")
+	# NPC delle quote basse: a 45.5 km in picchiata il pallone si apre prima di 45 km.
+	var d := _calm_pilot(m, 45.5, Vector3.FORWARD)
+	d.deep = true
+	d.basis = Basis.looking_at(Vector3(0, -0.5, -1).normalized(), Vector3.UP)
+	d.vel = Vector3(0, -6.0, -12.0)
+	d.set_route(PackedVector3Array([d.pos, d.pos + Vector3(0, -200, -2000)]))
+	var alt_open := INF
+	var min_alt := INF
+	for i in range(60 * 60):
+		d.step(dt, i * dt)
+		min_alt = minf(min_alt, d.alt_km)
+		if d.balloon and alt_open == INF:
+			alt_open = d.alt_km
+	_check(alt_open >= 44.99 and alt_open < INF, "pallone aperto entro un passo da 45 km (%.2f)" % alt_open)
+	_check(min_alt >= 44.0, "mai sotto 44 km (%.2f)" % min_alt)
+	_check(d.mode != P.Mode.LOST, "NPC con pallone non perso")
+	# Senza pallone, picchiata a 44.5 km: sotto 44 km l'NPC e' perso.
+	var l := _calm_pilot(m, 44.5, Vector3.FORWARD)
+	l.allow_balloon = false
+	l.basis = Basis.looking_at(Vector3(0, -1, -0.3).normalized(), Vector3.UP)
+	l.vel = Vector3(0, -15.0, -5.0)
+	l.set_route(PackedVector3Array([l.pos, l.pos + Vector3(0, -400, -100)]))
+	var lost_flag := false
+	for i in range(30 * 60):
+		l.step(dt, i * dt)
+		if l.lost_this_step:
+			lost_flag = true
+			break
+	_check(lost_flag and l.mode == P.Mode.LOST, "sotto 44 km senza pallone l'NPC e' perso")
+	_check(not l.balloon, "pallone vietato dal test: mai aperto")

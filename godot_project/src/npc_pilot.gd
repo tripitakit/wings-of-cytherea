@@ -48,6 +48,13 @@ const ZOOM_MAX_S: float = 12.0
 ## Velocita' all'ingresso della richiamata accettata entro questa frazione di quella pianificata.
 const ZOOM_ENTRY_TOL: float = 0.2
 const GO_AROUND_M: float = 300.0
+## Pallone: margine sotto la quota minima della tratta, soglia per gli NPC bassi, uscita, perdita.
+const BALLOON_BELOW_ROUTE_KM: float = 2.5
+const BALLOON_DEEP_ALT_KM: float = 45.0
+const BALLOON_EXIT_KM: float = 1.0
+const BALLOON_EXIT_VY: float = 1.0
+const BALLOON_EXIT_S: float = 3.0
+const LOST_ALT_KM: float = 44.0
 ## Correzione laterale nella richiamata (rad di inclinazione per metro fuori dal piano).
 const ZOOM_K_LATERAL: float = 0.06
 ## Controllo predittivo della richiamata: ogni quanto si ripianifica, passo e orizzonte della
@@ -134,6 +141,17 @@ var _zoom_heading: Vector3 = Vector3.LEFT
 ## Motivo dell'ultima riattaccata (diagnostica).
 var last_go_around_reason: String = ""
 
+## Pallone e perdita. route_min_alt_km: quota piu' bassa della tratta (la imposta il traffico).
+var route_min_alt_km: float = 0.0
+## NPC delle quote basse: pallone gia' sotto BALLOON_DEEP_ALT_KM.
+var deep: bool = false
+## Solo per i test: false impedisce di aprire il pallone.
+var allow_balloon: bool = true
+## Dopo il pallone serve una nuova rotta (la calcola il traffico).
+var needs_reroute: bool = false
+var lost_this_step: bool = false
+var _balloon_calm_t: float = 0.0
+
 
 func _init(atmo_model, weather_system, skill_value: float = 0.5, turbulence_phase: float = 0.0) -> void:
 	atmosphere = atmo_model
@@ -201,6 +219,7 @@ func step(dt: float, time_s: float) -> void:
 		return
 	var t := time_s if is_finite(time_s) else 0.0
 	docked_this_step = false
+	lost_this_step = false
 	_acc += dt
 	var n := 0
 	while _acc >= SUBSTEP_S - 1e-9:
@@ -219,6 +238,17 @@ func _substep(h: float, t: float) -> void:
 	if weather != null:
 		var w: Variant = weather.sample_flow(pos, alt_km, t).get("wind_delta", Vector3.ZERO)
 		flow = w if w is Vector3 and (w as Vector3).is_finite() else Vector3.ZERO
+	if alt_km < LOST_ALT_KM:
+		mode = Mode.LOST
+		balloon = false
+		_zooming = false
+		lost_this_step = true
+		return
+	if not balloon and allow_balloon and _needs_balloon():
+		balloon = true
+		mode = Mode.BALLOON
+		_zooming = false
+		_balloon_calm_t = 0.0
 	var cmd := _autopilot(atmo, flow)
 	var lag := lerpf(0.6, 0.15, skill)
 	var k := clampf(h / lag, 0.0, 1.0)
@@ -237,6 +267,8 @@ func _substep(h: float, t: float) -> void:
 		pos = Vector3.ZERO
 	if has_pad and (mode == Mode.APPROACH or mode == Mode.GO_AROUND):
 		_check_dock(atmo, flow)
+	if balloon:
+		_balloon_exit_check(h)
 	if _zooming:
 		_zoom_t += h
 
@@ -245,6 +277,8 @@ func _substep(h: float, t: float) -> void:
 func _autopilot(atmo: Dictionary, flow: Vector3) -> Vector3:
 	if mode == Mode.TAKEOFF:
 		return _takeoff(atmo, flow)
+	if mode == Mode.BALLOON:
+		return _balloon_hold()
 	if mode == Mode.CRUISE and has_pad and route_remaining() < APPROACH_START_M:
 		begin_approach()
 	if mode == Mode.GO_AROUND and route_remaining() < 40.0:
@@ -600,6 +634,35 @@ func _predict_zoom(atmo: Dictionary) -> Vector4:
 			best = pol
 	return Vector4(best.x, best.y, best.z, best_cost)
 
+
+
+## Quando aprire il pallone: aria troppo rarefatta, troppo sotto la tratta mentre si scende,
+## o NPC delle quote basse sotto BALLOON_DEEP_ALT_KM.
+func _needs_balloon() -> bool:
+	if bool(last_flight.get("is_stalled_rarefaction", false)):
+		return true
+	if alt_km < route_min_alt_km - BALLOON_BELOW_ROUTE_KM and vel.y < 0.0:
+		return true
+	return deep and alt_km < BALLOON_DEEP_ALT_KM
+
+
+## Sotto il pallone: ali livellate, muso orizzontale, motore spento.
+func _balloon_hold() -> Vector3:
+	var theta := asin(clampf((-basis.z).y, -1.0, 1.0))
+	var roll := atan2(-basis.x.y, basis.y.y)
+	return Vector3(clampf(-K_PITCH * theta, -1.0, 1.0), clampf(-K_ROLL * roll, -1.0, 1.0), 0.0)
+
+
+## Ritiro del pallone: vicino alla quota neutra e quasi fermi in verticale per qualche secondo.
+func _balloon_exit_check(h: float) -> void:
+	var calm := absf(alt_km - FlightPhysicsScript.BALLOON_EQUILIBRIUM_ALT_KM) < BALLOON_EXIT_KM \
+			and absf(vel.y) < BALLOON_EXIT_VY
+	_balloon_calm_t = _balloon_calm_t + h if calm else 0.0
+	if _balloon_calm_t >= BALLOON_EXIT_S:
+		balloon = false
+		needs_reroute = true
+		mode = Mode.CRUISE
+		_balloon_calm_t = 0.0
 
 
 func _go_around(reason: String = "") -> void:
