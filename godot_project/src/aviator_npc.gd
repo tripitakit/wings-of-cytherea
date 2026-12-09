@@ -332,8 +332,9 @@ func _build_plume() -> void:
 		_plume_mat.albedo_color = Color(1.0, 0.62, 0.3, 0.55)
 		_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var cone := CylinderMesh.new()
-	cone.top_radius = PLUME_RADIUS_M
-	cone.bottom_radius = 0.0
+	# Ruotato di +90 gradi su X: la base (-Y) va sull'ugello, la punta (+Y) indietro (+Z).
+	cone.top_radius = 0.0
+	cone.bottom_radius = PLUME_RADIUS_M
 	cone.height = PLUME_LENGTH_M
 	cone.radial_segments = 8
 	cone.rings = 0
@@ -354,7 +355,9 @@ func _update_engine(thrust: float) -> void:
 		_engine_mat.emission_energy_multiplier = 0.2 + t * 4.0
 	if _plume != null:
 		_plume.visible = t > 0.05
-		_plume.scale = Vector3(1.0, maxf(t, 0.05), 1.0)
+		var len_k := maxf(t, 0.05)
+		_plume.scale = Vector3(1.0, len_k, 1.0)
+		_plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5 * len_k)
 
 
 ## Flessione segmento per segmento: alla posa aperta del modello si somma la variazione
