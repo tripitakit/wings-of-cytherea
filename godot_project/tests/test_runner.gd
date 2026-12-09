@@ -33,6 +33,7 @@ const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
 const UpgradeCardScript := preload("res://src/upgrade_card.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
+const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -116,6 +117,7 @@ func _initialize() -> void:
 	_run("audio_electric_engine_and_soft_alarm", _test_audio_engine_alarm)
 	_run("cockpit_dashboard_unit", _test_cockpit_dashboard_unit)
 	_run("dashboard_vsi_and_stall", _test_dashboard_vsi_and_stall)
+	_run("instrument_panel_unit", _test_instrument_panel_unit)
 	_run("suit_gauges_dashboard", _test_suit_gauges)
 	_run("collision_rebound", _test_collision_rebound)
 	_run("primary_feathers_orientation", _test_primary_feathers_unit)
@@ -1412,16 +1414,20 @@ func _test_hud_layout() -> void:
 		return
 	var bounds := root_ctrl.get_viewport_rect()
 	_check(bounds.size.x > 0.0 and bounds.size.y > 0.0, "viewport con dimensioni valide")
-	var names := ["CockpitDashboard", "CompassLabel", "AlarmLabel", "MessageLabel", "HintLabel"]
+	var names := ["InstrumentPanel", "CompassLabel", "AlarmLabel", "MessageLabel", "HintLabel"]
 	for n in names:
 		var c := root_ctrl.get_node_or_null(n) as Control
 		_check(c != null, "%s presente" % n)
 		if c != null:
 			var r := c.get_global_rect()
 			_check(_rect_inside(r, bounds), "%s dentro il viewport (rect=%s, viewport=%s)" % [n, r, bounds])
-	var dash := root_ctrl.get_node_or_null("CockpitDashboard") as Control
-	if dash != null:
-		_check(dash.get_global_rect().position.x > bounds.size.x * 0.5, "CockpitDashboard ancorato a destra")
+	var panel := root_ctrl.get_node_or_null("InstrumentPanel") as Control
+	if panel != null:
+		_check(panel.get_global_rect().position.x > bounds.size.x * 0.5, "pannello ancorato a destra")
+		_check(panel.anchor_top == 0.0 and panel.anchor_bottom == 1.0 and panel.anchor_left == 1.0, "pannello a tutta altezza")
+		var dash := panel.get_node_or_null("CockpitDashboard") as Control
+		_check(dash != null and panel.get_node_or_null("RadarMinimap") != null, "cruscotto e radar dentro il pannello")
+		_check(hud.get("cockpit_dashboard") == dash, "alias cockpit_dashboard sul cruscotto del pannello")
 	for gone in ["TelemetryPanel", "BarsPanel", "FlightInstruments"]:
 		_check(root_ctrl.get_node_or_null(gone) == null, "%s rimosso (sostituito dal cruscotto)" % gone)
 	var game_over := root_ctrl.get_node_or_null("GameOver") as Control
@@ -1798,14 +1804,18 @@ func _test_scene_weather_audio_radar() -> void:
 	var audio := _scene.get_node_or_null("ProceduralAudio")
 	_check(audio != null and audio.get_script() == ProceduralAudioScript, "ProceduralAudio in scena")
 	var hud := _scene.get_node_or_null("HUD")
-	var radar := hud.get_node_or_null("HudRoot/RadarMinimap") as Control if hud != null else null
-	_check(radar != null, "RadarMinimap nell'HUD")
+	var radar := hud.get_node_or_null("HudRoot/InstrumentPanel/RadarMinimap") as Control if hud != null else null
+	_check(radar != null, "RadarMinimap nel pannello dell'HUD")
 	if radar != null:
 		var bounds := radar.get_viewport_rect()
 		_check(_rect_inside(radar.get_global_rect(), bounds), "radar dentro il viewport reale")
-		_check(radar.anchor_left == 1.0 and radar.anchor_top == 1.0, "radar ancorato in basso a destra")
-		for vp in [Vector2(1280.0, 720.0), Vector2(1600.0, 900.0), Vector2(1920.0, 1080.0)]:
-			_check(_rect_inside(_anchored_rect(radar, vp), Rect2(Vector2.ZERO, vp)), "radar visibile a %s" % vp)
+		_check(_rect_inside(radar.get_global_rect(), (radar.get_parent() as Control).get_global_rect()), "radar dentro il pannello")
+		_check(radar.get_global_rect().size.x > 229.0, "radar ingrandito (%.0f px)" % radar.get_global_rect().size.x)
+		var panel := radar.get_parent() as Control
+		for vp in [Vector2(1600.0, 900.0), Vector2(1920.0, 1080.0)]:
+			var pr := _anchored_rect(panel, vp)
+			var rr := Rect2(pr.position + InstrumentPanelScript.radar_position(pr.size), RadarMinimapScript.RADAR_SIZE * InstrumentPanelScript.RADAR_SCALE)
+			_check(_rect_inside(rr, Rect2(Vector2.ZERO, vp)), "radar visibile a %s" % vp)
 		_check((radar.get("last_blips") as Array).size() == 20, "20 habitat sul radar")
 		hud.call("_update_markers")
 		for child in hud.get_node("HudRoot").get_children():
@@ -2618,8 +2628,9 @@ func _test_hud_phase1_layout() -> void:
 		return
 	_check(root_ctrl.get_child(0).name == "VisorOverlay", "VisorOverlay primo figlio (dietro ai pannelli)")
 	_check(root_ctrl.get_child(root_ctrl.get_child_count() - 1).name == "PauseMenu", "PauseMenu ultimo figlio (sopra tutto)")
-	var names := ["CockpitDashboard", "RadarMinimap", "CompassLabel", "TargetLabel", "AlarmLabel", "MessageLabel", "HintLabel"]
-	for vp in [Vector2(1280.0, 720.0), Vector2(1600.0, 900.0), Vector2(1920.0, 1080.0)]:
+	var names := ["InstrumentPanel", "CompassLabel", "TargetLabel", "AlarmLabel", "MessageLabel", "HintLabel"]
+	# Stretch canvas_items con aspetto keep: l'HUD e' sempre impaginato a 1600x900 (1920x1080 come controllo).
+	for vp in [Vector2(1600.0, 900.0), Vector2(1920.0, 1080.0)]:
 		var rects := {}
 		for n in names:
 			var c := root_ctrl.get_node_or_null(n) as Control
@@ -2632,7 +2643,7 @@ func _test_hud_phase1_layout() -> void:
 			for i in range(names.size()):
 				for j in range(i + 1, names.size()):
 					_check(not (rects[names[i]] as Rect2).intersects(rects[names[j]]), "%s e %s separati a %s" % [names[i], names[j], vp])
-		_check((rects.get("CockpitDashboard", Rect2()) as Rect2).size.is_equal_approx(CockpitDashboardScript.DASHBOARD_SIZE), "cruscotto 320x484 a %s" % vp)
+		_check((rects.get("InstrumentPanel", Rect2()) as Rect2).size.is_equal_approx(Vector2(376.0, vp.y - 16.0)), "pannello 376 x tutta altezza a %s" % vp)
 	for gone in ["TelemetryPanel", "BarsPanel", "FlightInstruments"]:
 		_check(root_ctrl.get_node_or_null(gone) == null, "niente %s separato" % gone)
 	var hint := root_ctrl.get_node_or_null("HintLabel") as Label
@@ -2907,6 +2918,30 @@ func _test_cockpit_dashboard_unit() -> void:
 	_check(is_finite(dash.alt_km) and is_finite(dash.airspeed) and dash.thrust == 1.0 and dash.oxygen == 0.0 and dash.balloon_stored_o2 == 0.0,
 		"telemetria anomala gestita")
 	dash.free()
+
+
+func _test_instrument_panel_unit() -> void:
+	var P := InstrumentPanelScript
+	var panel: Control = P.new()
+	var dash := panel.get_node_or_null("CockpitDashboard") as Control
+	var radar := panel.get_node_or_null("RadarMinimap") as Control
+	_check(dash != null and radar != null, "cruscotto e radar creati con il pannello")
+	_check(panel.get("dashboard") == dash and panel.get("radar") == radar, "riferimenti dashboard e radar")
+	_check(panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and dash.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and radar.mouse_filter == Control.MOUSE_FILTER_IGNORE, "pannello trasparente al mouse")
+	_check(radar.scale.is_equal_approx(Vector2(1.28, 1.28)), "radar ingrandito x1.28")
+	_check(dash.position == Vector2.ZERO and dash.size == CockpitDashboardScript.DASHBOARD_SIZE, "cruscotto in alto")
+	_check(P.radar_position(Vector2(376.0, 884.0)).is_equal_approx(Vector2(72.8, 637.6)), "radar in basso al centro (%s)" % P.radar_position(Vector2(376.0, 884.0)))
+	var side := RadarMinimapScript.RADAR_SIZE * P.RADAR_SCALE
+	for h: float in [884.0, 1064.0]:
+		var rr := Rect2(P.radar_position(Vector2(376.0, h)), side)
+		_check(Rect2(0.0, 0.0, 376.0, h).encloses(rr), "radar dentro il pannello alto %.0f" % h)
+		_check(not rr.intersects(Rect2(Vector2.ZERO, CockpitDashboardScript.DASHBOARD_SIZE)), "radar sotto il cruscotto (alto %.0f)" % h)
+		_approx(rr.get_center().x, 188.0, 0.001, "radar centrato in orizzontale")
+	panel.size = Vector2(376.0, 1064.0)
+	panel.notification(Control.NOTIFICATION_RESIZED)
+	_check(radar.position.is_equal_approx(P.radar_position(Vector2(376.0, 1064.0))), "radar riposizionato al ridimensionamento")
+	panel.free()
 
 
 func _test_dashboard_vsi_and_stall() -> void:
@@ -4882,8 +4917,7 @@ func _test_hud_discreet_markers() -> void:
 	hud.call("_update_markers")
 	var markers: Array = hud.get("_markers")
 	_check(markers.size() == 20, "20 marker habitat")
-	var dash := root_ctrl.get_node("CockpitDashboard") as Control
-	var radar := root_ctrl.get_node("RadarMinimap") as Control
+	var panel := root_ctrl.get_node("InstrumentPanel") as Control
 	var bounds := root_ctrl.get_viewport_rect()
 	for m: Label in markers:
 		if not m.visible:
@@ -4894,8 +4928,15 @@ func _test_hud_discreet_markers() -> void:
 		var r := m.get_global_rect()
 		_check(r.size.y <= HudControllerScript.MARKER_SIZE.y + 0.5, "marker alto al massimo 30 px (%.0f)" % r.size.y)
 		_check(_rect_inside(r, bounds), "marker nel viewport")
-		_check(not r.intersects(dash.get_global_rect()), "marker lontano dal cruscotto")
-		_check(not r.intersects(radar.get_global_rect()), "marker lontano dal radar")
+		_check(not r.intersects(panel.get_global_rect()), "marker lontano dal pannello strumenti")
+	# Marker spinto contro il bordo destro: finisce a sinistra del pannello, dentro lo schermo.
+	var pr := panel.get_global_rect()
+	for y: float in [20.0, bounds.size.y * 0.5, bounds.size.y - 40.0]:
+		var p: Vector2 = HudControllerScript.avoid_panel(Vector2(bounds.size.x - 100.0, y), pr, 10.0)
+		var mr := Rect2(p, HudControllerScript.MARKER_SIZE)
+		_check(not mr.intersects(pr) and _rect_inside(mr, bounds), "marker al bordo destro spostato a sinistra del pannello (%s)" % mr)
+	var left: Vector2 = HudControllerScript.avoid_panel(Vector2(100.0, 300.0), pr, 10.0)
+	_check(left == Vector2(100.0, 300.0), "marker lontano dal pannello non si sposta")
 	# Il primo bersaglio TAB e' un habitat: marker evidenziato e piu' opaco.
 	hud.call("cycle_target")
 	var sel: Node3D = hud.call("get_selected_target")
@@ -4907,8 +4948,7 @@ func _test_hud_discreet_markers() -> void:
 		_check(m.text.begins_with(HudControllerScript.TARGET_PREFIX), "prefisso del bersaglio")
 		_check(m.get_theme_font_size("font_size") == 12, "font 12 per il bersaglio")
 		_check(m.modulate.a >= 0.65 - 0.0001, "bersaglio ben visibile (alpha %.2f)" % m.modulate.a)
-		_check(not m.get_global_rect().intersects(dash.get_global_rect()) and not m.get_global_rect().intersects(radar.get_global_rect()),
-			"bersaglio lontano da cruscotto e radar")
+		_check(not m.get_global_rect().intersects(panel.get_global_rect()), "bersaglio lontano dal pannello strumenti")
 	while hud.get("selected_target_index") != -1:
 		hud.call("cycle_target")
 

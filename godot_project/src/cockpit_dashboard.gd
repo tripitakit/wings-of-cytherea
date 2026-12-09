@@ -308,7 +308,7 @@ func _draw_horizon(font: Font) -> void:
 	draw_polyline(PackedVector2Array([c + Vector2(-22, 0), c + Vector2(-8, 0), c + Vector2(-4, 5), c + Vector2(0, 0),
 		c + Vector2(4, 5), c + Vector2(8, 0), c + Vector2(22, 0)]), sym, 2.5, true)
 	if font != null:
-		draw_string(font, Vector2(c.x - 50.0, c.y + r + 20.0), "ATTITUDE %+.0f° / %+.0f°" % [pitch_deg, roll_deg], HORIZONTAL_ALIGNMENT_CENTER, 100, 12, BRASS.lightened(0.3))
+		draw_string(font, Vector2(c.x - 85.0, c.y + r + 20.0), "ATTITUDE %+.0f° / %+.0f°" % [pitch_deg, roll_deg], HORIZONTAL_ALIGNMENT_CENTER, 170, 12, BRASS.lightened(0.3))
 
 
 func _draw_flight_dials(font: Font) -> void:
@@ -350,20 +350,22 @@ func _draw_vsi(font: Font, c: Vector2, radius: float, value_text: String, label:
 	draw_arc(c, radius + DIAL_BEZEL, 0.0, TAU, 64, BRASS, 2.5, true)
 	draw_arc(c, radius - 3.0, PI, PI + sweep, 32, Color(OK_GREEN.r, OK_GREEN.g, OK_GREEN.b, 0.55), 5.0, true)
 	draw_arc(c, radius - 3.0, PI - sweep, PI, 32, Color(ALERT_RED.r, ALERT_RED.g, ALERT_RED.b, 0.55), 5.0, true)
+	# Tacche ogni 2.5 m/s (lunghe ogni 5), numeri solo a 0 e +-10: il valore grande dice il resto.
 	var step := FlightInstrumentsScript.VARIO_RANGE_MS / 6.0
 	for i in range(-6, 7):
 		var a := vsi_needle_angle(float(i) * step)
 		var d := Vector2(cos(a), sin(a))
-		var major := i % 3 == 0
+		var major := i % 2 == 0
 		draw_line(c + d * (radius - (14.0 if major else 10.0)), c + d * (radius - 6.0), BRASS.lightened(0.3), 2.0 if major else 1.0)
-		if major and font != null:
-			var at := c + d * (radius - 23.0)
-			draw_string(font, at + Vector2(-12.0, 4.0), "%d" % absi(int(round(float(i) * step))), HORIZONTAL_ALIGNMENT_CENTER, 24, 10, TEXT)
+		if (i == 0 or absi(i) == 4) and font != null:
+			var at := c + d * (radius - 24.0)
+			draw_string(font, at + Vector2(-12.0, 4.0), "%d" % absi(int(round(float(i) * step))), HORIZONTAL_ALIGNMENT_CENTER, 24, 11, TEXT)
 	var na := vsi_needle_angle(vertical_speed)
 	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 10.0), Color(1.0, 0.45, 0.25), 3.0, true)
 	draw_circle(c, 4.5, BRASS)
 	if font != null:
-		draw_string(font, Vector2(c.x - 30.0, c.y + radius * 0.62), value_text, HORIZONTAL_ALIGNMENT_CENTER, 90, 20, value_color)
+		# Valore a destra del perno: l'ago non entra mai nel settore +-30 gradi attorno a ore 3.
+		draw_string(font, Vector2(c.x + 6.0, c.y + 7.0), value_text, HORIZONTAL_ALIGNMENT_RIGHT, radius - 12.0, 18, value_color)
 		draw_string(font, Vector2(c.x - 50.0, c.y + radius + 20.0), label, HORIZONTAL_ALIGNMENT_CENTER, 100, 12, BRASS.lightened(0.3))
 
 

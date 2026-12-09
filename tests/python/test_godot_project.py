@@ -45,6 +45,7 @@ SPEC_SCRIPTS = {
     "src/flight_instruments.gd": ("FlightInstruments", "Control"),
     "src/pause_menu.gd": ("PauseMenu", "Control"),
     "src/cockpit_dashboard.gd": ("CockpitDashboard", "Control"),
+    "src/instrument_panel.gd": ("InstrumentPanel", "Control"),
     "src/mission_system.gd": ("MissionSystem", "RefCounted"),
     "src/station_terminal.gd": ("StationTerminal", "Control"),
     "src/upgrade_card.gd": ("UpgradeCard", "PanelContainer"),
@@ -990,8 +991,7 @@ def test_hud_no_negative_position_on_anchored_controls():
 def test_hud_anchored_controls_use_offsets():
     text = read("src/hud_controller.gd")
     expected = {
-        "cockpit_dashboard": ("PRESET_TOP_RIGHT", -336.0, 16.0, -16.0, 500.0),
-        "radar_minimap": ("PRESET_BOTTOM_RIGHT", -196.0, -196.0, -16.0, -16.0),
+        "instrument_panel": ("PRESET_RIGHT_WIDE", -384.0, 8.0, -8.0, -8.0),
         "_compass_label": ("PRESET_CENTER_TOP", -260.0, 12.0, 260.0, 42.0),
         "_target_label": ("PRESET_CENTER_TOP", -260.0, 44.0, 260.0, 66.0),
         "_alarm_label": ("PRESET_CENTER_TOP", -300.0, 72.0, 300.0, 240.0),
@@ -1002,6 +1002,8 @@ def test_hud_anchored_controls_use_offsets():
         m = re.search(r"_place\(%s, Control\.(\w+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)" % re.escape(name), text)
         assert m, "%s non posizionato con _place()" % name
         assert m.group(1) == preset
+    for gone in ("cockpit_dashboard", "radar_minimap"):
+        assert not re.search(r"_place\(%s," % gone, text), "%s ora sta dentro il pannello" % gone
         left, top, right, bottom = (float(x) for x in m.groups()[1:])
         assert right > left and bottom > top, "%s: offset invertiti" % name
         if l is not None:
@@ -1017,6 +1019,7 @@ def anchored_rect(preset, offsets, vp):
         "PRESET_CENTER_BOTTOM": (0.5, 1.0, 0.5, 1.0),
         "PRESET_BOTTOM_LEFT": (0.0, 1.0, 0.0, 1.0),
         "PRESET_BOTTOM_RIGHT": (1.0, 1.0, 1.0, 1.0),
+        "PRESET_RIGHT_WIDE": (1.0, 0.0, 1.0, 1.0),
     }[preset]
     l, t, r, b = offsets
     return (anchors[0] * vp[0] + l, anchors[1] * vp[1] + t, anchors[2] * vp[0] + r, anchors[3] * vp[1] + b)
@@ -1370,9 +1373,14 @@ def test_radar_constants_and_place():
     c = gd_constants("src/radar_minimap.gd")
     assert c["RADAR_RANGE_M"] == 1400.0 and c["RADAR_RADIUS_PX"] == 78.0
     assert "const RADAR_SIZE: Vector2 = Vector2(180.0, 180.0)" in read("src/radar_minimap.gd")
+    panel = read("src/instrument_panel.gd")
+    p = gd_constants("src/instrument_panel.gd")
+    assert p["RADAR_SCALE"] == 1.28 and p["PANEL_WIDTH"] == 376.0 and p["RADAR_BOTTOM_MARGIN"] == 16.0
+    assert "radar.scale = Vector2(RADAR_SCALE, RADAR_SCALE)" in panel
+    assert 'radar.name = "RadarMinimap"' in panel and 'dashboard.name = "CockpitDashboard"' in panel
     hud = read("src/hud_controller.gd")
-    assert "_place(radar_minimap, Control.PRESET_BOTTOM_RIGHT, -196.0, -196.0, -16.0, -16.0)" in hud
-    assert 'radar_minimap.name = "RadarMinimap"' in hud
+    assert "_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -384.0, 8.0, -8.0, -8.0)" in hud
+    assert "radar_minimap = instrument_panel.radar" in hud and "cockpit_dashboard = instrument_panel.dashboard" in hud
 
 
 def test_radar_projection_heading_up():
@@ -1388,11 +1396,15 @@ def test_radar_projection_heading_up():
     assert "var fwd := Vector2(sin(h), -cos(h))" in text and "var right := Vector2(cos(h), sin(h))" in text
 
 
-@pytest.mark.parametrize("vp", [(1280.0, 720.0), (1600.0, 900.0), (1920.0, 1080.0)])
+@pytest.mark.parametrize("vp", [(1600.0, 900.0), (1920.0, 1080.0)])
 def test_radar_inside_viewport(vp):
-    x0, y0, x1, y1 = anchored_rect("PRESET_BOTTOM_RIGHT", (-196.0, -196.0, -16.0, -16.0), vp)
-    assert 0.0 <= x0 < x1 <= vp[0] and 0.0 <= y0 < y1 <= vp[1]
-    assert x1 - x0 >= 180.0 and y1 - y0 >= 180.0
+    """Radar ingrandito (180 x 1.28) in basso al centro del pannello, sotto il cruscotto 376x600."""
+    x0, y0, x1, y1 = anchored_rect("PRESET_RIGHT_WIDE", (-384.0, 8.0, -8.0, -8.0), vp)
+    side = 180.0 * 1.28
+    rx = x0 + (376.0 - side) / 2.0
+    ry = y0 + (y1 - y0) - side - 16.0
+    assert x0 <= rx and rx + side <= x1 and ry >= y0 + 600.0 and ry + side <= y1
+    assert side >= 230.0
 
 
 def test_hud_weather_alarms():
@@ -3329,8 +3341,8 @@ def test_hud_phase1_wiring():
     build = func_body(text, "_build")
     assert "set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)" in build
     # Il visore e' il primo figlio (dietro i pannelli), il menu pausa l'ultimo.
-    assert build.index("VisorOverlayScript.new()") < build.index("CockpitDashboardScript.new()")
-    assert build.rindex("PauseMenuScript.new()") > build.index("CockpitDashboardScript.new()")
+    assert build.index("VisorOverlayScript.new()") < build.index("InstrumentPanelScript.new()")
+    assert build.rindex("PauseMenuScript.new()") > build.index("InstrumentPanelScript.new()")
     assert "TAB target" in text and "ESC pause" in text
     on = func_body(text, "on_telemetry")
     for call in ("update_from_telemetry", "record_telemetry"):
@@ -3367,11 +3379,11 @@ def rects_overlap(a, b):
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-@pytest.mark.parametrize("vp", [(1280.0, 720.0), (1600.0, 900.0), (1920.0, 1080.0)])
+# Stretch canvas_items con aspetto keep: l'HUD e' sempre impaginato a 1600x900 (1920x1080 come controllo).
+@pytest.mark.parametrize("vp", [(1600.0, 900.0), (1920.0, 1080.0)])
 def test_hud_unified_layout_no_overlap(vp):
     r = hud_rects(vp)
-    names = ["cockpit_dashboard", "radar_minimap", "_compass_label", "_target_label", "_alarm_label",
-             "_message_label", "_hint_label"]
+    names = ["instrument_panel", "_compass_label", "_target_label", "_alarm_label", "_message_label", "_hint_label"]
     for name in names:
         assert name in r, "%s non posizionato con _place()" % name
         x0, y0, x1, y1 = r[name]
@@ -3379,8 +3391,8 @@ def test_hud_unified_layout_no_overlap(vp):
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             assert not rects_overlap(r[a], r[b]), "%s e %s si sovrappongono a %s" % (a, b, vp)
-    d = r["cockpit_dashboard"]
-    assert (d[2] - d[0], d[3] - d[1]) == (320.0, 484.0), "CockpitDashboard deve essere 320x484"
+    d = r["instrument_panel"]
+    assert (d[2] - d[0], d[3] - d[1]) == (376.0, vp[1] - 16.0), "pannello 376 x tutta altezza"
 
 
 def test_hud_without_legacy_panels():
@@ -3388,8 +3400,8 @@ def test_hud_without_legacy_panels():
     for legacy in ("TelemetryPanel", "BarsPanel", "telemetry_panel", "bars_panel", "flight_instruments",
                    "FlightInstrumentsScript", "_telemetry_label", "ProgressBar"):
         assert legacy not in text, legacy
-    assert 'preload("res://src/cockpit_dashboard.gd")' in text
-    assert 'cockpit_dashboard.name = "CockpitDashboard"' in text
+    assert 'preload("res://src/instrument_panel.gd")' in text
+    assert 'instrument_panel.name = "InstrumentPanel"' in text
     assert "cockpit_dashboard.update_from_telemetry(data)" in func_body(text, "on_telemetry")
     # flight_instruments.gd resta come libreria di helper per il cruscotto.
     dash = read("src/cockpit_dashboard.gd")
@@ -3509,7 +3521,8 @@ def test_marker_discreet_source():
     assert "const MARKER_OUTLINE_COLOR: Color = Color(0.0, 0.0, 0.0, 0.55)" in text
     place = func_body(text, "_place_world_marker")
     assert "marker.modulate.a = compute_marker_alpha(dist, behind, selected)" in place
-    assert "radar_minimap.get_global_rect()" in place and "cockpit_dashboard.get_global_rect()" in place
+    assert "instrument_panel.get_global_rect()" in place and "avoid_panel(" in place
+    assert "cockpit_dashboard.get_global_rect()" not in place and "radar_minimap.get_global_rect()" not in place
     assert "behind and not selected" in place
 
 

@@ -8,6 +8,7 @@ const SuitSystemsScript := preload("res://src/suit_systems.gd")
 const RadarMinimapScript := preload("res://src/radar_minimap.gd")
 const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
+const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
@@ -46,6 +47,8 @@ var camera: Camera3D
 var stations: Array = []
 
 var _root: Control
+var instrument_panel: InstrumentPanelScript
+## Alias dei due strumenti dentro il pannello laterale.
 var cockpit_dashboard: CockpitDashboardScript
 var radar_minimap: RadarMinimapScript
 var weather_cells: Array = []
@@ -521,16 +524,17 @@ func _place_world_marker(marker: Label, node: Node3D, prefix: String, selected: 
 		screen.y = viewport_size.y
 	marker.size = MARKER_SIZE
 	marker.position = clamp_marker_center(screen, viewport_size, margin) - half
-	# Il marker non deve coprire il radar: se si sovrappongono, sale sopra il radar.
-	if radar_minimap != null:
-		var radar_rect := radar_minimap.get_global_rect()
-		if Rect2(marker.position, MARKER_SIZE).intersects(radar_rect):
-			marker.position.y = maxf(radar_rect.position.y - MARKER_SIZE.y - 4.0, margin)
-	# ...ne' il cruscotto: se lo tocca, si sposta alla sua sinistra.
-	if cockpit_dashboard != null:
-		var dash_rect := cockpit_dashboard.get_global_rect()
-		if Rect2(marker.position, MARKER_SIZE).intersects(dash_rect):
-			marker.position.x = maxf(dash_rect.position.x - MARKER_SIZE.x - 4.0, margin)
+	# Il marker non deve coprire il pannello strumenti: se lo tocca, si sposta alla sua sinistra.
+	if instrument_panel != null:
+		marker.position = avoid_panel(marker.position, instrument_panel.get_global_rect(), margin)
+
+
+## Posizione di un marker (angolo in alto a sinistra) che non copre il pannello: se lo tocca,
+## si sposta alla sua sinistra (mai oltre il margine sinistro dello schermo).
+static func avoid_panel(pos: Vector2, panel_rect: Rect2, margin: float) -> Vector2:
+	if not Rect2(pos, MARKER_SIZE).intersects(panel_rect):
+		return pos
+	return Vector2(maxf(panel_rect.position.x - MARKER_SIZE.x - 4.0, margin), pos.y)
 
 
 ## Opacita' dei marker: bersaglio selezionato ben visibile, gli altri discreti
@@ -583,11 +587,13 @@ func _build() -> void:
 	_root.add_child(visor_overlay)
 	visor_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# Cruscotto grafico unico in alto a destra (sopra il radar): lato sinistro libero.
-	cockpit_dashboard = CockpitDashboardScript.new()
-	cockpit_dashboard.name = "CockpitDashboard"
-	_root.add_child(cockpit_dashboard)
-	_place(cockpit_dashboard, Control.PRESET_TOP_RIGHT, -336.0, 16.0, -16.0, 500.0)
+	# Pannello strumenti laterale a tutta altezza a destra: cruscotto in alto, radar in basso.
+	instrument_panel = InstrumentPanelScript.new()
+	instrument_panel.name = "InstrumentPanel"
+	_root.add_child(instrument_panel)
+	_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -384.0, 8.0, -8.0, -8.0)
+	cockpit_dashboard = instrument_panel.dashboard
+	radar_minimap = instrument_panel.radar
 
 	_compass_label = _make_label(18, Color(1.0, 1.0, 1.0))
 	_compass_label.name = "CompassLabel"
@@ -625,11 +631,6 @@ func _build() -> void:
 	_hint_label.text = "W/S pitch  A/D roll  1-0/\\ thrust (SHIFT 100%)  B balloon  SPACE/F take off  V view  R respawn  TAB target  ESC pause\nBelow 44 km = overheating | Above ~64 km = rarefaction stall | M terminal | T nav"
 	_root.add_child(_hint_label)
 	_place(_hint_label, Control.PRESET_BOTTOM_LEFT, 16.0, -52.0, 900.0, -12.0)
-
-	radar_minimap = RadarMinimapScript.new()
-	radar_minimap.name = "RadarMinimap"
-	_root.add_child(radar_minimap)
-	_place(radar_minimap, Control.PRESET_BOTTOM_RIGHT, -196.0, -196.0, -16.0, -16.0)
 
 	_target_marker = _make_marker_label(TARGET_COLOR)
 	_target_marker.name = "TargetMarker"
