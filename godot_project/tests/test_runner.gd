@@ -87,6 +87,8 @@ func _initialize() -> void:
 	_run("npc_pilot_balloon_and_loss", _test_npc_pilot_balloon_and_loss)
 	_run("npc_pilot_dodge", _test_npc_pilot_dodge)
 	_run("traffic_steep_leg", _test_traffic_steep_leg)
+	_run("traffic_cost", _test_traffic_cost)
+	_run("traffic_long_run", _test_traffic_long_run)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7632,3 +7634,64 @@ func _test_traffic_steep_leg() -> void:
 	if not a.is_empty() and not b.is_empty():
 		var mix := _fly_leg(m, a, b, 900.0)
 		_check(bool(mix["docked"]), "%s -> %s: attraccato (t=%.0f s)" % [a["id"], b["id"], mix["t"]])
+
+
+## Traffico fuori scena: habitat finti (stessa interfaccia di HabitatStation), atmosfera e meteo veri.
+func _offline_traffic() -> Node3D:
+	var m := _model()
+	var w := WeatherSystemScript.new()
+	w.load_from_file("res://data/venus_atmosphere.json")
+	var src := GDScript.new()
+	src.source_code = "extends Node3D\nvar habitat_id := \"\"\nvar alt_km := 50.0\nvar dock := Vector3.ZERO\nvar fwd := Vector3.RIGHT\nfunc get_dock_position() -> Vector3:\n\treturn dock\nfunc get_dock_forward() -> Vector3:\n\treturn fwd\n"
+	src.reload()
+	var stations: Array = []
+	for h in _traffic_habitats():
+		var n: Node3D = src.new()
+		n.set("habitat_id", h["id"])
+		n.set("alt_km", h["alt_km"])
+		n.set("dock", h["dock_pos"])
+		n.set("fwd", h["dock_fwd"])
+		stations.append(n)
+	var tr: Node3D = AviatorTrafficScript.new()
+	tr.set_physics_process(false)
+	tr.call("setup", stations, null, m, w)
+	tr.set_meta("stations", stations)
+	return tr
+
+
+func _free_offline_traffic(tr: Node3D) -> void:
+	for n in tr.get_meta("stations"):
+		(n as Node).free()
+	tr.free()
+
+
+func _test_traffic_cost() -> void:
+	var tr := _offline_traffic()
+	var dt := 1.0 / 60.0
+	for i in range(60):
+		tr.call("step", dt)
+	var t0 := Time.get_ticks_usec()
+	for i in range(600):
+		tr.call("step", dt)
+	var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / 600.0
+	_check(ms < 1.0, "19 NPC: %.3f ms per passo di fisica (< 1 ms)" % ms)
+	_free_offline_traffic(tr)
+
+
+func _test_traffic_long_run() -> void:
+	var tr := _offline_traffic()
+	var dt := 1.0 / 60.0
+	for i in range(int(30.0 * 60.0 / dt)):
+		tr.call("step", dt)
+	var legs := int(tr.get("legs_started"))
+	var docks := int(tr.get("docks"))
+	var losses := int(tr.get("losses"))
+	_check(legs > 40, "30 minuti: tappe iniziate %d" % legs)
+	_check(float(docks) / maxf(float(legs), 1.0) >= 0.8, "attracchi/tappe %d/%d >= 0.8" % [docks, legs])
+	_check(losses <= 3, "NPC persi in 30 minuti: %d <= 3" % losses)
+	var finite := true
+	for r in tr.get("records"):
+		var p: NpcPilotScript = r["pilot"]
+		finite = finite and (r["_pos"] as Vector3).is_finite() and p.vel.is_finite() and p.basis.x.is_finite()
+	_check(finite, "tutti i record finiti dopo 30 minuti")
+	_free_offline_traffic(tr)

@@ -63,8 +63,14 @@ const DODGE_AIM_GAIN: float = 2.0
 const ZOOM_K_LATERAL: float = 0.06
 ## Controllo predittivo della richiamata: ogni quanto si ripianifica, passo e orizzonte della
 ## previsione, politiche provate (scarto del muso in gradi, gas).
-const ZOOM_REPLAN_S: float = 0.4
-const ZOOM_PREDICT_DT: float = 1.0 / 30.0
+const ZOOM_REPLAN_S: float = 0.8
+const ZOOM_PREDICT_DT: float = 1.0 / 10.0
+## Passo della simulazione del piano di richiamata (piu' grosso del passo di volo: costo).
+const ZOOM_PLAN_DT: float = 1.0 / 20.0
+const ZOOM_PREDICT_EVERY: int = 2
+## Vento meteo campionato a questa frequenza; atmosfera ricalcolata oltre ATMO_REUSE_KM di quota.
+const WEATHER_SAMPLE_HZ: float = 10.0
+const ATMO_REUSE_KM: float = 0.025
 const ZOOM_PREDICT_S: float = 10.0
 const ZOOM_POLICIES: Array = [Vector3(0, 0, 0), Vector3(8, 0, 0), Vector3(-8, 0, 0), Vector3(0, 0.5, 0), Vector3(-8, 0.7, 0),
 	Vector3(0, 0, 0.15), Vector3(0, 0, -0.15), Vector3(8, 0, 0.15), Vector3(8, 0, -0.15), Vector3(15, 0, 0), Vector3(-15, 1.0, 0)]
@@ -126,6 +132,17 @@ var _thr_f: float = 0.0
 var _replan_t: float = 0.0
 var _zoom_policy: Vector3 = Vector3.ZERO
 var _zoom_wind: Vector3 = Vector3.ZERO
+## Previsione spalmata sui passi: indice della politica in prova (-1: ferma), attesa, migliore.
+var _pred_i: int = -1
+var _pred_wait: int = 0
+var _pred_best: Vector3 = Vector3.ZERO
+var _pred_cost: float = INF
+var _predict_physics: FlightPhysicsScript = null
+## Campioni riusati: vento meteo (aggiornato a WEATHER_SAMPLE_HZ) e atmosfera (per quota).
+var _flow: Vector3 = Vector3.ZERO
+var _flow_t: float = -INF
+var _atmo_cache: Dictionary = {}
+var _atmo_alt: float = INF
 
 ## Attracco: pad di destinazione (station puo' essere null nei test: pad fermo in pad_point).
 var has_pad: bool = false
@@ -242,11 +259,15 @@ func _substep(h: float, t: float) -> void:
 	if mode == Mode.RESTING or mode == Mode.LOST:
 		return
 	alt_km = atmosphere.world_y_to_altitude_km(pos.y)
-	var atmo: Dictionary = atmosphere.sample(alt_km)
-	var flow := Vector3.ZERO
-	if weather != null:
+	if absf(alt_km - _atmo_alt) > ATMO_REUSE_KM or _atmo_cache.is_empty():
+		_atmo_cache = atmosphere.sample(alt_km)
+		_atmo_alt = alt_km
+	var atmo: Dictionary = _atmo_cache
+	if weather != null and absf(t - _flow_t) >= 1.0 / WEATHER_SAMPLE_HZ - 1e-6:
+		_flow_t = t
 		var w: Variant = weather.sample_flow(pos, alt_km, t).get("wind_delta", Vector3.ZERO)
-		flow = w if w is Vector3 and (w as Vector3).is_finite() else Vector3.ZERO
+		_flow = w if w is Vector3 and (w as Vector3).is_finite() else Vector3.ZERO
+	var flow := _flow
 	if alt_km < LOST_ALT_KM:
 		mode = Mode.LOST
 		balloon = false
@@ -543,16 +564,19 @@ func _approach(atmo: Dictionary, flow: Vector3) -> Vector3:
 			# Decide la previsione: si tenta solo se una manovra porta nella zona sotto il limite.
 			var good := absf(airspeed - v0) <= v0 * ZOOM_ENTRY_TOL and lateral <= ZOOM_ENTRY_POS_M * 2.5 \
 					and absf(off.y) <= ZOOM_ENTRY_POS_M and absf(gamma) <= ZOOM_ENTRY_GAMMA_RAD
-			var pred := Vector4(_zoom_policy.x, _zoom_policy.y, _zoom_policy.z, 0.0)
+			var pred := Vector4(0.0, 0.0, 0.0, 0.0)
 			if not good:
 				pred = Vector4(0, 0, 0, INF)
+				# Ingresso imperfetto ma vicino: una sola prova della politica neutra (costo limitato);
+				# poi la previsione spalmata corregge durante la richiamata.
 				if lateral <= ZOOM_ENTRY_LATERAL_M and absf(off.y) <= ZOOM_ENTRY_VERTICAL_M:
 					_zoom_t = 0.0
-					pred = _predict_zoom(atmo)
+					pred.w = _policy_cost(atmo, Vector3.ZERO)
 			if pred.w <= ZOOM_ENTRY_MAX_MISS_M:
 				_zooming = true
 				_zoom_t = 0.0
-				_replan_t = ZOOM_REPLAN_S
+				_replan_t = 0.0
+				_pred_i = -1
 				_zoom_policy = Vector3(pred.x, pred.y, pred.z)
 			else:
 				_go_around("ingresso: v %.1f/%.1f lat %.1f dy %.1f gamma %.2f miss %.1f" % [airspeed, v0, lateral, off.y, gamma, pred.w])
@@ -565,11 +589,27 @@ func _approach(atmo: Dictionary, flow: Vector3) -> Vector3:
 		return _fly_towards(_lookahead_point(), atmo, flow, _target_speed(atmo))
 	# Controllo predittivo: ogni ZOOM_REPLAN_S si simulano in avanti alcune combinazioni di
 	# angolo del muso e gas; si tiene quella che porta piu' vicino alla zona del pad sotto il limite.
+	# Il costo si spalma: una politica ogni ZOOM_PREDICT_EVERY passi, poi si adotta la migliore.
 	_replan_t -= SUBSTEP_S
-	if _replan_t <= 0.0:
-		_replan_t = ZOOM_REPLAN_S
-		var pr := _predict_zoom(atmo)
-		_zoom_policy = Vector3(pr.x, pr.y, pr.z)
+	if _pred_i < 0 and _replan_t <= 0.0:
+		_pred_i = 0
+		_pred_wait = 0
+		_pred_best = _zoom_policy
+		_pred_cost = INF
+	if _pred_i >= 0:
+		_pred_wait -= 1
+		if _pred_wait <= 0:
+			_pred_wait = ZOOM_PREDICT_EVERY
+			var pol: Vector3 = ZOOM_POLICIES[_pred_i]
+			var c := _policy_cost(atmo, pol)
+			if c < _pred_cost - 0.01:
+				_pred_cost = c
+				_pred_best = pol
+			_pred_i += 1
+			if _pred_i >= ZOOM_POLICIES.size():
+				_zoom_policy = _pred_best
+				_pred_i = -1
+				_replan_t = ZOOM_REPLAN_S
 	return _zoom_command(pos, vel, basis, bool(last_flight.get("is_stalled_aoa", false)), _zoom_policy, _zoom_t)
 
 
@@ -601,56 +641,50 @@ func _zone_miss(p: Vector3, pad: Vector3) -> float:
 	return hd + dy
 
 
-## Prova le politiche in avanti; ritorna Vector4(politica migliore, mancato in metri).
-func _predict_zoom(atmo: Dictionary) -> Vector4:
+## Simula in avanti la richiamata con la politica pol; ritorna il mancato (m) dalla zona del pad
+## sotto il limite di velocita', o 100 + distanza piu' vicina (con penalita' di velocita').
+func _policy_cost(atmo: Dictionary, pol: Vector3) -> float:
 	var F := FlightPhysicsScript
 	var pad := live_pad_point()
 	var lim := PlayerControllerScript.dock_speed_limit(pad_alt_km)
 	var air := F.air_drift(atmo, Vector3.ZERO)
 	var h := ZOOM_PREDICT_DT
 	var lag := lerpf(0.6, 0.15, skill)
-	var best := _zoom_policy
-	var best_cost := INF
 	var horizon := clampf(float(_zoom["t_end"]) + 1.5 - _zoom_t, 1.0, ZOOM_PREDICT_S)
 	var n_steps := int(horizon / h)
-	for pol: Vector3 in ZOOM_POLICIES:
-		var fp := F.new()
-		fp.turbulence_enabled = false
-		var p := pos
-		var v := vel
-		var b := basis
-		var st := bool(last_flight.get("is_stalled_aoa", false))
-		var pf := _pitch_f
-		var rf := _roll_f
-		var tf := _thr_f
-		var cost := INF
-		var near := INF
-		for i in range(n_steps):
-			var c := _zoom_command(p, v, b, st, pol, _zoom_t + i * h)
-			var k := clampf(h / lag, 0.0, 1.0)
-			pf = lerpf(pf, c.x, k)
-			rf = lerpf(rf, c.y, k)
-			tf = lerpf(tf, c.z, k)
-			b = PlayerControllerScript.step_attitude(b, clampf(pf, -1.0, 1.0), clampf(rf, -1.0, 1.0), st, false, 1.0, h)
-			var r := fp.compute_step(v, b, atmo, clampf(tf, 0.0, 1.0), false, h)
-			v = r["velocity"]
-			st = bool(r["is_stalled_aoa"])
-			p += v * h
-			var a := (v - air).length()
-			near = minf(near, _zone_miss(p, pad) + 2.0 * maxf(a - lim * 0.97, 0.0))
-			if a < lim * 0.97:
-				cost = minf(cost, _zone_miss(p, pad))
-				if cost <= 0.0:
-					break
-			if (p - pad).dot(_approach_dir) > 30.0:
+	if _predict_physics == null:
+		_predict_physics = F.new()
+		_predict_physics.turbulence_enabled = false
+	var fp := _predict_physics
+	var p := pos
+	var v := vel
+	var b := basis
+	var st := bool(last_flight.get("is_stalled_aoa", false))
+	var pf := _pitch_f
+	var rf := _roll_f
+	var tf := _thr_f
+	var cost := INF
+	var near := INF
+	var k := clampf(h / lag, 0.0, 1.0)
+	for i in range(n_steps):
+		var c := _zoom_command(p, v, b, st, pol, _zoom_t + i * h)
+		pf = lerpf(pf, c.x, k)
+		rf = lerpf(rf, c.y, k)
+		tf = lerpf(tf, c.z, k)
+		b = PlayerControllerScript.step_attitude(b, clampf(pf, -1.0, 1.0), clampf(rf, -1.0, 1.0), st, false, 1.0, h)
+		var r := fp.compute_step(v, b, atmo, clampf(tf, 0.0, 1.0), false, h)
+		v = r["velocity"]
+		st = bool(r["is_stalled_aoa"])
+		p += v * h
+		var a := (v - air).length()
+		near = minf(near, _zone_miss(p, pad) + 2.0 * maxf(a - lim * 0.97, 0.0))
+		if a < lim * 0.97:
+			cost = minf(cost, _zone_miss(p, pad))
+			if cost <= 0.0:
 				break
-		if cost == INF:
-			cost = 100.0 + near
-		if cost < best_cost - 0.01:
-			best_cost = cost
-			best = pol
-	return Vector4(best.x, best.y, best.z, best_cost)
-
+		if (p - pad).dot(_approach_dir) > 30.0:
+			break
+	return cost if cost < INF else 100.0 + near
 
 
 ## Minaccia del giocatore per la schivata (Vector3.INF = nessuna).
@@ -752,7 +786,7 @@ static func zoom_plan(atmo_model, alt: float) -> Dictionary:
 	var rho := float(atmo.get("density_kg_m3", 1.0))
 	var lim := PlayerControllerScript.dock_speed_limit(alt) * ZOOM_MARGIN
 	var vs := stall_speed(rho)
-	var h := SUBSTEP_S
+	var h := ZOOM_PLAN_DT
 	var every := int(round(ZOOM_SAMPLE_S / h))
 	var best := {}
 	var best_min := INF

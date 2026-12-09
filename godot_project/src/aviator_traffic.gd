@@ -119,6 +119,9 @@ func setup(stations: Array, player: Node3D, atmosphere = null, weather = null) -
 	if habs.is_empty():
 		records = []
 		return
+	# Piani di richiamata calcolati al caricamento, non al primo avvicinamento (niente scatti).
+	for h in habs:
+		NpcPilotScript.zoom_plan(_atmo, float(h["alt_km"]))
 	records = make_population(classes, high_count, deep_count, mixed_count)
 	for r in records:
 		_place_initial(r)
