@@ -66,6 +66,7 @@ func _initialize() -> void:
 	_run("aviator_hitech_model", _test_aviator_hitech_model)
 	_run("aviator_traffic_model", _test_aviator_traffic_model)
 	_run("aviator_dodge", _test_aviator_dodge)
+	_run("aviator_review_fixes_unit", _test_aviator_review_unit)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
@@ -181,6 +182,7 @@ func _process(_delta: float) -> bool:
 		_run("hull_colliders_in_scene", _test_hull_colliders_scene)
 		_run("collisions_in_scene", _test_collisions_scene)
 		_run("aviators_in_scene", _test_scene_aviators)
+		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
 		_run("primary_feathers_in_scene", _test_primary_feathers_scene)
 		_run("wing_no_vertical_spoilers", _test_wing_no_spoilers_scene)
 		_run("wing_3d_articulation_in_scene", _test_wing_articulation_scene)
@@ -3299,7 +3301,6 @@ func _test_scene_aviators() -> void:
 	player.global_position = saved + Vector3(0, 0, 50000)
 	traffic.call("step", 1.0 / 60.0)
 	_check(int(traffic.call("model_count")) == 0, "lontano da tutti: nessun modello (%d)" % int(traffic.call("model_count")))
-	_check(traffic.get_child_count() == 0, "modelli liberati staccati subito dalla scena (%d)" % traffic.get_child_count())
 	player.global_position = saved
 	traffic.call("step", 1.0 / 60.0)
 	# Urto in volo contro un aviatore.
@@ -3325,6 +3326,113 @@ func _test_scene_aviators() -> void:
 	_scene.remove_child(npc)
 	npc.free()
 	player.call("respawn")
+
+
+func _test_aviator_review_unit() -> void:
+	var T := AviatorTrafficScript
+	var habs := _traffic_habitats()
+	var classes: Dictionary = T.classify(habs)
+	# Costo per frame: dentro la stessa tappa state_at non ricostruisce le tabelle della curva.
+	var rec: Dictionary = T.make_population(classes, 1, 0, 0)[0]
+	T.state_at(rec, classes, 1.0)
+	var calls0 := int(T.leg_info_calls)
+	for i in range(100):
+		T.state_at(rec, classes, 1.0 + i * 0.01)
+	_check(int(T.leg_info_calls) == calls0, "state_at nella stessa tappa: nessun leg_info (%d)" % (int(T.leg_info_calls) - calls0))
+	# Posti di sosta: 19 NPC nello stesso habitat non si sovrappongono e restano sul pad.
+	var hab: Dictionary = habs[0]
+	var spots: Array = []
+	for i in range(19):
+		var sp: Vector3 = T.rest_spot(hab, i)
+		var d: Vector3 = sp - (hab["dock_pos"] as Vector3)
+		_check(d.length() >= 4.0, "posto %d lontano dal punto d'attracco (%.1f)" % [i, d.length()])
+		_check(Vector2(d.x, d.z).length() <= 9.5, "posto %d sul pad (%.1f)" % [i, Vector2(d.x, d.z).length()])
+		for prev: Vector3 in spots:
+			_check(prev.distance_to(sp) >= 1.4, "posto %d distinto dagli altri (%.2f)" % [i, prev.distance_to(sp)])
+		spots.append(sp)
+
+
+func _test_scene_aviators_review() -> void:
+	var player := _scene.get_node_or_null("Player") as Node3D
+	var habitats := _scene.get_node_or_null("Habitats")
+	if player == null or habitats == null:
+		_check(false, "scena pronta")
+		return
+	if int(player.get("state")) != 0:
+		player.call("respawn")
+	var stations: Array = habitats.get_children()
+	var tr: Node3D = AviatorTrafficScript.new()
+	_scene.add_child(tr)
+	tr.set_physics_process(false)
+	tr.call("setup", stations, player)
+	# Scatto: al massimo un modello costruito per passo.
+	tr.call("step", 1.0 / 60.0)
+	_check(tr.get_child_count() <= 1, "un solo modello costruito per passo (%d)" % tr.get_child_count())
+	for i in range(40):
+		tr.call("step", 1.0 / 60.0)
+	var near := 0
+	for r in tr.get("records"):
+		if (r["_pos"] as Vector3).distance_to(player.global_position) < AviatorTrafficScript.MODEL_SPAWN_M:
+			near += 1
+	_check(int(tr.call("model_count")) == near, "modelli vicini tutti presenti (%d/%d)" % [int(tr.call("model_count")), near])
+	var built := tr.get_child_count()
+	var saved := player.global_position
+	player.global_position = saved + Vector3(0, 0, 50000)
+	tr.call("step", 1.0 / 60.0)
+	_check(int(tr.call("model_count")) == 0 and tr.get_child_count() == built, "lontano: modelli nascosti, non distrutti")
+	player.global_position = saved
+	tr.call("step", 1.0 / 60.0)
+	_check(int(tr.call("model_count")) == near, "ritorno: modelli subito visibili senza ricostruirli (%d/%d)" % [int(tr.call("model_count")), near])
+	# Pad che ondeggia: l'NPC in sosta segue il punto d'attracco attuale dell'habitat.
+	var records: Array = tr.get("records")
+	var resting_rec: Dictionary = {}
+	for k in range(600):
+		tr.call("step", 0.5)
+		for r in records:
+			if bool(r["_resting"]):
+				resting_rec = r
+				break
+		if not resting_rec.is_empty():
+			break
+	_check(not resting_rec.is_empty(), "un NPC in sosta trovato")
+	if not resting_rec.is_empty():
+		var info: Dictionary = resting_rec["_info"]
+		var node: Node3D = (info["to"] as Dictionary)["node"]
+		node.position.y += 1.0
+		tr.call("step", 1.0 / 60.0)
+		var expect: Vector3 = AviatorTrafficScript.rest_spot(info["to"], int(resting_rec["index"])) + (node.call("get_dock_position") as Vector3) - ((info["to"] as Dictionary)["dock_pos"] as Vector3)
+		_check(bool(resting_rec["_resting"]) and (resting_rec["_pos"] as Vector3).distance_to(expect) < 0.05,
+			"NPC in sosta segue il pad (scarto %.2f m)" % (resting_rec["_pos"] as Vector3).distance_to(expect))
+		node.position.y -= 1.0
+	# Atterraggio durante una schivata: nessun salto di posizione.
+	var r0: Dictionary = records[0]
+	var probe: Dictionary = {"index": r0["index"], "group": r0["group"], "kind": r0["kind"], "palette_index": r0["palette_index"], "speed": r0["speed"]}
+	var classes: Dictionary = tr.get("classes")
+	var t_land := -1.0
+	var t := 0.0
+	var was_flying := false
+	while t < 4000.0:
+		var st: Dictionary = AviatorTrafficScript.state_at(probe, classes, t)
+		if was_flying and bool(st["resting"]):
+			t_land = t
+			break
+		was_flying = not bool(st["resting"])
+		t += 0.25
+	_check(t_land > 0.0, "atterraggio trovato")
+	if t_land > 0.0:
+		tr.set("game_time", t_land - 2.0)
+		r0["_off"] = Vector3(14.0, 0.0, 0.0)
+		r0["_ov"] = Vector3.ZERO
+		tr.call("step", 1.0 / 60.0)
+		var prev: Vector3 = r0["_pos"]
+		var max_jump := 0.0
+		for k in range(360):
+			tr.call("step", 1.0 / 60.0)
+			max_jump = maxf(max_jump, (r0["_pos"] as Vector3).distance_to(prev))
+			prev = r0["_pos"]
+		_check(max_jump < 1.0, "atterraggio in schivata senza salti (max %.2f m per frame)" % max_jump)
+	_scene.remove_child(tr)
+	tr.free()
 
 
 func _test_aviator_palettes() -> void:

@@ -46,6 +46,17 @@ const BANK_MAX_RAD: float = 0.6
 const BANK_SMOOTH_RATE: float = 3.0
 const GRAVITY_MS2: float = 9.81
 const PLAYER_FLYING_STATE: int = 1
+## Costruzione dei modelli: al massimo uno per passo (niente scatti); oltre MODEL_FREE_M il
+## modello resta in memoria nascosto e riappare senza ricostruirlo.
+const MAX_BUILDS_PER_STEP: int = 1
+## Negli ultimi LANDING_FADE_S secondi della tappa la schivata si spegne: atterraggio morbido.
+const LANDING_FADE_S: float = 4.0
+## Posti di sosta: REST_SLOTS posizioni distinte sui due lati del pad, a passi di REST_SLOT_STEP_M.
+const REST_SLOTS: int = 20
+const REST_SLOT_STEP_M: float = 1.5
+
+## Contatore diagnostico delle costruzioni di tappa (i test verificano la cache).
+static var leg_info_calls: int = 0
 
 @export var high_count: int = 12
 @export var deep_count: int = 5
@@ -70,7 +81,7 @@ func setup(stations: Array, player: Node3D) -> void:
 			continue
 		var fwd: Vector3 = node.call("get_dock_forward") if node.has_method("get_dock_forward") else Vector3.RIGHT
 		habs.append({"id": str(node.get("habitat_id")), "alt_km": float(node.get("alt_km")),
-			"dock_pos": node.call("get_dock_position"), "dock_fwd": fwd})
+			"dock_pos": node.call("get_dock_position"), "dock_fwd": fwd, "node": node})
 	classes = classify(habs)
 	records = make_population(classes, high_count, deep_count, mixed_count)
 	for r in records:
@@ -86,8 +97,23 @@ func _physics_process(delta: float) -> void:
 	step(delta)
 
 
+## Modelli visibili (quelli lontani restano nascosti in memoria).
 func model_count() -> int:
-	return _npcs.size()
+	var n := 0
+	for npc in _npcs.values():
+		if is_instance_valid(npc) and (npc as Node3D).visible:
+			n += 1
+	return n
+
+
+## Spostamento attuale del punto d'attracco rispetto a quello registrato (habitat che ondeggia).
+static func _bob_delta(hab: Dictionary) -> Vector3:
+	var node: Variant = hab.get("node")
+	if node is Node3D and is_instance_valid(node) and (node as Node3D).has_method("get_dock_position"):
+		var now: Vector3 = (node as Node3D).call("get_dock_position")
+		var d: Vector3 = now - (hab.get("dock_pos", now) as Vector3)
+		return d if d.is_finite() else Vector3.ZERO
+	return Vector3.ZERO
 
 
 ## Avanza il traffico di dt secondi di gioco (fermo in pausa: _physics_process non gira).
@@ -103,6 +129,7 @@ func step(dt: float) -> void:
 		var v: Variant = _player.get("velocity")
 		pvel = v if v is Vector3 else Vector3.ZERO
 		flying = int(_player.get("state")) == PLAYER_FLYING_STATE
+	var builds := 0
 	for r in records:
 		var idx := int(r["index"])
 		var st := state_at(r, classes, game_time)
@@ -110,6 +137,9 @@ func step(dt: float) -> void:
 		var base_vel: Vector3 = st["vel"]
 		var resting := bool(st["resting"])
 		var npc: Node3D = _npcs.get(idx)
+		if npc != null and not is_instance_valid(npc):
+			_npcs.erase(idx)
+			npc = null
 		var off: Vector3 = r["_off"]
 		var ov: Vector3 = r["_ov"]
 		if npc != null:
@@ -120,17 +150,17 @@ func step(dt: float) -> void:
 		var target := Vector3.ZERO
 		var near := ppos.is_finite() and (base_pos + off).distance_to(ppos) < COLLISION_RADIUS_M
 		if not resting and flying and near:
-			target = dodge_target(base_pos + off, base_vel + ov, ppos, pvel)
-		if resting:
-			off = Vector3.ZERO
-			ov = Vector3.ZERO
-		else:
-			var res := step_offset(off, ov, target, dt)
-			off = res[0]
-			ov = res[1]
+			var fade := clampf((float(st["flight_s"]) - float(st["local_t"])) / LANDING_FADE_S, 0.0, 1.0)
+			target = dodge_target(base_pos + off, base_vel + ov, ppos, pvel) * fade
+		# Anche in sosta lo spostamento rientra con dolcezza: nessun salto all'atterraggio.
+		var res := step_offset(off, ov, target, dt)
+		off = res[0]
+		ov = res[1]
 		r["_off"] = off
 		r["_ov"] = ov
-		var pos := base_pos + off
+		var info: Dictionary = st["info"]
+		var bob := _bob_delta(info["to"]) if resting else _bob_delta(info["from"]).lerp(_bob_delta(info["to"]), float(st["s"]))
+		var pos := base_pos + off + bob
 		var vel := base_vel + ov
 		# Rollio dall'accelerazione laterale rispetto alla direzione di volo.
 		var accel := (vel - (r["_prev_vel"] as Vector3)) / dt
@@ -144,16 +174,15 @@ func step(dt: float) -> void:
 		r["_pos"] = pos
 		r["_resting"] = resting
 		var dist := pos.distance_to(ppos) if ppos.is_finite() else INF
-		if npc == null and dist < MODEL_SPAWN_M:
+		if npc == null and dist < MODEL_SPAWN_M and builds < MAX_BUILDS_PER_STEP:
 			npc = _spawn_npc(r)
-		elif npc != null and dist > MODEL_FREE_M:
-			_npcs.erase(idx)
-			# Fuori dalla scena subito (niente doppioni nello stesso frame), liberato a fine frame.
-			remove_child(npc)
-			npc.queue_free()
-			npc = null
-		if npc != null:
-			var info: Dictionary = st["info"]
+			builds += 1
+		elif npc != null and npc.visible and dist > MODEL_FREE_M:
+			npc.visible = false
+			npc.call("set_collision_active", false)
+		elif npc != null and not npc.visible and dist < MODEL_SPAWN_M:
+			npc.visible = true
+		if npc != null and npc.visible:
 			var face: Vector3 = (info["to"] as Dictionary).get("dock_fwd", Vector3.RIGHT)
 			npc.call("apply_state", pos, vel, float(r["_bank"]), dt, resting, face)
 			npc.call("set_collision_active", flying and not resting and dist < COLLISION_RADIUS_M)
@@ -262,8 +291,12 @@ static func _horizontal_side(dir: Vector3) -> Vector3:
 static func rest_spot(hab: Dictionary, npc_index: int) -> Vector3:
 	var dock: Vector3 = hab.get("dock_pos", Vector3.ZERO)
 	var fwd: Vector3 = hab.get("dock_fwd", Vector3.RIGHT)
-	var sign := 1.0 if posmod(npc_index, 2) == 0 else -1.0
-	return dock + _horizontal_side(fwd) * REST_SIDE_OFFSET_M * sign + Vector3.UP * REST_UP_M
+	var fwd_h := Vector3(fwd.x, 0.0, fwd.z)
+	fwd_h = fwd_h.normalized() if fwd_h.is_finite() and fwd_h.length_squared() > 0.0001 else Vector3.RIGHT
+	var slot := posmod(npc_index, REST_SLOTS)
+	var sign := 1.0 if slot % 2 == 0 else -1.0
+	var along := (float(slot / 2) - float(REST_SLOTS / 2 - 1) * 0.5) * REST_SLOT_STEP_M
+	return dock + _horizontal_side(fwd) * REST_SIDE_OFFSET_M * sign + fwd_h * along + Vector3.UP * REST_UP_M
 
 
 static func leg_point(a: Vector3, a_out: Vector3, b: Vector3, b_out: Vector3, s: float, sway: float) -> Vector3:
@@ -312,6 +345,7 @@ static func _s_at_distance(table: PackedFloat32Array, d: float) -> float:
 
 ## Geometria e tempi della tappa leg dell'NPC record.
 static func leg_info(record: Dictionary, classes: Dictionary, leg: int) -> Dictionary:
+	leg_info_calls += 1
 	var idx := int(record.get("index", 0))
 	var group := str(record.get("group", "high"))
 	var ends := leg_endpoints(group, classes, idx, leg)
@@ -342,13 +376,19 @@ static func state_at(record: Dictionary, classes: Dictionary, t: float) -> Dicti
 	var idx := int(record.get("index", 0))
 	var leg := 0
 	var start := 0.0
-	var info := leg_info(record, classes, 0)
-	var t_eff := time + weyl(idx) * (float(info["flight_s"]) + float(info["rest_s"]))
-	if record.has("_leg") and float(record.get("_leg_start", 0.0)) <= t_eff:
+	# Sfasamento iniziale (NPC sparsi lungo il ciclo): calcolato una volta e memorizzato.
+	var info: Dictionary = {}
+	if not record.has("_phase_s"):
+		info = leg_info(record, classes, 0)
+		record["_phase_s"] = weyl(idx) * (float(info["flight_s"]) + float(info["rest_s"]))
+	var t_eff := time + float(record["_phase_s"])
+	var cached: Variant = record.get("_info")
+	if record.has("_leg") and float(record.get("_leg_start", 0.0)) <= t_eff and cached is Dictionary:
 		leg = int(record["_leg"])
 		start = float(record["_leg_start"])
-		var cached: Variant = record.get("_info")
-		info = cached if cached is Dictionary else leg_info(record, classes, leg)
+		info = cached
+	elif info.is_empty():
+		info = leg_info(record, classes, 0)
 	var guard := 0
 	while t_eff >= start + float(info["flight_s"]) + float(info["rest_s"]) and guard < MAX_LEGS:
 		start += float(info["flight_s"]) + float(info["rest_s"])
@@ -360,13 +400,15 @@ static func state_at(record: Dictionary, classes: Dictionary, t: float) -> Dicti
 	record["_info"] = info
 	var local_t := t_eff - start
 	if local_t >= float(info["flight_s"]):
-		return {"pos": info["b"], "vel": Vector3.ZERO, "resting": true, "leg": leg, "info": info}
+		return {"pos": info["b"], "vel": Vector3.ZERO, "resting": true, "leg": leg, "info": info,
+			"local_t": local_t, "flight_s": info["flight_s"], "s": 1.0}
 	var pos := _point_on_leg(info, local_t)
 	var ahead := _point_on_leg(info, local_t + VEL_SAMPLE_S)
 	var vel := (ahead - pos) / VEL_SAMPLE_S
 	if local_t + VEL_SAMPLE_S > float(info["flight_s"]):
 		vel = (pos - _point_on_leg(info, maxf(local_t - VEL_SAMPLE_S, 0.0))) / VEL_SAMPLE_S
-	return {"pos": pos, "vel": vel, "resting": false, "leg": leg, "info": info}
+	return {"pos": pos, "vel": vel, "resting": false, "leg": leg, "info": info,
+		"local_t": local_t, "flight_s": info["flight_s"], "s": clampf(local_t / maxf(float(info["flight_s"]), 0.001), 0.0, 1.0)}
 
 
 ## Spostamento desiderato per schivare il giocatore (Vector3.ZERO se non c'e' minaccia).
