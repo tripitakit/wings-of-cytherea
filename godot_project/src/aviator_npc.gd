@@ -386,30 +386,43 @@ func _flex_wings(speed: float, dt: float) -> void:
 
 
 func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bool, face: Vector3, thrust: float = 0.0) -> void:
-	_vel = vel if vel.is_finite() else Vector3.ZERO
-	var step := dt if (not is_nan(dt) and not is_inf(dt)) else 0.0
-	stagger_s = maxf(stagger_s - step, 0.0)
-	_phase += step
-	if pos.is_finite():
-		position = pos
-	var dir := _vel
+	var dir := vel if vel.is_finite() else Vector3.ZERO
 	if resting or dir.length() < 0.5:
 		dir = Vector3(face.x, 0.0, face.z)
 	if not dir.is_finite() or dir.length_squared() < 0.0001:
 		dir = Vector3.FORWARD
 	dir = dir.normalized()
 	var up := Vector3.UP if absf(dir.y) < 0.98 else Vector3.BACK
-	var b := Basis.looking_at(dir, up)
 	var roll := 0.0 if resting else clampf(bank if not is_nan(bank) else 0.0, -1.2, 1.2)
+	apply_flight(pos, vel, Basis.looking_at(dir, up) * Basis(Vector3.FORWARD, roll), dt, resting, face, thrust)
+
+
+## Stato simulato dal pilota NPC: assetto reale (attitude) e spinta reale. In sosta l'NPC sta
+## in piedi rivolto verso face; il barcollamento dopo un urto si somma all'assetto.
+func apply_flight(pos: Vector3, vel: Vector3, attitude: Basis, dt: float, resting: bool, face: Vector3, thrust: float) -> void:
+	_vel = vel if vel.is_finite() else Vector3.ZERO
+	var step := dt if (not is_nan(dt) and not is_inf(dt)) else 0.0
+	stagger_s = maxf(stagger_s - step, 0.0)
+	_phase += step
+	if pos.is_finite():
+		position = pos
+	var b := attitude
+	if resting or not (b.x.is_finite() and b.y.is_finite() and b.z.is_finite()) or absf(b.determinant()) < 0.0001:
+		var f := Vector3(face.x, 0.0, face.z)
+		if not f.is_finite() or f.length_squared() < 0.0001:
+			f = Vector3.FORWARD
+		b = Basis.looking_at(f.normalized(), Vector3.UP)
+	b = b.orthonormalized()
+	var roll := 0.0
 	var pitch_wobble := 0.0
 	if stagger_s > 0.0:
 		var k := stagger_s / AviatorTrafficScript.STAGGER_S
-		roll += sin(_phase * TAU * STAGGER_WOBBLE_HZ) * STAGGER_WOBBLE_RAD * k
+		roll = sin(_phase * TAU * STAGGER_WOBBLE_HZ) * STAGGER_WOBBLE_RAD * k
 		pitch_wobble = cos(_phase * TAU * STAGGER_WOBBLE_HZ * 0.7) * STAGGER_WOBBLE_RAD * 0.6 * k
 	basis = b * Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch_wobble)
 	_pose_rig(resting, step)
 	if is_near:
-		_update_engine(0.0 if resting else thrust)
+		_update_engine(0.0 if resting else (thrust if is_finite(thrust) else 0.0))
 		if not resting and _stand_k <= 0.0:
 			_flex_wings(_vel.length(), step)
 

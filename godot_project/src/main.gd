@@ -97,7 +97,7 @@ func _ready() -> void:
 	aviator_traffic = AviatorTrafficScript.new()
 	aviator_traffic.name = "AviatorTraffic"
 	add_child(aviator_traffic)
-	aviator_traffic.setup(stations, player)
+	aviator_traffic.setup(stations, player, atmosphere, weather)
 
 	visuals.call("setup", atmosphere, player)
 	visuals.call("setup_weather", weather.cells)

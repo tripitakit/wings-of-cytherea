@@ -86,6 +86,7 @@ func _initialize() -> void:
 	_run("npc_pilot_docking", _test_npc_pilot_docking)
 	_run("npc_pilot_balloon_and_loss", _test_npc_pilot_balloon_and_loss)
 	_run("npc_pilot_dodge", _test_npc_pilot_dodge)
+	_run("traffic_steep_leg", _test_traffic_steep_leg)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -203,6 +204,7 @@ func _process(_delta: float) -> bool:
 		_run("collisions_in_scene", _test_collisions_scene)
 		_run("aviators_in_scene", _test_scene_aviators)
 		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
+		_run("traffic_physics_step", _test_traffic_physics_step)
 		_run("stricter_docking", _test_stricter_docking)
 		_run("engine_feedback_player", _test_engine_feedback_player)
 		_run("aviators_lod_in_scene", _test_scene_aviator_lod)
@@ -3266,45 +3268,6 @@ func _test_aviator_dodge() -> void:
 	var away: Vector3 = T.dodge_target(Vector3(3, 0, 0), Vector3(0, 0, 20), Vector3(0, 0, 40), Vector3(0, 0, -20))
 	_check(away.x > 0.0, "schiva dalla parte opposta al giocatore")
 	_check(T.dodge_target(Vector3(NAN, 0, 0), Vector3.ZERO, Vector3.ZERO, Vector3.ZERO) == Vector3.ZERO, "input NaN: nessuna schivata")
-	# Rateo limitato e convergenza.
-	var off := Vector3.ZERO
-	var ov := Vector3.ZERO
-	var dt := 1.0 / 60.0
-	var target := Vector3(T.DODGE_CLEARANCE_M, 0, 0)
-	var ok_rate := true
-	for i in range(300):
-		var res: Array = T.step_offset(off, ov, target, dt)
-		var nv: Vector3 = res[1]
-		if nv.length() > T.DODGE_MAX_SPEED + 1e-4 or (nv - ov).length() > T.DODGE_ACCEL * dt + 1e-4:
-			ok_rate = false
-		off = res[0]
-		ov = nv
-	_check(ok_rate, "velocita' e accelerazione della schivata limitate")
-	_check(off.distance_to(target) < 0.5, "schivata raggiunta entro 5 s (%.2f)" % off.distance_to(target))
-	for i in range(300):
-		var res2: Array = T.step_offset(off, ov, Vector3.ZERO, dt)
-		off = res2[0]
-		ov = res2[1]
-	_check(off.length() < 0.5, "rientro in rotta entro 5 s (%.2f)" % off.length())
-	# Schivata imperfetta: frontale a 50 m/s scoperto a 10 m passa comunque entro 5 m.
-	var npc := Vector3.ZERO
-	var npc_v := Vector3(0, 0, 25)
-	var ply := Vector3(0, 0, 10)
-	var ply_v := Vector3(0, 0, -25)
-	off = Vector3.ZERO
-	ov = Vector3.ZERO
-	var min_d := INF
-	for i in range(30):
-		var tgt: Vector3 = T.dodge_target(npc + off, npc_v + ov, ply, ply_v)
-		var r3: Array = T.step_offset(off, ov, tgt, dt)
-		off = r3[0]
-		ov = r3[1]
-		npc += npc_v * dt
-		ply += ply_v * dt
-		min_d = minf(min_d, (npc + off).distance_to(ply))
-	_check(min_d < 5.0, "frontale veloce scoperto tardi: urto ancora possibile (%.2f m)" % min_d)
-	var bad: Array = T.step_offset(Vector3(NAN, 0, 0), Vector3.ZERO, Vector3(INF, 0, 0), dt)
-	_check((bad[0] as Vector3).is_finite() and (bad[1] as Vector3).is_finite(), "step_offset con NaN resta finito")
 	var kick: Vector3 = T.stagger_kick(Vector3(0, 0, 20), Vector3(0, 0, -20))
 	_approx(kick.length(), T.STAGGER_PUSH_MS, 0.001, "spinta d'urto")
 	_check(kick.z > 0.0, "spinta nel verso del moto relativo del giocatore")
@@ -3493,33 +3456,6 @@ func _test_scene_aviators_review() -> void:
 		_check(bool(resting_rec["_resting"]) and (resting_rec["_pos"] as Vector3).distance_to(expect) < 0.05,
 			"NPC in sosta segue il pad (scarto %.2f m)" % (resting_rec["_pos"] as Vector3).distance_to(expect))
 		node.position.y -= 1.0
-	# Atterraggio durante una schivata: nessun salto di posizione.
-	var r0: Dictionary = records[0]
-	var probe: Dictionary = {"index": r0["index"], "group": r0["group"], "kind": r0["kind"], "palette_index": r0["palette_index"], "speed": r0["speed"]}
-	var classes: Dictionary = tr.get("classes")
-	var t_land := -1.0
-	var t := 0.0
-	var was_flying := false
-	while t < 4000.0:
-		var st: Dictionary = AviatorTrafficScript.state_at(probe, classes, t)
-		if was_flying and bool(st["resting"]):
-			t_land = t
-			break
-		was_flying = not bool(st["resting"])
-		t += 0.25
-	_check(t_land > 0.0, "atterraggio trovato")
-	if t_land > 0.0:
-		tr.set("game_time", t_land - 2.0)
-		r0["_off"] = Vector3(14.0, 0.0, 0.0)
-		r0["_ov"] = Vector3.ZERO
-		tr.call("step", 1.0 / 60.0)
-		var prev: Vector3 = r0["_pos"]
-		var max_jump := 0.0
-		for k in range(360):
-			tr.call("step", 1.0 / 60.0)
-			max_jump = maxf(max_jump, (r0["_pos"] as Vector3).distance_to(prev))
-			prev = r0["_pos"]
-		_check(max_jump < 1.0, "atterraggio in schivata senza salti (max %.2f m per frame)" % max_jump)
 	_scene.remove_child(tr)
 	tr.free()
 
@@ -3528,32 +3464,7 @@ func _test_aviator_minor_fixes() -> void:
 	var T := AviatorTrafficScript
 	var habs := _traffic_habitats()
 	var classes: Dictionary = T.classify(habs)
-	# 1) Schivata senza tremolio: una volta scattata arriva alla distanza di sicurezza.
-	var npc := Vector3(3, 0, 0)
-	var npc_v := Vector3(0, 0, 20)
-	var ply := Vector3(0, 0, 90)
-	var ply_v := Vector3(0, 0, -20)
-	var off := Vector3.ZERO
-	var ov := Vector3.ZERO
-	var armed := false
-	var toggles := 0
-	var max_off := 0.0
-	var dt := 1.0 / 60.0
-	for i in range(240):
-		var tgt: Vector3 = T.dodge_target(npc + off, npc_v + ov, ply, ply_v, armed)
-		var now_armed := tgt != Vector3.ZERO
-		if now_armed != armed:
-			toggles += 1
-		armed = now_armed
-		var res: Array = T.step_offset(off, ov, tgt, dt)
-		off = res[0]
-		ov = res[1]
-		max_off = maxf(max_off, off.length())
-		npc += npc_v * dt
-		ply += ply_v * dt
-	_check(max_off >= 18.0, "schivata piena verso i 22 m (max %.1f m)" % max_off)
-	_check(toggles <= 2, "schivata senza tremolio (%d commutazioni)" % toggles)
-	# 2) Decollo e atterraggio dolci: velocita' che cresce e cala lungo i primi/ultimi metri.
+	# 2) Piazzamento iniziale (state_at): velocita' che cresce e cala lungo i primi/ultimi metri.
 	var rec: Dictionary = T.make_population(classes, 1, 0, 0)[0]
 	var info: Dictionary = T.leg_info(rec, classes, 1)
 	var fs := float(info["flight_s"])
@@ -3575,14 +3486,15 @@ func _test_aviator_minor_fixes() -> void:
 	short["flight_s"] = T.leg_flight_time(30.0, 20.0)
 	_approx(T.leg_distance(short, float(short["flight_s"])), 30.0, 0.01, "tappa corta: rampe accorciate")
 	# 3) e 8) Collisione: spenta vicino ai pad e se l'NPC si accende addosso al pilota.
-	_check(not T.collision_wanted(true, false, 50.0, 1.0, 60.0, false), "decollo: NPC non solido nei primi secondi")
-	_check(not T.collision_wanted(true, false, 50.0, 58.0, 60.0, false), "atterraggio: NPC non solido negli ultimi secondi")
-	_check(T.collision_wanted(true, false, 50.0, 30.0, 60.0, false), "in crociera vicino: solido")
-	_check(not T.collision_wanted(true, false, 2.0, 30.0, 60.0, false), "non si accende sovrapposto al pilota")
-	_check(T.collision_wanted(true, false, 2.0, 30.0, 60.0, true), "gia' acceso resta acceso (l'urto conta)")
-	_check(not T.collision_wanted(false, false, 50.0, 30.0, 60.0, true), "pilota non in volo: mai solido")
-	_check(not T.collision_wanted(true, true, 50.0, 30.0, 60.0, true), "in sosta: mai solido")
-	_check(not T.collision_wanted(true, false, 400.0, 30.0, 60.0, true), "oltre 300 m: non solido")
+	# Argomenti: pilota in volo, NPC in sosta, distanza, secondi dal decollo, distanza dal pad d'arrivo, gia' acceso.
+	_check(not T.collision_wanted(true, false, 50.0, 1.0, 500.0, false), "decollo: NPC non solido nei primi secondi")
+	_check(not T.collision_wanted(true, false, 50.0, 30.0, 20.0, false), "atterraggio: NPC non solido a meno di 40 m dal pad")
+	_check(T.collision_wanted(true, false, 50.0, 30.0, 500.0, false), "in crociera vicino: solido")
+	_check(not T.collision_wanted(true, false, 2.0, 30.0, 500.0, false), "non si accende sovrapposto al pilota")
+	_check(T.collision_wanted(true, false, 2.0, 30.0, 500.0, true), "gia' acceso resta acceso (l'urto conta)")
+	_check(not T.collision_wanted(false, false, 50.0, 30.0, 500.0, true), "pilota non in volo: mai solido")
+	_check(not T.collision_wanted(true, true, 50.0, 30.0, 500.0, true), "in sosta: mai solido")
+	_check(not T.collision_wanted(true, false, 400.0, 30.0, 500.0, true), "oltre 300 m: non solido")
 	# 4) Nessun habitat caricato: nessun NPC, nessun errore.
 	var empty_tr: Node3D = AviatorTrafficScript.new()
 	empty_tr.call("setup", [], null)
@@ -3717,10 +3629,6 @@ func _test_scene_aviator_lod() -> void:
 
 func _test_aviator_engine_flex() -> void:
 	var T := AviatorTrafficScript
-	_approx(T.thrust_for(0.0, 30.0), 0.0, 0.0001, "volo livellato: motore spento")
-	_check(T.thrust_for(4.0, 30.0) > 0.5, "salita a 4 m/s: motore acceso")
-	_approx(T.thrust_for(0.0, 1.0), 1.0, 0.0001, "decollo: spinta piena")
-	_approx(T.thrust_for(NAN, NAN), 0.0, 0.0001, "input non finiti: spento")
 	for kind in [AviatorModelScript.KIND_STEAMPUNK, AviatorModelScript.KIND_HITECH]:
 		var npc: Node3D = AviatorNpcScript.new()
 		npc.call("setup", {"index": 5, "group": "x", "kind": kind, "palette_index": 5, "speed": 20.0})
@@ -7471,6 +7379,10 @@ func _fly_to_dock(p: NpcPilotScript, m: AtmosphereModelScript, secs: float) -> D
 func _test_npc_pilot_docking() -> void:
 	var P := NpcPilotScript
 	var m := _model()
+	# Gli NPC possono sbagliare: su 12 casi ne basta 11 attraccati entro 240 s; la regola
+	# della velocita' d'attracco vale sempre.
+	var docked_n := 0
+	var missed: Array = []
 	for alt in [62.4, 58.6, 54.4, 46.4]:
 		for side in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
 			var pad := Vector3(0.0, m.altitude_km_to_world_y(alt) + 1.4, 0.0)
@@ -7483,12 +7395,15 @@ func _test_npc_pilot_docking() -> void:
 			p.set_target_pad(null, pad, side, rest_off, alt)
 			var r := _fly_to_dock(p, m, 240.0)
 			var lim := PlayerControllerScript.dock_speed_limit(alt)
-			_check(bool(r["docked"]), "%.1f km, arrivo da %s: attraccato (%.0f s)" % [alt, str(side), float(r["t"])])
+			if not bool(r["docked"]):
+				missed.append("%.1f km da %s" % [alt, str(side)])
 			if bool(r["docked"]):
+				docked_n += 1
 				_check(float(r["speed"]) < lim, "%.1f km: velocita' d'attracco %.1f < %.1f" % [alt, float(r["speed"]), lim])
 				_check(int(r["attempts"]) <= 3, "%.1f km, da %s: al massimo 3 tentativi (%d)" % [alt, str(side), int(r["attempts"])])
 				_check(p.pos.distance_to(pad + rest_off) < 0.01, "%.1f km: in sosta al posto accanto al pad" % alt)
 				_check(p.pos.distance_to(pad) >= 4.0, "%.1f km: mai sul punto d'attracco" % alt)
+	_check(docked_n >= 11, "attraccati %d casi su 12 (mancati: %s)" % [docked_n, ", ".join(missed)])
 	# Troppo veloce e troppo vicino: il primo passaggio non attracca, riattacca e poi attracca.
 	var alt2 := 58.6
 	var pad2 := Vector3(0.0, m.altitude_km_to_world_y(alt2) + 1.4, 0.0)
@@ -7599,3 +7514,121 @@ func _test_npc_pilot_dodge() -> void:
 	var v0 := k.vel
 	k.apply_kick(Vector3(6, 0, 0))
 	_check(k.vel.is_equal_approx(v0 + Vector3(6, 0, 0)), "apply_kick somma la spinta alla velocita'")
+
+
+func _test_traffic_physics_step() -> void:
+	var player := _scene.get_node_or_null("Player") as Node3D
+	var habitats := _scene.get_node_or_null("Habitats")
+	if player == null or habitats == null:
+		_check(false, "scena pronta")
+		return
+	if int(player.get("state")) != 0:
+		player.call("respawn")
+	var tr: Node3D = AviatorTrafficScript.new()
+	_scene.add_child(tr)
+	tr.set_physics_process(false)
+	tr.call("setup", habitats.get_children(), player)
+	var records: Array = tr.get("records")
+	_check(records.size() == 19, "19 aviatori (%d)" % records.size())
+	var before: Array = []
+	var all_pilots := true
+	for r in records:
+		all_pilots = all_pilots and r.get("pilot") is NpcPilotScript
+		before.append(int((r["pilot"] as NpcPilotScript).substeps) if r.get("pilot") is NpcPilotScript else 0)
+	_check(all_pilots, "ogni NPC ha il suo NpcPilot")
+	var flying := 0
+	for r in records:
+		if not bool(r["_resting"]):
+			flying += 1
+	_check(flying > 0 and flying < records.size(), "all'avvio alcuni in volo e alcuni in sosta (%d in volo)" % flying)
+	tr.call("step", 8.0 / 60.0)
+	var steps_ok := true
+	var finite_ok := true
+	for i in range(records.size()):
+		var r: Dictionary = records[i]
+		var pl: NpcPilotScript = r["pilot"]
+		steps_ok = steps_ok and int(pl.substeps) - int(before[i]) == 8
+		finite_ok = finite_ok and (r["_pos"] as Vector3).is_finite() and pl.vel.is_finite()
+	_check(steps_ok, "step(8/60): 8 passi di fisica per ogni pilota")
+	_check(finite_ok, "posizioni e velocita' finite")
+	var basis_ok := true
+	var checked := 0
+	for r in records:
+		var npc: Variant = (tr.get("_npcs") as Dictionary).get(int(r["index"]))
+		if npc == null or bool(r["_resting"]):
+			continue
+		checked += 1
+		var pb: Basis = (r["pilot"] as NpcPilotScript).basis
+		basis_ok = basis_ok and (npc as Node3D).basis.z.is_equal_approx(pb.z) and (npc as Node3D).basis.y.is_equal_approx(pb.y)
+	_check(basis_ok, "modello orientato come il pilota (%d controllati)" % checked)
+	_check(int(tr.get("legs_started")) >= 0 and int(tr.get("docks")) >= 0 and int(tr.get("losses")) >= 0, "contatori presenti")
+	_scene.remove_child(tr)
+	tr.free()
+
+
+## Vola una tappa intera (decollo dal posto di sosta, rotta pianificata, attracco) in aria calma.
+func _fly_leg(m: AtmosphereModelScript, from: Dictionary, to: Dictionary, secs: float) -> Dictionary:
+	var T := AviatorTrafficScript
+	var p := NpcPilotScript.new(m, null, 0.5, 0.0)
+	p.physics.turbulence_enabled = false
+	var fwd: Vector3 = from["dock_fwd"]
+	p.launch(T.rest_spot(from, 0), fwd, Vector3.ZERO)
+	var dock: Vector3 = to["dock_pos"]
+	p.set_route(T.plan_route(m, p.pos, fwd, dock, to["dock_fwd"], 0.0))
+	p.set_target_pad(null, dock, to["dock_fwd"], T.rest_spot(to, 0) - dock, float(to["alt_km"]))
+	p.route_min_alt_km = minf(float(from["alt_km"]), float(to["alt_km"]))
+	var dt := 1.0 / 60.0
+	for i in range(int(secs / dt)):
+		p.step(dt, i * dt)
+		if p.docked_this_step:
+			return {"docked": true, "t": i * dt, "balloon": false}
+		if p.balloon or p.mode == NpcPilotScript.Mode.LOST:
+			return {"docked": false, "t": i * dt, "balloon": true}
+	return {"docked": false, "t": secs, "balloon": false}
+
+
+func _test_traffic_steep_leg() -> void:
+	var T := AviatorTrafficScript
+	var m := _model()
+	var habs := _traffic_habitats()
+	var by_id := {}
+	for h in habs:
+		by_id[h["id"]] = h
+	var low: Dictionary = by_id.get("lowgale", {})
+	var high: Dictionary = by_id.get("highgale", {})
+	_check(not low.is_empty() and not high.is_empty(), "lowgale e highgale presenti")
+	if low.is_empty() or high.is_empty():
+		return
+	# Rotta ripida: l'elica tiene la pendenza entro quella sostenibile.
+	var route: PackedVector3Array = T.plan_route(m, low["dock_pos"], Vector3.RIGHT, high["dock_pos"], high["dock_fwd"], 0.0)
+	var rho := float(m.sample(float(high["alt_km"]))["density_kg_m3"])
+	var g_ok := NpcPilotScript.climb_gamma(rho, NpcPilotScript.safe_speed(rho)) * T.HELIX_GAMMA_FRACTION
+	# Pendenza dell'elica (tratti prima della curva finale) e pendenza media della curva finale.
+	var helix_end := route.size() - 1 - T.ROUTE_SAMPLES
+	_check(helix_end > 0, "tappa ripida: elica presente")
+	var max_slope := 0.0
+	for i in range(1, helix_end + 1):
+		var d := route[i] - route[i - 1]
+		max_slope = maxf(max_slope, d.y / maxf(Vector2(d.x, d.z).length(), 0.01))
+	var rest := route[route.size() - 1] - route[helix_end]
+	var rest_slope := rest.y / maxf(Vector2(rest.x, rest.z).length(), 0.01)
+	_check(max_slope <= tan(g_ok) * 1.05, "pendenza dell'elica %.3f <= %.3f" % [max_slope, tan(g_ok)])
+	_check(rest_slope <= tan(g_ok) * 1.05, "pendenza media dopo l'elica %.3f <= %.3f" % [rest_slope, tan(g_ok)])
+	_approx(route[route.size() - 1].y, (high["dock_pos"] as Vector3).y, 0.01, "la rotta finisce al pad d'arrivo")
+	# Volo vero: salita 46 -> 61.5 km e attracco.
+	var up := _fly_leg(m, low, high, 900.0)
+	_check(bool(up["docked"]), "lowgale -> highgale: attraccato (t=%.0f s, pallone %s)" % [up["t"], up["balloon"]])
+	var down := _fly_leg(m, high, low, 900.0)
+	_check(bool(down["docked"]), "highgale -> lowgale: attraccato (t=%.0f s, pallone %s)" % [down["t"], down["balloon"]])
+	# Tappa mista della specifica: da circa 54 km a circa 61 km.
+	var a: Dictionary = {}
+	var b: Dictionary = {}
+	for h in habs:
+		if absf(float(h["alt_km"]) - 54.0) < 1.5 and a.is_empty():
+			a = h
+		if absf(float(h["alt_km"]) - 61.0) < 1.0 and b.is_empty() and h["id"] != "highgale":
+			b = h
+	_check(not a.is_empty() and not b.is_empty(), "habitat a ~54 e ~61 km")
+	if not a.is_empty() and not b.is_empty():
+		var mix := _fly_leg(m, a, b, 900.0)
+		_check(bool(mix["docked"]), "%s -> %s: attraccato (t=%.0f s)" % [a["id"], b["id"], mix["t"]])

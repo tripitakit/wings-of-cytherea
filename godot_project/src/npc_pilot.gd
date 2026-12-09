@@ -76,10 +76,12 @@ const ZOOM_SAMPLE_S: float = 0.1
 ## Ritardo dei comandi usato nel piano (pilota di abilita' media).
 const PLAN_LAG_S: float = 0.375
 ## Tratto livellato prima della richiamata e tolleranze d'ingresso (m, rad).
-const LEVEL_RUN_M: float = 250.0
+const LEVEL_RUN_M: float = 350.0
 ## Pendenza in meno (rad) per ogni frazione di velocita' mancante, in salita.
-const K_ENERGY_GAMMA: float = 1.0
+const K_ENERGY_GAMMA: float = 0.5
 const LEVEL_RUN_MIN_M: float = 120.0
+## Velocita' prudente (x stallo) da cui si calcola la picchiata prima della richiamata.
+const DIVE_REF_FACTOR: float = 1.15
 ## Linea d'arrivo: distanza laterale per considerarsi allineati e tratto di raccordo.
 const ON_LINE_M: float = 40.0
 const JOIN_M: float = 300.0
@@ -405,7 +407,9 @@ func _fly_towards(target: Vector3, atmo: Dictionary, flow: Vector3, v_target: fl
 	var v_guard := minf(v_target, stall_speed(rho) * lerpf(1.45, 1.25, skill))
 	gamma_des -= K_SPEED_GAMMA * maxf(v_guard - airspeed, 0.0) / v_guard
 	# Salita solo con la spinta in eccesso: oltre si scambia velocita' per quota e si oscilla.
-	var gamma_cap := hold_gamma(rho, airspeed) * 0.8 + K_ENERGY_GAMMA * (airspeed - v_target) / maxf(v_target, 1.0)
+	# Velocita' di riferimento: mai oltre quella di crociera (v0 della richiamata si prende in picchiata).
+	var v_ref := minf(v_target, _target_speed(atmo))
+	var gamma_cap := hold_gamma(rho, airspeed) * 0.8 + K_ENERGY_GAMMA * (airspeed - v_ref) / maxf(v_ref, 1.0)
 	gamma_des = minf(gamma_des, maxf(gamma_cap, 0.0))
 	gamma_des = clampf(gamma_des, GAMMA_MIN_RAD, GAMMA_MAX_RAD)
 	var gamma := asin(clampf(v_air.y / airspeed, -1.0, 1.0))
@@ -479,7 +483,7 @@ func begin_approach() -> void:
 	_zoom_entry = pad - zoom_displacement(_zoom, _zoom_heading, wind, float(_zoom["t_mid"]))
 	var rho := float(atmo_pad["density_kg_m3"])
 	# Velocita' di riferimento prudente: quella tipica dopo una virata, non quella attuale.
-	var v_now := minf((vel - wind).length(), stall_speed(rho) * 1.3)
+	var v_now := minf((vel - wind).length(), stall_speed(rho) * DIVE_REF_FACTOR)
 	var dive := maxf(0.0, (v0 * v0 - v_now * v_now) / (2.0 * FlightPhysicsScript.VENUS_GRAVITY)) * 1.3
 	var dive_run := clampf(dive / 0.25, 60.0, FINAL_STRAIGHT_M)
 	var heading := _flat(vel) if Vector2(vel.x, vel.z).length() > 1.0 else _flat(-basis.z)
