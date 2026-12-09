@@ -216,18 +216,9 @@ func _process_flying(delta: float, alt: float) -> void:
 	_pitch_input = Input.get_axis("pitch_down", "pitch_up") * ctrl_scale
 	_roll_input = Input.get_axis("roll_left", "roll_right") * ctrl_scale
 
-	# Assetto: beccheggio e rollio locali, virata indotta dall'inclinazione.
-	rotate_object_local(Vector3.RIGHT, _pitch_input * pitch_rate * delta)
-	rotate_object_local(Vector3.FORWARD, _roll_input * roll_rate * delta)
-	# Stallo aerodinamico: coppia di recupero che abbassa il muso per riprendere velocita'.
-	if bool(last_flight.get("is_stalled_aoa", false)) and not balloon_active:
-		if (-global_transform.basis.z).y > STALL_RECOVERY_NOSE_Y:
-			rotate_object_local(Vector3.RIGHT, -STALL_RECOVERY_PITCH_RATE * delta)
-	var right := global_transform.basis.x
-	rotate(Vector3.UP, right.y * yaw_from_bank * delta)
-	if absf(_roll_input) < 0.1:
-		rotate_object_local(Vector3.FORWARD, right.y * auto_level_rate * ctrl_scale * delta)
-	transform.basis = transform.basis.orthonormalized()
+	transform.basis = step_attitude(transform.basis, _pitch_input, _roll_input,
+		bool(last_flight.get("is_stalled_aoa", false)), balloon_active, ctrl_scale, delta,
+		pitch_rate, roll_rate, yaw_from_bank, auto_level_rate)
 
 	thrust_ratio = effective_thrust_ratio(throttle_preset, Input.get_action_strength("thrust"), suit.can_use_thrust()) * suit.engine_health_ratio()
 
@@ -557,6 +548,29 @@ static func relative_approach_speed(pilot_vel: Vector3, station: Node3D, air_dri
 			return (v - (drift as Vector3)).length()
 	var air := air_drift if air_drift.is_finite() else Vector3.ZERO
 	return (v - air).length()
+
+
+## Assetto di un passo, condiviso da pilota e aviatori NPC: beccheggio e rollio locali,
+## coppia di recupero in stallo (muso giu'), virata indotta dall'inclinazione, livellamento
+## automatico senza comando di rollio. Input non finiti valgono zero.
+static func step_attitude(b: Basis, pitch_in: float, roll_in: float, stalled_aoa: bool, balloon: bool,
+		ctrl_scale: float, dt: float, p_rate: float = 1.15, r_rate: float = 1.47,
+		yaw_bank: float = 1.1, level_rate: float = 0.7) -> Basis:
+	var h := 0.0 if (is_nan(dt) or is_inf(dt)) else dt
+	var p := 0.0 if (is_nan(pitch_in) or is_inf(pitch_in)) else pitch_in
+	var r := 0.0 if (is_nan(roll_in) or is_inf(roll_in)) else roll_in
+	var c := 1.0 if (is_nan(ctrl_scale) or is_inf(ctrl_scale)) else ctrl_scale
+	var out := b if (b.x.is_finite() and b.y.is_finite() and b.z.is_finite()) else Basis()
+	out = out * Basis(Vector3.RIGHT, p * p_rate * h)
+	out = out * Basis(Vector3.FORWARD, r * r_rate * h)
+	# Stallo aerodinamico: coppia di recupero che abbassa il muso per riprendere velocita'.
+	if stalled_aoa and not balloon and (-out.z).y > STALL_RECOVERY_NOSE_Y:
+		out = out * Basis(Vector3.RIGHT, -STALL_RECOVERY_PITCH_RATE * h)
+	var right_y := out.x.y
+	out = Basis(Vector3.UP, right_y * yaw_bank * h) * out
+	if absf(r) < 0.1:
+		out = out * Basis(Vector3.FORWARD, right_y * level_rate * c * h)
+	return out.orthonormalized()
 
 
 ## Soglia d'attracco per quota (km, m/s): fino a 49 km 8 m/s; sopra, l'aria rarefatta frena meno

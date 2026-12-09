@@ -79,6 +79,7 @@ func _initialize() -> void:
 	_run("dock_speed_limit_by_altitude", _test_dock_limit_by_altitude)
 	_run("dock_reachable_by_flare", _test_dock_reachable_flare)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
+	_run("attitude_step_shared", _test_attitude_step_shared)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7306,3 +7307,40 @@ func _test_mission_death_scene() -> void:
 	_reset_mission_state(player, missions)
 	player.call("respawn")
 	hud.call("update_mission_panel")
+
+
+## Riferimento: la sequenza d'assetto che il pilota eseguiva in linea in _process_flying.
+func _ref_attitude(n: Node3D, pitch_in: float, roll_in: float, stalled: bool, balloon: bool, ctrl: float, dt: float) -> void:
+	var P := PlayerControllerScript
+	n.rotate_object_local(Vector3.RIGHT, pitch_in * 1.15 * dt)
+	n.rotate_object_local(Vector3.FORWARD, roll_in * 1.47 * dt)
+	if stalled and not balloon:
+		if (-n.transform.basis.z).y > P.STALL_RECOVERY_NOSE_Y:
+			n.rotate_object_local(Vector3.RIGHT, -P.STALL_RECOVERY_PITCH_RATE * dt)
+	var right := n.transform.basis.x
+	n.rotate(Vector3.UP, right.y * 1.1 * dt)
+	if absf(roll_in) < 0.1:
+		n.rotate_object_local(Vector3.FORWARD, right.y * 0.7 * ctrl * dt)
+	n.transform.basis = n.transform.basis.orthonormalized()
+
+
+func _test_attitude_step_shared() -> void:
+	var P := PlayerControllerScript
+	var n := Node3D.new()
+	var b := Basis()
+	var dt := 1.0 / 60.0
+	var max_err := 0.0
+	for i in range(200):
+		var pitch_in := sin(i * 0.11)
+		var roll_in := 0.0 if i % 7 == 0 else cos(i * 0.07)
+		var stalled := i % 5 == 0
+		var balloon := i % 11 == 0
+		var ctrl := 0.35 if i > 150 else 1.0
+		_ref_attitude(n, pitch_in, roll_in, stalled, balloon, ctrl, dt)
+		b = P.step_attitude(b, pitch_in, roll_in, stalled, balloon, ctrl, dt)
+		for k in range(3):
+			max_err = maxf(max_err, (b[k] - n.transform.basis[k]).length())
+	_check(max_err < 1e-5, "step_attitude identico alla sequenza del pilota (errore %.9f)" % max_err)
+	var bad: Basis = P.step_attitude(Basis(), NAN, NAN, false, false, 1.0, NAN)
+	_check(bad.x.is_finite() and bad.y.is_finite() and bad.z.is_finite(), "input NaN: assetto finito")
+	n.free()
