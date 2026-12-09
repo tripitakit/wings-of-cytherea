@@ -14,8 +14,8 @@ signal pilot_exited_pad(station: Node3D, body: Node3D)
 const PAD_RADIUS: float = 10.0
 const PAD_THICKNESS: float = 1.0
 const DOCK_HEIGHT: float = 1.4
-const DOCK_ZONE_RADIUS: float = 15.0
-const DOCK_ZONE_HEIGHT: float = 12.0
+const DOCK_ZONE_RADIUS: float = 9.0
+const DOCK_ZONE_HEIGHT: float = 5.0
 const BOB_AMPLITUDE: float = 1.2
 const BOB_SPEED: float = 0.35
 ## Cilindro d'approccio sopra il pad: nessun collider strutturale puo' invaderlo.

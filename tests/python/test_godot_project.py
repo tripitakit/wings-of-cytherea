@@ -2144,7 +2144,7 @@ def test_crown_geometry(data, eco_c):
     assert "maxf(radius_m * 0.85, DOCK_ZONE_MIN_RADIUS)" in crown
     assert "dock_area.monitoring = true" in crown and "dock_area.monitorable = false" in crown
     c = gd_constants("src/floating_organism.gd")
-    assert (c["DOCK_ZONE_BELOW"], c["DOCK_ZONE_ABOVE"], c["DOCK_ZONE_MIN_RADIUS"]) == (1.0, 9.0, 6.5)
+    assert (c["DOCK_ZONE_BELOW"], c["DOCK_ZONE_ABOVE"], c["DOCK_ZONE_MIN_RADIUS"]) == (1.0, 5.0, 6.5)
     dome = func_body(text, "_add_dome")
     assert "dome.height = crown_top_y" in dome and "dome.is_hemisphere = true" in dome, "calotta con sommita' a crown_top_y"
     assert '"CrownRing"' in text and "_build_harvester" in text and "_build_wild_floater" in text
@@ -2332,8 +2332,9 @@ def test_player_relative_dock_speed_source():
     assert "_set_station_pilot_docked(station, false)" in func_body(text, "launch")
     for fn in ("_die", "respawn"):
         assert "_set_station_pilot_docked(current_station, false)" in func_body(text, fn), fn
-    # Esempio della SPEC: pilota a 20 m/s e floater a 8 m/s su +X -> 12 m/s < 18.
-    assert math.dist((20.0, 0.0, 0.0), (8.0, 0.0, 0.0)) == 12.0 < gd_constants("src/player_controller.gd")["DOCK_MAX_SPEED"]
+    # Pilota a 14 m/s e floater a 8 m/s su +X -> 6 m/s relativi < 8: attracco (12 m/s assoluti).
+    assert math.dist((14.0, 0.0, 0.0), (8.0, 0.0, 0.0)) == 6.0 < gd_constants("src/player_controller.gd")["DOCK_MAX_SPEED"]
+    assert "wants_dock" not in func_body(text, "_process_flying"), "attracco solo automatico, nessun tasto"
 
 
 # --- Quadranti della tuta e collisioni strutturali -----------------------------------
@@ -4355,7 +4356,7 @@ def test_hud_camera_mode_wiring():
     assert '"mode_changed"' in setup and "_on_camera_mode_changed" in setup
     cb = func_body(hud, "_on_camera_mode_changed")
     assert "visor_overlay.set_first_person_mode(mode == 1)" in cb
-    assert "SPACE/F dock/take off  V view  R respawn" in hud
+    assert "SPACE/F take off  V view  R respawn" in hud
 
 
 # --- Iterazione: acido -50%, danni alle ali e riparazione solo sugli habitat ---

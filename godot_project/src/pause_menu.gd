@@ -9,7 +9,7 @@ signal resume_requested
 const STATE_FLYING: int = 1
 ## Salto di posizione oltre il quale il campione non conta come distanza volata (respawn).
 const MAX_STEP_JUMP_M: float = 150.0
-const CONTROLS_TEXT: String = "W/S pitch   A/D roll   SHIFT thrust   B balloon\nSPACE/F dock/take off   TAB target   R respawn   ESC pause"
+const CONTROLS_TEXT: String = "W/S pitch   A/D roll   SHIFT thrust   B balloon\nSPACE/F take off   TAB target   R respawn   ESC pause"
 
 var is_paused_menu: bool = false
 var audio_ref: Node = null

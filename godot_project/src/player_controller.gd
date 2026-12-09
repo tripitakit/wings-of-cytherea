@@ -26,7 +26,7 @@ signal lightning_hit(result: Dictionary)
 signal collided(impact_speed: float, severity: float, obstacle_name: String)
 
 const SAFETY_FLOOR_ALT_KM: float = 39.5
-const DOCK_MAX_SPEED: float = 18.0
+const DOCK_MAX_SPEED: float = 8.0
 const LAUNCH_SPEED: float = 22.0
 const LAUNCH_LIFT: float = 3.5
 ## Stallo aerodinamico: il muso cala da solo (rad/s) finche' punta sopra questa soglia.
@@ -237,9 +237,9 @@ func _process_flying(delta: float, alt: float) -> void:
 	move_and_slide()
 
 	# Attracco prima degli urti: un atterraggio morbido nella zona pad non fa danni.
+	# Solo automatico (nessun tasto): zona stretta sopra il pad e velocita' relativa bassa.
 	if pad_zone_station != null:
-		var wants_dock := Input.is_action_just_pressed("dock_or_launch")
-		if wants_dock or (_dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station) < DOCK_MAX_SPEED):
+		if _dock_cooldown <= 0.0 and relative_approach_speed(pre_slide_vel, pad_zone_station) < DOCK_MAX_SPEED:
 			dock_at(pad_zone_station)
 			return
 	_resolve_collisions(pre_slide_vel)

@@ -184,6 +184,7 @@ func _process(_delta: float) -> bool:
 		_run("collisions_in_scene", _test_collisions_scene)
 		_run("aviators_in_scene", _test_scene_aviators)
 		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
+		_run("stricter_docking", _test_stricter_docking)
 		_run("primary_feathers_in_scene", _test_primary_feathers_scene)
 		_run("wing_no_vertical_spoilers", _test_wing_no_spoilers_scene)
 		_run("wing_3d_articulation_in_scene", _test_wing_articulation_scene)
@@ -2279,7 +2280,7 @@ func _test_ecosystem_scene_crowns() -> void:
 		var acyl := ashape.shape as CylinderShape3D
 		_check(ashape.position.y >= crown, "%s: DockArea centrata sulla sommita'" % o.name)
 		_approx(ashape.position.y - acyl.height * 0.5, crown - 1.0, 0.001, "%s: DockArea da corona - 1 m" % o.name)
-		_approx(ashape.position.y + acyl.height * 0.5, crown + 9.0, 0.001, "%s: DockArea fino a corona + 9 m" % o.name)
+		_approx(ashape.position.y + acyl.height * 0.5, crown + FloatingOrganismScript.DOCK_ZONE_ABOVE, 0.001, "%s: DockArea fino a corona + 5 m" % o.name)
 		_check(acyl.radius >= 6.5 and acyl.radius >= r * 0.85 - 0.001, "%s: DockArea comoda (%.1f m)" % [o.name, acyl.radius])
 		_check(area.monitoring and not area.monitorable, "%s: DockArea monitoring" % o.name)
 		_check(o.global_position.is_finite() and (o.call("get_drift_velocity") as Vector3).is_finite(), "%s: posizione e deriva finite" % o.name)
@@ -3527,6 +3528,35 @@ func _test_aviator_minor_fixes() -> void:
 	var st_w: Dictionary = T.state_at(warm, classes, 6000.0)
 	var st_c: Dictionary = T.state_at(T.make_population(classes, 1, 0, 0)[0], classes, 6000.0)
 	_check((st_w["pos"] as Vector3).is_equal_approx(st_c["pos"]), "cache delle destinazioni coerente col calcolo a freddo")
+
+
+func _test_stricter_docking() -> void:
+	_check(is_equal_approx(PlayerControllerScript.DOCK_MAX_SPEED, 8.0), "attracco sotto 8 m/s")
+	_check(is_equal_approx(HabitatStation.DOCK_ZONE_RADIUS, 9.0) and is_equal_approx(HabitatStation.DOCK_ZONE_HEIGHT, 5.0), "zona habitat 9 m x 5 m")
+	_check(is_equal_approx(FloatingOrganismScript.DOCK_ZONE_ABOVE, 5.0), "zona organismi 5 m sopra la corona")
+	var player := _scene.get_node_or_null("Player") as Node3D
+	var station: Node3D = null
+	for st in _scene.get_node("Habitats").get_children():
+		if str(st.get("habitat_id")) == "windward_rest":
+			station = st
+	if player == null or station == null:
+		_check(false, "pilota e Windward Rest presenti")
+		return
+	var cases := [[Vector3(0, 0, -12), false, "12 m/s: niente attracco"], [Vector3(0, -2, -5.5), true, "6 m/s in discesa: attracco"],
+		[Vector3(0, 3, -5), true, "cabrata di frenata (sale a 3 m/s, 5.8 m/s): attracco"], [Vector3(0, 0, -9), false, "9 m/s: niente attracco"]]
+	for c in cases:
+		if int(player.get("state")) != 1:
+			if int(player.get("state")) == 2:
+				player.call("respawn")
+			player.call("launch")
+		player.set("_dock_cooldown", 0.0)
+		player.global_position = (station.call("get_dock_position") as Vector3) + Vector3(0, 2, 0)
+		player.set("velocity", c[0])
+		player.call("on_pad_entered", station, player)
+		_check((int(player.get("state")) == 0) == bool(c[1]), str(c[2]))
+		player.call("on_pad_exited", station, player)
+	if int(player.get("state")) != 0:
+		player.call("respawn")
 
 
 func _test_aviator_palettes() -> void:

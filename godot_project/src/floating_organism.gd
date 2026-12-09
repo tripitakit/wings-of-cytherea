@@ -18,7 +18,7 @@ signal pilot_exited_pad(station: Node3D, body: Node3D)
 
 const CROWN_BODY_THICKNESS: float = 1.0
 const DOCK_ZONE_BELOW: float = 1.0
-const DOCK_ZONE_ABOVE: float = 9.0
+const DOCK_ZONE_ABOVE: float = 5.0
 const DOCK_ZONE_MIN_RADIUS: float = 6.5
 const BEACON_HEIGHT: float = 3.0
 const TENTACLE_SWAY: float = 0.14
