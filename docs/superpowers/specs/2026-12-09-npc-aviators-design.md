@@ -1,7 +1,7 @@
 # NPC aviators — design
 
 Date: 2026-12-09
-Status: draft, waiting for approval
+Status: approved; partly superseded by 2026-12-09-npc-flight-physics-design.md (NPC motion now runs on FlightPhysics)
 
 ## Intent
 
