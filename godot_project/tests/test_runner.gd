@@ -69,6 +69,7 @@ func _initialize() -> void:
 	_run("aviator_review_fixes_unit", _test_aviator_review_unit)
 	_run("aviator_minor_fixes", _test_aviator_minor_fixes)
 	_run("aviator_far_lod", _test_aviator_far_lod)
+	_run("aviator_engine_and_flex", _test_aviator_engine_flex)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
@@ -3240,7 +3241,7 @@ func _test_aviator_npc_unit() -> void:
 	_check(not npc.has_method("get_dock_position"), "un NPC non e' attraccabile")
 	_check(str(npc.get("model_kind")) == AviatorModelScript.KIND_HITECH, "NPC alta quota con modello hi-tech")
 	var merged := npc.find_children("MergedParts", "MeshInstance3D", true, false)
-	_check(merged.size() == 10 and npc.get_node("Visual").find_children("*", "MeshInstance3D", true, false).size() == 10, "rig fuso in 10 mesh: corpo, casco, 4 parti per ala (%d)" % merged.size())
+	_check(merged.size() == 10 and npc.get_node("Visual").find_children("*", "MeshInstance3D", true, false).size() == 11, "rig fuso in 10 mesh (+ scia del motore): corpo, casco, 4 parti per ala (%d)" % merged.size())
 	npc.call("apply_state", Vector3(10, 20, 30), Vector3(0, 0, -20), 0.3, 1.0 / 60.0, false, Vector3.RIGHT)
 	_check((npc.call("get_drift_velocity") as Vector3).is_equal_approx(Vector3(0, 0, -20)), "velocita' esposta all'urto")
 	_check(npc.position.is_equal_approx(Vector3(10, 20, 30)), "posizione applicata")
@@ -3270,7 +3271,7 @@ func _test_aviator_npc_unit() -> void:
 	for i in range(90):
 		npc.call("apply_state", Vector3(0, 5, 0), Vector3(0, 0, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT)
 	_approx(rig.rotation.x, 0.0, 0.01, "in volo: NPC prono")
-	_check(absf(seg0.rotation.y - 0.08) < 0.001, "in volo: ala hi-tech riaperta con la sua freccia (%.3f)" % seg0.rotation.y)
+	_check(absf(seg0.rotation.y - 0.08) < 0.05, "in volo: ala hi-tech riaperta con la sua freccia, piu' flessione (%.3f)" % seg0.rotation.y)
 	npc.free()
 	var deep: Node3D = AviatorNpcScript.new()
 	deep.call("setup", {"index": 14, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 14, "speed": 20.0})
@@ -3614,6 +3615,39 @@ func _test_scene_aviator_lod() -> void:
 	_check(seen > 0, "NPC visibili dallo spawn (%d)" % seen)
 	_check(far_ok, "oltre 130 m: modello lontano")
 	_check(near_ok, "sotto 110 m: modello articolato")
+
+
+func _test_aviator_engine_flex() -> void:
+	var T := AviatorTrafficScript
+	_approx(T.thrust_for(0.0, 30.0), 0.0, 0.0001, "volo livellato: motore spento")
+	_check(T.thrust_for(4.0, 30.0) > 0.5, "salita a 4 m/s: motore acceso")
+	_approx(T.thrust_for(0.0, 1.0), 1.0, 0.0001, "decollo: spinta piena")
+	_approx(T.thrust_for(NAN, NAN), 0.0, 0.0001, "input non finiti: spento")
+	for kind in [AviatorModelScript.KIND_STEAMPUNK, AviatorModelScript.KIND_HITECH]:
+		var npc: Node3D = AviatorNpcScript.new()
+		npc.call("setup", {"index": 5, "group": "x", "kind": kind, "palette_index": 5, "speed": 20.0})
+		npc.call("set_lod", true)
+		var plume := npc.find_child("Plume", true, false) as MeshInstance3D
+		_check(plume != null, "%s: scia del motore" % kind)
+		npc.call("apply_state", Vector3.ZERO, Vector3(0, 4, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT, 1.0)
+		var em: StandardMaterial3D = npc.get("_engine_mat")
+		_check(em != null and em.emission_energy_multiplier >= 3.0, "%s: ugelli accesi in salita" % kind)
+		_check(plume != null and plume.visible, "%s: scia visibile con spinta" % kind)
+		npc.call("apply_state", Vector3.ZERO, Vector3(0, 0, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT, 0.0)
+		_check(plume != null and not plume.visible and em.emission_energy_multiplier < 0.5, "%s: motore spento in planata" % kind)
+		# Flessione delle ali segmento per segmento (come il pilota).
+		var seg0 := npc.find_child("WingLeft", true, false).get_node("WingSegment_0") as Node3D
+		var open_y: float = AviatorModelScript.HITECH_WING_SEGMENTS[0][3] if kind == AviatorModelScript.KIND_HITECH else float(PlayerControllerScript.WING_OPEN_SWEEPS[0])
+		var r1 := seg0.rotation
+		var sum_y := 0.0
+		var changed := false
+		for i in range(120):
+			npc.call("apply_state", Vector3.ZERO, Vector3(0, 0, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT, 0.0)
+			changed = changed or not seg0.rotation.is_equal_approx(r1)
+			sum_y += seg0.rotation.y
+		_check(changed, "%s: ali che si flettono in volo" % kind)
+		_approx(sum_y / 120.0, open_y, 0.06, "%s: freccia media dell'ala conservata" % kind)
+		npc.free()
 
 
 func _test_aviator_palettes() -> void:

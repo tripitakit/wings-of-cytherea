@@ -31,6 +31,15 @@ static var _far_opaque: StandardMaterial3D
 static var _far_glow: StandardMaterial3D
 const FAR_GLOW_MIN_ENERGY: float = 0.5
 const NPC_RADIAL_SEGMENTS: int = 12
+## Motore: ugelli emissivi e scia leggera (nessuna luce), solo sul modello vicino.
+const PLUME_LENGTH_M: float = 1.8
+const PLUME_RADIUS_M: float = 0.14
+## Flessione delle ali come il pilota: velocita' di riferimento e ritmo dell'onda.
+const FLEX_SPEED_REF_MS: float = 30.0
+static var _plume_mat: StandardMaterial3D
+var _engine_mat: StandardMaterial3D
+var _plume: MeshInstance3D
+var _flex_wave: float = 0.0
 const NPC_RINGS: int = 6
 var model_kind: String = ""
 var record: Dictionary = {}
@@ -73,6 +82,7 @@ func setup(rec: Dictionary) -> void:
 		model._engine_light = null
 	_helmet = model._helmet_root
 	_wings = [model.wing_left, model.wing_right]
+	_engine_mat = model._engine_material
 	_reduce_segments(_rig)
 	# L'NPC non articola gli arti: il rig si fonde in 4 mesh (corpo, casco, due ali),
 	# una superficie per materiale. Restano i pivot per la posa in volo e in sosta.
@@ -101,6 +111,7 @@ func setup(rec: Dictionary) -> void:
 	_set_pose_k(1.0)
 	far_mesh_standing = _bake_far()
 	_set_pose_k(0.0)
+	_build_plume()
 	_far = MeshInstance3D.new()
 	_far.name = "FarModel"
 	_far.mesh = far_mesh_flying
@@ -308,7 +319,64 @@ func set_collision_active(on: bool) -> void:
 
 ## Posa dell'NPC: in volo prono lungo vel con rollio bank (+ barcollamento); in sosta in
 ## piedi sul pad, rivolto verso face.
-func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bool, face: Vector3) -> void:
+## Scia calda dietro gli ugelli (cono additivo condiviso), creata dopo la cottura del modello lontano.
+func _build_plume() -> void:
+	var origin := _rig.find_child("PlumeOrigin", true, false) as Node3D
+	if origin == null:
+		return
+	if _plume_mat == null:
+		_plume_mat = StandardMaterial3D.new()
+		_plume_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_plume_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_plume_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_plume_mat.albedo_color = Color(1.0, 0.62, 0.3, 0.55)
+		_plume_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cone := CylinderMesh.new()
+	cone.top_radius = PLUME_RADIUS_M
+	cone.bottom_radius = 0.0
+	cone.height = PLUME_LENGTH_M
+	cone.radial_segments = 8
+	cone.rings = 0
+	_plume = MeshInstance3D.new()
+	_plume.name = "Plume"
+	_plume.mesh = cone
+	_plume.material_override = _plume_mat
+	_plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_plume.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	_plume.position = Vector3(0.0, 0.0, PLUME_LENGTH_M * 0.5)
+	_plume.visible = false
+	origin.add_child(_plume)
+
+
+func _update_engine(thrust: float) -> void:
+	var t := clampf(thrust if not is_nan(thrust) else 0.0, 0.0, 1.0)
+	if _engine_mat != null:
+		_engine_mat.emission_energy_multiplier = 0.2 + t * 4.0
+	if _plume != null:
+		_plume.visible = t > 0.05
+		_plume.scale = Vector3(1.0, maxf(t, 0.05), 1.0)
+
+
+## Flessione segmento per segmento: alla posa aperta del modello si somma la variazione
+## che velocita' e onda producono nella formula del pilota (freccia del modello conservata).
+func _flex_wings(speed: float, dt: float) -> void:
+	var sk := clampf(speed / FLEX_SPEED_REF_MS, 0.0, 1.0)
+	_flex_wave = fmod(_flex_wave + dt * (2.5 + 4.0 * sk), TAU * 64.0)
+	for wing in _wings:
+		if wing == null:
+			continue
+		var side: float = (wing as Node3D).get_meta("side", 1.0)
+		var base := PlayerControllerScript.compute_wing_segment_rotations(side, 0.0, 0.0)
+		var live := PlayerControllerScript.compute_wing_segment_rotations(side, 0.0, 0.0, sk, _flex_wave)
+		var open: Array = _wing_open.get(wing, [])
+		for n in range(open.size()):
+			var seg := (open[n] as Array)[0] as Node3D
+			var xo: Transform3D = (open[n] as Array)[1]
+			var m := mini(n, base.size() - 1)
+			seg.transform = Transform3D(Basis.from_euler(xo.basis.get_euler() + (live[m] - base[m])), xo.origin)
+
+
+func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bool, face: Vector3, thrust: float = 0.0) -> void:
 	_vel = vel if vel.is_finite() else Vector3.ZERO
 	var step := dt if (not is_nan(dt) and not is_inf(dt)) else 0.0
 	stagger_s = maxf(stagger_s - step, 0.0)
@@ -331,6 +399,10 @@ func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bo
 		pitch_wobble = cos(_phase * TAU * STAGGER_WOBBLE_HZ * 0.7) * STAGGER_WOBBLE_RAD * 0.6 * k
 	basis = b * Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch_wobble)
 	_pose_rig(resting, step)
+	if is_near:
+		_update_engine(0.0 if resting else thrust)
+		if not resting and _stand_k <= 0.0:
+			_flex_wings(_vel.length(), step)
 
 
 func _pose_rig(resting: bool, dt: float) -> void:

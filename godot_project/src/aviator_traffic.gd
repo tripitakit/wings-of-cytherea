@@ -45,6 +45,10 @@ const COLLISION_RADIUS_M: float = 300.0
 ## Dettaglio: modello articolato sotto LOD_NEAR_M, mesh cotta oltre LOD_FAR_M (isteresi).
 const LOD_NEAR_M: float = 110.0
 const LOD_FAR_M: float = 130.0
+## Motore acceso: al decollo e in salita (oltre CLIMB_THRUST_MIN_MS di velocita' verticale).
+const TAKEOFF_THRUST_S: float = 4.0
+const CLIMB_THRUST_MIN_MS: float = 0.5
+const CLIMB_THRUST_SPAN_MS: float = 3.0
 ## Rollio in virata dall'accelerazione laterale (atan(a/g)), limitato e smorzato.
 const BANK_MAX_RAD: float = 0.6
 const BANK_SMOOTH_RATE: float = 3.0
@@ -207,7 +211,8 @@ func step(dt: float) -> void:
 			elif not near_now and dist < LOD_NEAR_M:
 				npc.call("set_lod", true)
 			var face: Vector3 = (info["to"] as Dictionary).get("dock_fwd", Vector3.RIGHT)
-			npc.call("apply_state", pos, vel, float(r["_bank"]), dt, resting, face)
+			var thrust := 0.0 if resting else thrust_for(vel.y, float(st["local_t"]))
+			npc.call("apply_state", pos, vel, float(r["_bank"]), dt, resting, face, thrust)
 			var was_active := (npc as CollisionObject3D).collision_layer != 0
 			npc.call("set_collision_active", collision_wanted(flying, resting, dist, float(st["local_t"]), float(st["flight_s"]), was_active))
 
@@ -490,6 +495,16 @@ static func state_at(record: Dictionary, classes: Dictionary, t: float) -> Dicti
 		vel = (pos - _point_on_leg(info, maxf(local_t - VEL_SAMPLE_S, 0.0))) / VEL_SAMPLE_S
 	return {"pos": pos, "vel": vel, "resting": false, "leg": leg, "info": info,
 		"local_t": local_t, "flight_s": info["flight_s"], "s": clampf(local_t / maxf(float(info["flight_s"]), 0.001), 0.0, 1.0)}
+
+
+## Spinta del motore NPC: piena nei primi TAKEOFF_THRUST_S secondi della tappa, poi
+## proporzionale alla salita (0 in planata o discesa).
+static func thrust_for(vel_y: float, local_t: float) -> float:
+	if is_nan(vel_y) or is_inf(vel_y) or is_nan(local_t):
+		return 0.0
+	if local_t >= 0.0 and local_t < TAKEOFF_THRUST_S:
+		return 1.0
+	return clampf((vel_y - CLIMB_THRUST_MIN_MS) / CLIMB_THRUST_SPAN_MS, 0.0, 1.0)
 
 
 ## Spostamento desiderato per schivare il giocatore (Vector3.ZERO se non c'e' minaccia).
