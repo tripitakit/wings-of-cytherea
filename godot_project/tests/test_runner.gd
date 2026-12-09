@@ -3234,7 +3234,7 @@ func _test_aviator_npc_unit() -> void:
 	_check(not npc.has_method("get_dock_position"), "un NPC non e' attraccabile")
 	_check(str(npc.get("model_kind")) == AviatorModelScript.KIND_HITECH, "NPC alta quota con modello hi-tech")
 	var merged := npc.find_children("MergedParts", "MeshInstance3D", true, false)
-	_check(merged.size() == 4 and npc.find_children("*", "MeshInstance3D", true, false).size() == 4, "rig fuso in 4 mesh (%d)" % merged.size())
+	_check(merged.size() == 10 and npc.find_children("*", "MeshInstance3D", true, false).size() == 10, "rig fuso in 10 mesh: corpo, casco, 4 parti per ala (%d)" % merged.size())
 	npc.call("apply_state", Vector3(10, 20, 30), Vector3(0, 0, -20), 0.3, 1.0 / 60.0, false, Vector3.RIGHT)
 	_check((npc.call("get_drift_velocity") as Vector3).is_equal_approx(Vector3(0, 0, -20)), "velocita' esposta all'urto")
 	_check(npc.position.is_equal_approx(Vector3(10, 20, 30)), "posizione applicata")
@@ -3256,6 +3256,11 @@ func _test_aviator_npc_unit() -> void:
 	npc.call("apply_state", Vector3(0, 5, 0), Vector3.ZERO, 0.0, 1.0 / 60.0, true, Vector3.RIGHT)
 	var rig := npc.find_child("BodyRig", true, false) as Node3D
 	_approx(rig.rotation.x, PI * 0.5, 0.01, "in sosta: NPC in piedi")
+	var seg0 := npc.find_child("WingLeft", true, false).get_node("WingSegment_0") as Node3D
+	_check(seg0.rotation.is_equal_approx(PlayerControllerScript.compute_wing_segment_rotations(-1.0, 1.0, 0.0)[0]), "in sosta: ali ripiegate come il pilota")
+	npc.call("apply_state", Vector3(0, 5, 0), Vector3(0, 0, -20), 0.0, 1.0 / 60.0, false, Vector3.RIGHT)
+	_approx(rig.rotation.x, 0.0, 0.01, "in volo: NPC prono")
+	_check(absf(seg0.rotation.y - 0.08) < 0.001, "in volo: ala hi-tech riaperta con la sua freccia (%.3f)" % seg0.rotation.y)
 	npc.free()
 	var deep: Node3D = AviatorNpcScript.new()
 	deep.call("setup", {"index": 14, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 14, "speed": 20.0})
@@ -3294,6 +3299,7 @@ func _test_scene_aviators() -> void:
 	player.global_position = saved + Vector3(0, 0, 50000)
 	traffic.call("step", 1.0 / 60.0)
 	_check(int(traffic.call("model_count")) == 0, "lontano da tutti: nessun modello (%d)" % int(traffic.call("model_count")))
+	_check(traffic.get_child_count() == 0, "modelli liberati staccati subito dalla scena (%d)" % traffic.get_child_count())
 	player.global_position = saved
 	traffic.call("step", 1.0 / 60.0)
 	# Urto in volo contro un aviatore.
@@ -3316,7 +3322,8 @@ func _test_scene_aviators() -> void:
 		_check(float(captured[0][0]) > 30.0, "velocita' di avvicinamento ~42 m/s (%.1f)" % captured[0][0])
 	_check(float(npc.get("stagger_s")) > 0.0, "l'aviatore barcolla dopo l'urto")
 	_check(int(player.get("state")) == 2, "frontale a ~42 m/s: pilota morto")
-	npc.queue_free()
+	_scene.remove_child(npc)
+	npc.free()
 	player.call("respawn")
 
 

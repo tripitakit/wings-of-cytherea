@@ -30,6 +30,9 @@ var _rig: Node3D
 var _helmet: Node3D
 var _wings: Array = []
 var _phase: float = 0.0
+## Trasformate di volo (aperte) dei segmenti d'ala, ripristinate dopo la sosta.
+var _wing_open: Dictionary = {}
+var _posed_resting: int = -1
 
 
 func setup(rec: Dictionary) -> void:
@@ -48,8 +51,16 @@ func setup(rec: Dictionary) -> void:
 	_wings = [model.wing_left, model.wing_right]
 	# L'NPC non articola gli arti: il rig si fonde in 4 mesh (corpo, casco, due ali),
 	# una superficie per materiale. Restano i pivot per la posa in volo e in sosta.
+	# Ali fuse per segmento: in sosta si ripiegano con la stessa posa del pilota.
 	for wing in _wings:
-		_merge_group(wing as Node3D, [])
+		var segs: Array = []
+		for child in (wing as Node3D).get_children():
+			var seg := child as Node3D
+			if seg == null:
+				continue
+			_merge_group(seg, [])
+			segs.append([seg, seg.transform])
+		_wing_open[wing] = segs
 	_merge_group(_helmet, [])
 	_merge_group(_rig, [_helmet] + _wings)
 	_phase = float(int(rec.get("index", 0))) * 1.7
@@ -170,23 +181,46 @@ func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bo
 func _pose_rig(resting: bool) -> void:
 	if _rig == null:
 		return
-	if resting:
-		# In piedi sul pad come il pilota attraccato: busto verticale, casco contro-ruotato, ali raccolte.
-		_rig.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-		_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y, 0.0)
+	var state := 1 if resting else 0
+	if state != _posed_resting:
+		_posed_resting = state
+		# In piedi sul pad come il pilota attraccato: busto verticale, casco contro-ruotato.
+		_rig.rotation = Vector3(PI * 0.5, 0.0, 0.0) if resting else Vector3.ZERO
+		_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y, 0.0) if resting else Vector3.ZERO
 		if _helmet != null:
-			_helmet.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
-	else:
-		_rig.rotation = Vector3.ZERO
-		_rig.position = Vector3.ZERO
-		if _helmet != null:
-			_helmet.rotation = Vector3.ZERO
+			_helmet.rotation = Vector3(-PI * 0.5, 0.0, 0.0) if resting else Vector3.ZERO
+		for wing in _wings:
+			if wing != null:
+				if resting:
+					_fold_wing(wing as Node3D)
+				else:
+					for pair: Array in _wing_open.get(wing, []):
+						(pair[0] as Node3D).transform = pair[1]
 	for wing in _wings:
 		if wing == null:
 			continue
 		var w := wing as Node3D
 		var side: float = w.get_meta("side", 1.0)
-		if resting:
-			w.rotation = Vector3(0.0, -side * 1.2, side * 1.1)
-		else:
-			w.rotation = Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD))
+		w.rotation = Vector3.ZERO if resting else Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD))
+
+
+## Piega anatomica delle ali (come il pilota col pallone o sul pad).
+func _fold_wing(wing: Node3D) -> void:
+	var side: float = wing.get_meta("side", 1.0)
+	var spans: Array = wing.get_meta("spans", [])
+	var rots := PlayerControllerScript.compute_wing_segment_rotations(side, 1.0, 0.0)
+	var pos := Vector3.ZERO
+	for i in range(mini(spans.size(), rots.size())):
+		var seg := wing.get_node_or_null("WingSegment_%d" % i) as Node3D
+		if seg == null:
+			continue
+		seg.position = pos
+		seg.rotation = rots[i]
+		pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)
+	var tip := wing.get_node_or_null("Primaries") as Node3D
+	if tip != null and not rots.is_empty():
+		var last := rots.size() - 1
+		var last_rot: Vector3 = rots[last]
+		var sweep_delta := float(PlayerControllerScript.WING_FOLD_SWEEPS[last]) - float(PlayerControllerScript.WING_OPEN_SWEEPS[last])
+		tip.position = pos
+		tip.rotation = Vector3(last_rot.x * 0.7, -side * sweep_delta, last_rot.z * 0.7)

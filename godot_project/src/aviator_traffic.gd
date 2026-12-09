@@ -148,6 +148,8 @@ func step(dt: float) -> void:
 			npc = _spawn_npc(r)
 		elif npc != null and dist > MODEL_FREE_M:
 			_npcs.erase(idx)
+			# Fuori dalla scena subito (niente doppioni nello stesso frame), liberato a fine frame.
+			remove_child(npc)
 			npc.queue_free()
 			npc = null
 		if npc != null:
