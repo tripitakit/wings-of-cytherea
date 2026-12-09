@@ -49,6 +49,7 @@ SPEC_SCRIPTS = {
     "src/station_terminal.gd": ("StationTerminal", "Control"),
     "src/upgrade_card.gd": ("UpgradeCard", "PanelContainer"),
     "src/nav_terminal.gd": ("NavTerminal", "Control"),
+    "src/aviator_model.gd": ("AviatorModel", "RefCounted"),
     "tests/test_runner.gd": (None, "SceneTree"),
 }
 
@@ -1423,7 +1424,7 @@ def test_visuals_lightning_and_cells():
 
 
 def test_steampunk_pilot_source():
-    text = read("src/player_controller.gd")
+    text = read("src/aviator_model.gd")
     m = re.search(r"const FLATPACK_SIZE: Vector3 = Vector3\(([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)", text)
     assert m
     w, h, l = (float(x) for x in m.groups())
@@ -1617,7 +1618,7 @@ def test_standing_pose_upright(anim):
 
 def test_standing_boots_rest_on_pad(anim):
     """Con il busto a +90 gradi il fondo dello stivale (z prono) scende a -DOCK_HEIGHT."""
-    pc = gd_constants("src/player_controller.gd")
+    pc = gd_constants("src/aviator_model.gd")
     dock_h = gd_constants("src/habitat_station.gd")["DOCK_HEIGHT"]
     sole_z = pc["HIP_Z"] + pc["THIGH_LENGTH"] + pc["SHIN_LENGTH"] + 0.17 + 0.18
     sole_y = anim["STANDING_BODY_Y"] - sole_z  # rotazione +90 attorno a X: z -> -y
@@ -1698,8 +1699,10 @@ def test_player_rig_source():
     assert "var animator: PilotAnimatorScript = PilotAnimatorScript.new()" in text
     assert "var last_pose: Dictionary = {}" in text
     assert "func dock_at(station: Node3D, instant: bool = false) -> void:" in text
-    for name in ('"BodyRig"', '"Leg" + suffix', '"Knee" + suffix', '"ArmRight" if side > 0.0 else "ArmLeft"'):
-        assert name in text, name
+    rig = read("src/aviator_model.gd")
+    assert '"BodyRig"' in text
+    for name in ('"Leg" + suffix', '"Knee" + suffix', '"ArmRight" if side > 0.0 else "ArmLeft"'):
+        assert name in rig, name
     dock = func_body(text, "dock_at")
     assert "animator.reset_standing()" in dock and "animator.start_landing()" in dock
     assert "_apply_pose(last_pose)" in dock and "animator.step(0.0)" in dock
@@ -1709,7 +1712,7 @@ def test_player_rig_source():
     assert "last_pose = animator.step(delta)" in func_body(text, "_physics_process")
     assert '"pose_state": animator.pose' in text and '"pose_progress": animator.progress' in text
     for build in ("_build_suit", "_build_helmet", "_build_wing", "_build_flatpack_engine"):
-        assert "_body_pivot.add_child(" in func_body(text, build), build
+        assert "_body_pivot.add_child(" in func_body(rig, build), build
     assert "_visual_root.add_child(_balloon_root)" in func_body(text, "_build_balloon")
     apply_pose = func_body(text, "_apply_pose")
     assert "_body_pivot.rotation = Vector3(body_pitch, 0.0, 0.0)" in apply_pose
@@ -2696,8 +2699,9 @@ def test_wing_chain_symmetric_and_backward(fold, closure):
 
 def test_wing_articulation_source():
     text = read("src/player_controller.gd")
-    wing = func_body(text, "_build_wing")
-    assert "_box(Vector3(0.04, 0.42, 0.34))" not in text and "winglet" not in wing, "spoiler verticali rimossi"
+    rig = read("src/aviator_model.gd")
+    wing = func_body(rig, "_build_wing")
+    assert "_box(Vector3(0.04, 0.42, 0.34))" not in text + rig and "winglet" not in wing, "spoiler verticali rimossi"
     tip_part = wing[wing.index('tip.name = "Primaries"'):]
     assert "_box(" not in tip_part and "_copper_mat()" not in tip_part
     for sig in ("static func pitch_wing_closure(pitch_deg: float) -> float",
@@ -3064,7 +3068,7 @@ def primary_dir(c, side, f):
 
 
 def test_primary_feathers_orientation():
-    c = gd_constants("src/player_controller.gd")
+    c = gd_constants("src/aviator_model.gd")
     assert (c["PRIMARY_FAN_BASE"], c["PRIMARY_FAN_STEP"], c["PRIMARY_COUNT"]) == (0.35, 0.16, 5)
     last = (math.cos(0.42), 0.0, math.sin(0.42))
     for side in (-1.0, 1.0):
@@ -3079,7 +3083,7 @@ def test_primary_feathers_orientation():
     for f in range(5):
         r, l = primary_dir(c, 1.0, f), primary_dir(c, -1.0, f)
         assert l == pytest.approx((-r[0], r[1], r[2]), abs=1e-4)
-    text = read("src/player_controller.gd")
+    text = read("src/aviator_model.gd")
     assert "static func primary_feather_rotation(side: float, f: int) -> Vector3" in text
     assert "-fa - side * PI * 0.5" not in text
     assert "return Vector3(PI * 0.5, 0.0, fa - side * PI * 0.5)" in func_body(text, "primary_feather_rotation")
@@ -3333,8 +3337,9 @@ def test_player_phase1_telemetry_keys():
         assert key in text, key
     assert 'preload("res://src/flight_effects.gd")' in text
     assert "flight_effects.update_effects(" in text
+    rig = read("src/aviator_model.gd")
     for node in ('"WingTipLeft"', '"WingTipRight"', '"PlumeOrigin"'):
-        assert node in text, node
+        assert node in rig, node
     decon = func_body(text, "is_decon_active")
     assert "acid_repair" in decon and "0.5" in decon
 
