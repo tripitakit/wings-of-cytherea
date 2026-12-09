@@ -15,6 +15,8 @@ const BODY_RADIUS: float = 1.2
 const STAGGER_WOBBLE_RAD: float = 0.5
 const STAGGER_WOBBLE_HZ: float = 2.2
 const WING_FLEX_RAD: float = 0.04
+## Passaggio graduale tra posa di volo (prona) e posa in piedi sul pad, in ~0.6 s.
+const POSE_BLEND_RATE: float = 1.0 / 0.6
 
 var display_name: String = "aviator"
 var model_kind: String = ""
@@ -32,7 +34,10 @@ var _wings: Array = []
 var _phase: float = 0.0
 ## Trasformate di volo (aperte) dei segmenti d'ala, ripristinate dopo la sosta.
 var _wing_open: Dictionary = {}
+var _wing_fold: Dictionary = {}
 var _posed_resting: int = -1
+## 0 = posa di volo, 1 = in piedi con ali ripiegate.
+var _stand_k: float = 0.0
 
 
 func setup(rec: Dictionary) -> void:
@@ -47,6 +52,11 @@ func setup(rec: Dictionary) -> void:
 	var model := AviatorModelScript.new(kind, AviatorModelScript.palette_for(kind, int(rec.get("palette_index", 0))))
 	model.build(_rig)
 	model_kind = kind
+	# Niente luce motore negli NPC (spenta e inutile, ma costosa per il motore di rendering).
+	if model._engine_light != null:
+		model._engine_light.get_parent().remove_child(model._engine_light)
+		model._engine_light.free()
+		model._engine_light = null
 	_helmet = model._helmet_root
 	_wings = [model.wing_left, model.wing_right]
 	# L'NPC non articola gli arti: il rig si fonde in 4 mesh (corpo, casco, due ali),
@@ -61,6 +71,12 @@ func setup(rec: Dictionary) -> void:
 			_merge_group(seg, [])
 			segs.append([seg, seg.transform])
 		_wing_open[wing] = segs
+		_fold_wing(wing as Node3D)
+		var folded: Array = []
+		for pair: Array in segs:
+			folded.append((pair[0] as Node3D).transform)
+			(pair[0] as Node3D).transform = pair[1]
+		_wing_fold[wing] = folded
 	_merge_group(_helmet, [])
 	_merge_group(_rig, [_helmet] + _wings)
 	_phase = float(int(rec.get("index", 0))) * 1.7
@@ -175,33 +191,43 @@ func apply_state(pos: Vector3, vel: Vector3, bank: float, dt: float, resting: bo
 		roll += sin(_phase * TAU * STAGGER_WOBBLE_HZ) * STAGGER_WOBBLE_RAD * k
 		pitch_wobble = cos(_phase * TAU * STAGGER_WOBBLE_HZ * 0.7) * STAGGER_WOBBLE_RAD * 0.6 * k
 	basis = b * Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch_wobble)
-	_pose_rig(resting)
+	_pose_rig(resting, step)
 
 
-func _pose_rig(resting: bool) -> void:
+func _pose_rig(resting: bool, dt: float) -> void:
 	if _rig == null:
 		return
-	var state := 1 if resting else 0
-	if state != _posed_resting:
-		_posed_resting = state
+	var target := 1.0 if resting else 0.0
+	var prev_k := _stand_k
+	if _posed_resting < 0:
+		_stand_k = target
+	else:
+		_stand_k = move_toward(_stand_k, target, dt * POSE_BLEND_RATE)
+	var changed := _posed_resting < 0 or not is_equal_approx(prev_k, _stand_k)
+	_posed_resting = 1 if resting else 0
+	var k := _stand_k
+	if changed:
 		# In piedi sul pad come il pilota attraccato: busto verticale, casco contro-ruotato.
-		_rig.rotation = Vector3(PI * 0.5, 0.0, 0.0) if resting else Vector3.ZERO
-		_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y, 0.0) if resting else Vector3.ZERO
+		_rig.rotation = Vector3(PI * 0.5 * k, 0.0, 0.0)
+		_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y * k, 0.0)
 		if _helmet != null:
-			_helmet.rotation = Vector3(-PI * 0.5, 0.0, 0.0) if resting else Vector3.ZERO
+			_helmet.rotation = Vector3(-PI * 0.5 * k, 0.0, 0.0)
 		for wing in _wings:
-			if wing != null:
-				if resting:
-					_fold_wing(wing as Node3D)
-				else:
-					for pair: Array in _wing_open.get(wing, []):
-						(pair[0] as Node3D).transform = pair[1]
+			if wing == null:
+				continue
+			var open: Array = _wing_open.get(wing, [])
+			var fold: Array = _wing_fold.get(wing, [])
+			for n in range(mini(open.size(), fold.size())):
+				var seg := (open[n] as Array)[0] as Node3D
+				var xo: Transform3D = (open[n] as Array)[1]
+				var xf: Transform3D = fold[n]
+				seg.transform = xo if k <= 0.0 else (xf if k >= 1.0 else xo.interpolate_with(xf, k))
 	for wing in _wings:
 		if wing == null:
 			continue
 		var w := wing as Node3D
 		var side: float = w.get_meta("side", 1.0)
-		w.rotation = Vector3.ZERO if resting else Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD))
+		w.rotation = Vector3(0.0, 0.0, side * (0.06 + sin(_phase * 1.3) * WING_FLEX_RAD) * (1.0 - k))
 
 
 ## Piega anatomica delle ali (come il pilota col pallone o sul pad).
