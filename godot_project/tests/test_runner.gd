@@ -85,6 +85,7 @@ func _initialize() -> void:
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
 	_run("npc_pilot_docking", _test_npc_pilot_docking)
 	_run("npc_pilot_balloon_and_loss", _test_npc_pilot_balloon_and_loss)
+	_run("npc_pilot_dodge", _test_npc_pilot_dodge)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7556,3 +7557,45 @@ func _test_npc_pilot_balloon_and_loss() -> void:
 			break
 	_check(lost_flag and l.mode == P.Mode.LOST, "sotto 44 km senza pallone l'NPC e' perso")
 	_check(not l.balloon, "pallone vietato dal test: mai aperto")
+
+
+## Distanza minima tra NPC e giocatore in volo rettilineo verso di lui (frontale, stessa quota).
+func _head_on_miss(m: AtmosphereModelScript, dodge: bool) -> float:
+	var p := _calm_pilot(m, 52.0, Vector3.FORWARD)
+	p.set_route(PackedVector3Array([p.pos, p.pos + Vector3.FORWARD * 3000.0]))
+	var closing := 40.0
+	var npc_ground := -p.vel.z
+	var pl_pos := p.pos + Vector3.FORWARD * 60.0
+	var pl_vel := Vector3.BACK * (closing - npc_ground)
+	var dt := 1.0 / 60.0
+	var best := INF
+	for i in range(int(4.0 / dt)):
+		if dodge:
+			p.set_threat(pl_pos, pl_vel)
+		p.step(dt, i * dt)
+		pl_pos += pl_vel * dt
+		best = minf(best, p.pos.distance_to(pl_pos))
+	return best
+
+
+func _test_npc_pilot_dodge() -> void:
+	var P := NpcPilotScript
+	var m := _model()
+	var without := _head_on_miss(m, false)
+	var with_dodge := _head_on_miss(m, true)
+	_check(with_dodge > without + 5.0, "la schivata allarga il passaggio (%.1f contro %.1f m)" % [with_dodge, without])
+	# In avvicinamento a meno di 60 m dal pad non si schiva.
+	var alt := 54.4
+	var pad := Vector3(0.0, m.altitude_km_to_world_y(alt) + 1.4, 0.0)
+	var a := _calm_pilot(m, alt, Vector3.LEFT)
+	a.pos = pad + Vector3.RIGHT * 50.0
+	a.set_target_pad(null, pad, Vector3.RIGHT, Vector3(0, 0, 6), alt)
+	a.mode = P.Mode.APPROACH
+	_check(not a.dodge_allowed(), "nessuna schivata in avvicinamento entro 60 m dal pad")
+	a.pos = pad + Vector3.RIGHT * 200.0
+	_check(a.dodge_allowed(), "schivata ammessa in avvicinamento lontano dal pad")
+	# Urto: la spinta si somma alla velocita'.
+	var k := _calm_pilot(m, 52.0, Vector3.FORWARD)
+	var v0 := k.vel
+	k.apply_kick(Vector3(6, 0, 0))
+	_check(k.vel.is_equal_approx(v0 + Vector3(6, 0, 0)), "apply_kick somma la spinta alla velocita'")

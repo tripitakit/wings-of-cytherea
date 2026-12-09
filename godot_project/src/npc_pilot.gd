@@ -55,6 +55,10 @@ const BALLOON_EXIT_KM: float = 1.0
 const BALLOON_EXIT_VY: float = 1.0
 const BALLOON_EXIT_S: float = 3.0
 const LOST_ALT_KM: float = 44.0
+## Schivata: niente schivate cosi' vicino al pad in avvicinamento; distanza del punto di mira.
+const DODGE_PAD_EXCLUSION_M: float = 60.0
+const DODGE_AIM_AHEAD_M: float = 20.0
+const DODGE_AIM_GAIN: float = 2.0
 ## Correzione laterale nella richiamata (rad di inclinazione per metro fuori dal piano).
 const ZOOM_K_LATERAL: float = 0.06
 ## Controllo predittivo della richiamata: ogni quanto si ripianifica, passo e orizzonte della
@@ -151,6 +155,9 @@ var allow_balloon: bool = true
 var needs_reroute: bool = false
 var lost_this_step: bool = false
 var _balloon_calm_t: float = 0.0
+## Minaccia (giocatore): posizione e velocita'; Vector3.INF = nessuna.
+var _threat_pos: Vector3 = Vector3.INF
+var _threat_vel: Vector3 = Vector3.ZERO
 
 
 func _init(atmo_model, weather_system, skill_value: float = 0.5, turbulence_phase: float = 0.0) -> void:
@@ -283,6 +290,12 @@ func _autopilot(atmo: Dictionary, flow: Vector3) -> Vector3:
 		begin_approach()
 	if mode == Mode.GO_AROUND and route_remaining() < 40.0:
 		begin_approach()
+	var dodge := _dodge_offset()
+	if dodge != Vector3.ZERO:
+		if _zooming:
+			_go_around("schivata")
+		var fwd := _flat(vel) if Vector2(vel.x, vel.z).length() > 1.0 else _flat(-basis.z)
+		return _fly_towards(pos + fwd * DODGE_AIM_AHEAD_M + dodge * DODGE_AIM_GAIN, atmo, flow, _target_speed(atmo))
 	if mode == Mode.APPROACH:
 		return _approach(atmo, flow)
 	var target := _lookahead_point()
@@ -634,6 +647,31 @@ func _predict_zoom(atmo: Dictionary) -> Vector4:
 			best = pol
 	return Vector4(best.x, best.y, best.z, best_cost)
 
+
+
+## Minaccia del giocatore per la schivata (Vector3.INF = nessuna).
+func set_threat(player_pos: Vector3, player_vel: Vector3) -> void:
+	_threat_pos = player_pos
+	_threat_vel = player_vel if player_vel.is_finite() else Vector3.ZERO
+
+
+## Urto: la spinta si somma alla velocita'.
+func apply_kick(kick: Vector3) -> void:
+	if kick.is_finite():
+		vel += kick
+
+
+## Si schiva in volo, ma non in avvicinamento a meno di DODGE_PAD_EXCLUSION_M dal pad.
+func dodge_allowed() -> bool:
+	if mode == Mode.APPROACH and has_pad:
+		return pos.distance_to(live_pad_point()) > DODGE_PAD_EXCLUSION_M
+	return mode == Mode.CRUISE or mode == Mode.GO_AROUND or mode == Mode.APPROACH
+
+
+func _dodge_offset() -> Vector3:
+	if not _threat_pos.is_finite() or not dodge_allowed():
+		return Vector3.ZERO
+	return AviatorTraffic.dodge_target(pos, vel, _threat_pos, _threat_vel)
 
 
 ## Quando aprire il pallone: aria troppo rarefatta, troppo sotto la tratta mentre si scende,
