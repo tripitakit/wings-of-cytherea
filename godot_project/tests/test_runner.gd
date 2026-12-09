@@ -83,6 +83,7 @@ func _initialize() -> void:
 	_run("attitude_step_shared", _test_attitude_step_shared)
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
+	_run("npc_pilot_docking", _test_npc_pilot_docking)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -7446,3 +7447,55 @@ func _test_npc_pilot_takeoff() -> void:
 		_check(pad.y - min_y <= 60.0, "%.1f km verso %s: quota persa <= 1.5 km (%.1f m)" % [alt, str(dir), pad.y - min_y])
 		var after := _fly_pilot(p, m, 10.0)
 		_check(not bool(after["stalled_any"]), "%.1f km verso %s: nessuno stallo nei 10 s dopo il decollo" % [alt, str(dir)])
+
+
+## Vola un pilota verso un pad fermo finche' non attracca (o per secs). Ritorna
+## {docked, speed (velocita' rispetto all'aria all'attracco), attempts, go_around_seen, t}.
+func _fly_to_dock(p: NpcPilotScript, m: AtmosphereModelScript, secs: float) -> Dictionary:
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var speed := INF
+	var ga := false
+	while t < secs:
+		p.step(dt, t)
+		t += dt
+		ga = ga or p.mode == NpcPilotScript.Mode.GO_AROUND
+		if p.docked_this_step:
+			speed = p.dock_speed
+			break
+	return {"docked": p.mode == NpcPilotScript.Mode.RESTING, "speed": speed, "attempts": p.approach_attempts_last, "go_around_seen": ga, "t": t}
+
+
+func _test_npc_pilot_docking() -> void:
+	var P := NpcPilotScript
+	var m := _model()
+	for alt in [62.4, 58.6, 54.4, 46.4]:
+		for side in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD]:
+			var pad := Vector3(0.0, m.altitude_km_to_world_y(alt) + 1.4, 0.0)
+			# Il pad guarda verso side: si arriva da quel lato, volando verso -side.
+			var start: Vector3 = pad + side * 600.0
+			var p := _calm_pilot(m, alt, -side)
+			p.pos = start
+			p.set_route(PackedVector3Array([start, pad]))
+			var rest_off := Vector3(0, 0, 6)
+			p.set_target_pad(null, pad, side, rest_off, alt)
+			var r := _fly_to_dock(p, m, 240.0)
+			var lim := PlayerControllerScript.dock_speed_limit(alt)
+			_check(bool(r["docked"]), "%.1f km, arrivo da %s: attraccato (%.0f s)" % [alt, str(side), float(r["t"])])
+			if bool(r["docked"]):
+				_check(float(r["speed"]) < lim, "%.1f km: velocita' d'attracco %.1f < %.1f" % [alt, float(r["speed"]), lim])
+				_check(int(r["attempts"]) <= 3, "%.1f km, da %s: al massimo 3 tentativi (%d)" % [alt, str(side), int(r["attempts"])])
+				_check(p.pos.distance_to(pad + rest_off) < 0.01, "%.1f km: in sosta al posto accanto al pad" % alt)
+				_check(p.pos.distance_to(pad) >= 4.0, "%.1f km: mai sul punto d'attracco" % alt)
+	# Troppo veloce e troppo vicino: il primo passaggio non attracca, riattacca e poi attracca.
+	var alt2 := 58.6
+	var pad2 := Vector3(0.0, m.altitude_km_to_world_y(alt2) + 1.4, 0.0)
+	var f := _calm_pilot(m, alt2, Vector3.LEFT)
+	f.pos = pad2 + Vector3.RIGHT * 80.0
+	f.vel = Vector3.LEFT * 45.0 + FlightPhysicsScript.air_drift(m.sample(alt2), Vector3.ZERO)
+	f.set_route(PackedVector3Array([f.pos, pad2]))
+	f.set_target_pad(null, pad2, Vector3.RIGHT, Vector3(0, 0, 6), alt2)
+	var rf := _fly_to_dock(f, m, 300.0)
+	_check(float(rf["t"]) > 10.0, "arrivo troppo veloce: nessun attracco al primo passaggio (%.1f s)" % float(rf["t"]))
+	_check(bool(rf["docked"]), "dopo essersi allontanato: attraccato")
+	_check(float(rf["speed"]) < PlayerControllerScript.dock_speed_limit(alt2), "attracco sotto il limite (%.1f)" % float(rf["speed"]))
