@@ -28,6 +28,34 @@ const THIGH_LENGTH: float = 0.56
 const SHIN_LENGTH: float = 0.4
 const SHOULDER_Z: float = -0.42
 
+## Palette NPC d'alta quota: tuta chiara e liscia, un accento vivo (cyan, ambra, magenta, lime, cobalto, oro bianco).
+const HITECH_PALETTES: Array = [
+	{"suit": Color(0.92, 0.93, 0.95), "membrane": Color(0.10, 0.12, 0.16), "accent": Color(0.20, 0.85, 0.95)},
+	{"suit": Color(0.95, 0.94, 0.90), "membrane": Color(0.12, 0.11, 0.10), "accent": Color(1.00, 0.68, 0.15)},
+	{"suit": Color(0.90, 0.90, 0.93), "membrane": Color(0.13, 0.10, 0.14), "accent": Color(0.95, 0.25, 0.70)},
+	{"suit": Color(0.88, 0.91, 0.88), "membrane": Color(0.10, 0.13, 0.11), "accent": Color(0.60, 0.95, 0.25)},
+	{"suit": Color(0.85, 0.88, 0.93), "membrane": Color(0.08, 0.10, 0.18), "accent": Color(0.25, 0.45, 1.00)},
+	{"suit": Color(0.97, 0.96, 0.93), "membrane": Color(0.15, 0.13, 0.10), "accent": Color(0.95, 0.82, 0.45)},
+]
+## Palette NPC di profondita': toni terrosi della famiglia del giocatore (ocra, ruggine, oliva,
+## bruno ardesia, verde-acqua sbiadito, grigio fuliggine); l'accento resta l'ottone.
+const STEAMPUNK_PALETTES: Array = [
+	{"suit": Color(0.68, 0.52, 0.28), "membrane": Color(0.16, 0.12, 0.09)},
+	{"suit": Color(0.58, 0.32, 0.20), "membrane": Color(0.15, 0.10, 0.09)},
+	{"suit": Color(0.45, 0.47, 0.30), "membrane": Color(0.12, 0.13, 0.10)},
+	{"suit": Color(0.42, 0.36, 0.32), "membrane": Color(0.12, 0.11, 0.11)},
+	{"suit": Color(0.35, 0.50, 0.50), "membrane": Color(0.10, 0.13, 0.13)},
+	{"suit": Color(0.32, 0.31, 0.30), "membrane": Color(0.09, 0.09, 0.09)},
+]
+## Variazione di luminosita' per NPC (+-) e usura delle tute di profondita'.
+const PALETTE_JITTER: float = 0.04
+const WORN_DARKEN: float = 0.1
+const WORN_SATURATION: float = 0.75
+const WORN_ROUGHNESS: float = 0.9
+## Ala d'alta quota: [apertura, corda radice, corda punta, freccia], piu' allungata della steampunk.
+const HITECH_WING_SEGMENTS: Array = [[1.6, 1.0, 0.8, 0.08], [1.7, 0.8, 0.55, 0.16], [1.5, 0.55, 0.2, 0.28]]
+const GRAPHITE_COLOR: Color = Color(0.16, 0.17, 0.19)
+
 var kind: String = KIND_STEAMPUNK
 var palette: Dictionary = {}
 var _body_pivot: Node3D
@@ -48,9 +76,47 @@ func _init(model_kind: String = KIND_STEAMPUNK, model_palette: Dictionary = {}) 
 	palette = model_palette
 
 
+static func _weyl(n: int) -> float:
+	return fposmod(float(n) * 0.6180339887 + 0.1234, 1.0)
+
+
+## Palette deterministica dell'NPC index-esimo: base index % 6, luminosita' variata con Weyl.
+## Le tute di profondita' sono usurate (piu' scure e spente, opache).
+static func palette_for(model_kind: String, index: int) -> Dictionary:
+	var list: Array = HITECH_PALETTES if model_kind == KIND_HITECH else STEAMPUNK_PALETTES
+	var base: Dictionary = list[posmod(index, list.size())]
+	var j := (_weyl(index) - 0.5) * 2.0 * PALETTE_JITTER
+	var suit: Color = base["suit"]
+	var membrane: Color = base["membrane"]
+	suit = Color.from_hsv(suit.h, suit.s, clampf(suit.v + j, 0.0, 1.0))
+	membrane = Color.from_hsv(membrane.h, membrane.s, clampf(membrane.v + j * 0.5, 0.0, 1.0))
+	var worn := model_kind != KIND_HITECH
+	if worn:
+		suit = suit.darkened(WORN_DARKEN)
+		suit = Color.from_hsv(suit.h, suit.s * WORN_SATURATION, suit.v)
+	var accent: Color = base.get("accent", BRASS_COLOR)
+	return {"suit": suit, "membrane": membrane, "accent": accent, "worn": worn}
+
+
+func _pal(key: String, fallback: Color) -> Color:
+	var v: Variant = palette.get(key)
+	return v if v is Color else fallback
+
+
+func _suit_roughness(base: float) -> float:
+	return WORN_ROUGHNESS if bool(palette.get("worn", false)) else base
+
+
 ## Costruisce il rig sotto body_pivot (il BodyRig animato dal proprietario).
 func build(body_pivot: Node3D) -> void:
 	_body_pivot = body_pivot
+	if kind == KIND_HITECH:
+		_build_suit_hitech()
+		_build_helmet_hitech()
+		wing_left = _build_wing_hitech(-1.0)
+		wing_right = _build_wing_hitech(1.0)
+		_build_engine_hitech()
+		return
 	_build_suit()
 	_build_helmet()
 	wing_left = _build_wing(-1.0)
@@ -64,8 +130,9 @@ func _build_suit() -> void:
 	var suit_root := Node3D.new()
 	suit_root.name = "PressureSuit"
 	_body_pivot.add_child(suit_root)
-	var suit_mat := _mat(SUIT_COLOR, 0.7)
-	var plate_mat := _mat(SUIT_COLOR.darkened(0.25), 0.45, 0.35)
+	var suit_color := _pal("suit", SUIT_COLOR)
+	var suit_mat := _mat(suit_color, _suit_roughness(0.7))
+	var plate_mat := _mat(suit_color.darkened(0.25), _suit_roughness(0.45), 0.35)
 	var brass := _brass_mat()
 	var copper := _copper_mat()
 
@@ -164,7 +231,7 @@ func _build_helmet() -> void:
 	helmet_root.position = Vector3(0.0, 0.1, -1.05)
 	_body_pivot.add_child(helmet_root)
 	_helmet_root = helmet_root
-	_add_mesh(helmet_root, _sphere(0.36), _mat(SUIT_COLOR.lightened(0.1), 0.5, 0.2), Vector3.ZERO)
+	_add_mesh(helmet_root, _sphere(0.36), _mat(_pal("suit", SUIT_COLOR).lightened(0.1), _suit_roughness(0.5), 0.2), Vector3.ZERO)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.3
 	ring.outer_radius = 0.37
@@ -202,7 +269,7 @@ func _build_wing(side: float) -> Node3D:
 	_body_pivot.add_child(pivot)
 	var spans: Array = []
 	var sweeps: Array = []
-	var membrane := _mat(MEMBRANE_COLOR, 0.65, 0.1)
+	var membrane := _mat(_pal("membrane", MEMBRANE_COLOR), 0.65, 0.1)
 	var brass := _brass_mat()
 	var rivet := _mat(BRASS_COLOR.lightened(0.25), 0.3, 0.9)
 
@@ -310,6 +377,202 @@ func _build_flatpack_engine() -> void:
 	_engine_light.omni_range = 6.0
 	_engine_light.light_energy = 0.0
 	_engine_light.position = Vector3(0.0, 0.0, FLATPACK_SIZE.z * 0.5 + 0.6)
+	engine.add_child(_engine_light)
+
+# --- Variante d'alta quota (hi-tech): superfici lisce, niente ottone ---------------
+
+func _accent_glow_mat(energy: float) -> StandardMaterial3D:
+	var m := _mat(_pal("accent", Color.WHITE), 0.25, 0.1)
+	m.emission_enabled = true
+	m.emission = _pal("accent", Color.WHITE)
+	m.emission_energy_multiplier = energy
+	return m
+
+
+## Tuta liscia e chiara: guscio unico del busto, strisce d'accento, giunti in grafite.
+func _build_suit_hitech() -> void:
+	var suit_root := Node3D.new()
+	suit_root.name = "PressureSuit"
+	_body_pivot.add_child(suit_root)
+	var suit_mat := _mat(_pal("suit", Color.WHITE), 0.35, 0.1)
+	var graphite := _mat(GRAPHITE_COLOR, 0.3, 0.4)
+	var accent := _mat(_pal("accent", Color.WHITE), 0.3, 0.2)
+	var torso := CapsuleMesh.new()
+	torso.radius = 0.4
+	torso.height = 1.6
+	_add_mesh(suit_root, torso, suit_mat, Vector3(0.0, 0.0, 0.1), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.0, 0.85, 1.0))
+	for side in [-1.0, 1.0]:
+		_add_mesh(suit_root, _box(Vector3(0.05, 0.04, 1.1)), accent, Vector3(side * 0.3, 0.27, 0.1))
+	var collar := TorusMesh.new()
+	collar.inner_radius = 0.26
+	collar.outer_radius = 0.36
+	_add_mesh(suit_root, collar, graphite, Vector3(0.0, 0.03, -0.7), Vector3(PI * 0.5, 0.0, 0.0))
+	# Zaino di supporto vitale integrato (al posto delle bombole di rame).
+	_add_mesh(suit_root, _box(Vector3(0.5, 0.12, 0.7)), suit_mat, Vector3(0.0, 0.32, 0.45))
+	for side in [-1.0, 1.0]:
+		_build_limb_arm_hitech(suit_root, side, suit_mat, graphite, accent)
+		_build_limb_leg_hitech(suit_root, side, suit_mat, graphite)
+
+
+func _build_limb_arm_hitech(suit_root: Node3D, side: float, suit_mat: Material, graphite: Material, accent: Material) -> void:
+	var shoulder := Node3D.new()
+	shoulder.name = "ArmRight" if side > 0.0 else "ArmLeft"
+	shoulder.position = Vector3(side * 0.5, -0.05, SHOULDER_Z)
+	suit_root.add_child(shoulder)
+	var arm := CapsuleMesh.new()
+	arm.radius = 0.1
+	arm.height = 0.8
+	_add_mesh(shoulder, arm, suit_mat, Vector3(0.0, 0.0, 0.37), Vector3(PI * 0.5, 0.0, 0.0))
+	_add_mesh(shoulder, _cylinder(0.115, 0.06), accent, Vector3(0.0, 0.0, 0.55), Vector3(PI * 0.5, 0.0, 0.0))
+	_add_mesh(shoulder, _sphere(0.11), graphite, Vector3.ZERO)
+	_add_mesh(shoulder, _sphere(0.09), graphite, Vector3(0.0, 0.0, 0.8))
+	_arm_pivots.append(shoulder)
+
+
+func _build_limb_leg_hitech(suit_root: Node3D, side: float, suit_mat: Material, graphite: Material) -> void:
+	var suffix := "Right" if side > 0.0 else "Left"
+	var hip := Node3D.new()
+	hip.name = "Leg" + suffix
+	hip.position = Vector3(side * 0.2, -0.05, HIP_Z)
+	suit_root.add_child(hip)
+	var thigh := CapsuleMesh.new()
+	thigh.radius = 0.15
+	thigh.height = 0.66
+	_add_mesh(hip, thigh, suit_mat, Vector3(0.0, 0.0, THIGH_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
+	var knee := Node3D.new()
+	knee.name = "Knee" + suffix
+	knee.position = Vector3(0.0, 0.0, THIGH_LENGTH)
+	hip.add_child(knee)
+	_add_mesh(knee, _sphere(0.13), graphite, Vector3.ZERO)
+	var shin := CapsuleMesh.new()
+	shin.radius = 0.13
+	shin.height = 0.52
+	_add_mesh(knee, shin, suit_mat, Vector3(0.0, 0.0, SHIN_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
+	var ankle := Node3D.new()
+	ankle.name = "Ankle" + suffix
+	ankle.position = Vector3(0.0, -0.03, SHIN_LENGTH)
+	knee.add_child(ankle)
+	var boot := CapsuleMesh.new()
+	boot.radius = 0.12
+	boot.height = 0.38
+	_add_mesh(ankle, boot, graphite, Vector3(0.0, -0.02, 0.17), Vector3(PI * 0.5, 0.0, 0.0))
+	_leg_pivots.append(hip)
+	_knee_pivots.append(knee)
+	_ankle_pivots.append(ankle)
+
+
+## Casco liscio con visiera scura a specchio e anello d'accento.
+func _build_helmet_hitech() -> void:
+	var helmet_root := Node3D.new()
+	helmet_root.name = "Helmet"
+	helmet_root.position = Vector3(0.0, 0.1, -1.05)
+	_body_pivot.add_child(helmet_root)
+	_helmet_root = helmet_root
+	_add_mesh(helmet_root, _sphere(0.35), _mat(_pal("suit", Color.WHITE), 0.3, 0.1), Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.0, 1.1))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.3
+	ring.outer_radius = 0.34
+	_add_mesh(helmet_root, ring, _accent_glow_mat(0.6), Vector3(0.0, -0.02, -0.12), Vector3(PI * 0.5, 0.0, 0.0))
+	_visor_material = StandardMaterial3D.new()
+	_visor_material.albedo_color = Color(0.05, 0.06, 0.08)
+	_visor_material.metallic = 0.9
+	_visor_material.roughness = 0.05
+	_visor_material.metallic_specular = 1.0
+	_visor_material.emission_enabled = true
+	_visor_material.emission = Color(1.0, 0.15, 0.08)
+	_visor_material.emission_energy_multiplier = 0.0
+	var visor_mesh := SphereMesh.new()
+	visor_mesh.radius = 0.28
+	visor_mesh.height = 0.36
+	var visor := _add_mesh(helmet_root, visor_mesh, _visor_material, Vector3(0.0, -0.02, -0.23))
+	visor.name = "DarkVisor"
+
+
+## Ala d'alta quota: alto allungamento, membrana sottile scura, longherone in grafite e
+## bordo d'attacco luminoso nel colore d'accento. Stessa struttura di nodi della steampunk.
+func _build_wing_hitech(side: float) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = "WingRight" if side > 0.0 else "WingLeft"
+	pivot.position = Vector3(side * 0.42, 0.2, -0.4)
+	_body_pivot.add_child(pivot)
+	var spans: Array = []
+	var sweeps: Array = []
+	var membrane := _mat(_pal("membrane", GRAPHITE_COLOR), 0.3, 0.3)
+	var spar := _mat(GRAPHITE_COLOR, 0.25, 0.6)
+	var edge := _accent_glow_mat(1.2)
+	var root_x := 0.0
+	var root_z := 0.0
+	for i in range(HITECH_WING_SEGMENTS.size()):
+		var def: Array = HITECH_WING_SEGMENTS[i]
+		var span: float = def[0]
+		var chord_root: float = def[1]
+		var chord_tip: float = def[2]
+		var sweep: float = def[3]
+		var seg := Node3D.new()
+		seg.name = "WingSegment_%d" % i
+		seg.position = Vector3(side * root_x, 0.0, root_z)
+		seg.rotation = Vector3(0.0, -side * sweep, 0.0)
+		pivot.add_child(seg)
+		spans.append(span)
+		sweeps.append(sweep)
+		var chord := (chord_root + chord_tip) * 0.5
+		_add_mesh(seg, _box(Vector3(span, 0.02, chord)), membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35))
+		var taper := PrismMesh.new()
+		taper.size = Vector3(chord_root - chord_tip + 0.01, span, 0.02)
+		taper.left_to_right = 0.0 if side > 0.0 else 1.0
+		_add_mesh(seg, taper, membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35 + chord * 0.5 + (chord_root - chord_tip) * 0.25),
+			Vector3(PI * 0.5, 0.0, side * PI * 0.5))
+		_add_mesh(seg, _box(Vector3(span, 0.045, 0.06)), spar, Vector3(side * span * 0.5, 0.015, -0.1))
+		_add_mesh(seg, _box(Vector3(span, 0.02, 0.025)), edge, Vector3(side * span * 0.5, 0.0, -0.14))
+		root_x += span * cos(sweep) * 0.95
+		root_z += span * sin(sweep) * 0.95
+	# Punta: lamelle sottili (stessi nomi delle remiganti per le pose e i danni).
+	var tip := Node3D.new()
+	tip.name = "Primaries"
+	tip.position = Vector3(side * root_x, 0.0, root_z)
+	pivot.add_child(tip)
+	for f in range(PRIMARY_COUNT):
+		var blade := PrismMesh.new()
+		blade.size = Vector3(0.09, 0.55 - f * 0.06, 0.015)
+		var bmesh := _add_mesh(tip, blade, membrane, Vector3(side * 0.15, 0.0, 0.06 + f * 0.09), primary_feather_rotation(side, f))
+		bmesh.name = "Feather_%d" % f
+	var tip_marker := Node3D.new()
+	tip_marker.name = "WingTipRight" if side > 0.0 else "WingTipLeft"
+	tip_marker.position = Vector3(side * 0.45, 0.0, 0.35)
+	tip.add_child(tip_marker)
+	pivot.set_meta("side", side)
+	pivot.set_meta("spans", spans)
+	pivot.set_meta("sweeps", sweeps)
+	return pivot
+
+
+## Gondola motore affusolata in grafite con ugelli luminosi nel colore d'accento.
+func _build_engine_hitech() -> void:
+	var engine := Node3D.new()
+	engine.name = "FlatpackEngine"
+	engine.position = Vector3(0.0, 0.42, 0.35)
+	_body_pivot.add_child(engine)
+	var pod := CapsuleMesh.new()
+	pod.radius = 0.2
+	pod.height = 0.95
+	var body := _add_mesh(engine, pod, _mat(GRAPHITE_COLOR, 0.25, 0.5), Vector3.ZERO, Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.6, 0.7, 1.0))
+	body.name = "FlatpackBody"
+	_engine_material = _mat(_pal("accent", Color.WHITE), 0.3)
+	_engine_material.emission_enabled = true
+	_engine_material.emission = _pal("accent", Color.WHITE)
+	_engine_material.emission_energy_multiplier = 0.2
+	for side in [-1.0, 1.0]:
+		var glow := _add_mesh(engine, _cylinder(0.07, 0.03), _engine_material, Vector3(side * 0.16, 0.0, 0.5), Vector3(PI * 0.5, 0.0, 0.0))
+		glow.name = "Nozzle_%s" % ("R" if side > 0.0 else "L")
+	var plume_origin := Node3D.new()
+	plume_origin.name = "PlumeOrigin"
+	plume_origin.position = Vector3(0.0, 0.0, 0.58)
+	engine.add_child(plume_origin)
+	_engine_light = OmniLight3D.new()
+	_engine_light.light_color = _pal("accent", Color.WHITE)
+	_engine_light.omni_range = 6.0
+	_engine_light.light_energy = 0.0
+	_engine_light.position = Vector3(0.0, 0.0, 1.1)
 	engine.add_child(_engine_light)
 
 

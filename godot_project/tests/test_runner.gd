@@ -25,6 +25,7 @@ const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
 const MainScript := preload("res://src/main.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
+const AviatorModelScript := preload("res://src/aviator_model.gd")
 const HabitatStationScript := preload("res://src/habitat_station.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
@@ -59,6 +60,8 @@ func _initialize() -> void:
 	_run("suit_engine_and_lightning_hit", _test_suit_engine_hit)
 	_run("player_roll_rate_smoother", _test_player_roll_rate)
 	_run("player_model_snapshot", _test_player_model_snapshot)
+	_run("aviator_palettes", _test_aviator_palettes)
+	_run("aviator_hitech_model", _test_aviator_hitech_model)
 	_run("physics_rarefaction_stall_66km", _test_physics_stall)
 	_run("physics_balloon_buoyancy", _test_physics_balloon)
 	_run("physics_edge_cases", _test_physics_edge_cases)
@@ -3068,6 +3071,84 @@ static func model_fingerprint(visual: Node) -> Dictionary:
 	var color_list: Array = colors.keys()
 	color_list.sort()
 	return {"meshes": meshes, "names": names, "colors": color_list, "geo": snappedf(geo, 0.001)}
+
+
+func _test_aviator_palettes() -> void:
+	var A := AviatorModelScript
+	for kind in [A.KIND_HITECH, A.KIND_STEAMPUNK]:
+		var a: Dictionary = A.palette_for(kind, 7)
+		var b: Dictionary = A.palette_for(kind, 7)
+		_check(a == b, "%s: palette deterministica" % kind)
+		var suits := {}
+		for i in range(12):
+			var pal: Dictionary = A.palette_for(kind, i)
+			for key in ["suit", "membrane", "accent"]:
+				_check(pal.get(key) is Color, "%s %d: colore %s" % [kind, i, key])
+			suits[str(pal["suit"])] = true
+			if kind == A.KIND_HITECH:
+				_check((pal["suit"] as Color).v >= 0.7, "hitech %d: tuta chiara (v=%.2f)" % [i, (pal["suit"] as Color).v])
+				_check(not bool(pal["worn"]), "hitech %d: tuta nuova" % i)
+			else:
+				_check(bool(pal["worn"]), "steampunk %d: tuta usurata" % i)
+		_check(suits.size() >= 6, "%s: almeno 6 tute diverse su 12 NPC (%d)" % [kind, suits.size()])
+	_check(A.HITECH_PALETTES.size() == 6 and A.STEAMPUNK_PALETTES.size() == 6, "6 palette per tipo")
+
+
+func _model_materials(root: Node) -> Array:
+	var out: Array = []
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n is MeshInstance3D and (n as MeshInstance3D).material_override is StandardMaterial3D:
+			out.append((n as MeshInstance3D).material_override)
+	return out
+
+
+func _test_aviator_hitech_model() -> void:
+	var A := AviatorModelScript
+	var required := ["PressureSuit", "Helmet", "ArmLeft", "ArmRight", "LegLeft", "LegRight", "KneeLeft", "KneeRight",
+		"AnkleLeft", "AnkleRight", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_1", "WingSegment_2",
+		"Primaries", "WingTipLeft", "WingTipRight", "FlatpackEngine", "Nozzle_L", "Nozzle_R"]
+	var pivots := {}
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var pivot := Node3D.new()
+		var m: RefCounted = A.new(kind, A.palette_for(kind, 2))
+		m.call("build", pivot)
+		pivots[kind] = pivot
+		for n in required:
+			_check(pivot.find_child(n, true, false) != null, "%s: nodo %s" % [kind, n])
+		var wl: Node3D = m.get("wing_left")
+		_check(wl != null and wl.has_meta("spans") and wl.has_meta("sweeps") and wl.has_meta("side"), "%s: meta ala" % kind)
+		_check(m.get("_helmet_root") != null and m.get("_visor_material") != null and m.get("_engine_material") != null,
+			"%s: riferimenti per l'animazione" % kind)
+		_check((m.get("_arm_pivots") as Array).size() == 2 and (m.get("_leg_pivots") as Array).size() == 2, "%s: arti" % kind)
+	var hitech: Node3D = pivots[A.KIND_HITECH]
+	var steam: Node3D = pivots[A.KIND_STEAMPUNK]
+	_check(hitech.find_child("DarkVisor", true, false) != null, "hitech: visiera scura")
+	var brassy := 0
+	var emissive_edge := false
+	for mat in _model_materials(hitech):
+		var c: Color = (mat as StandardMaterial3D).albedo_color
+		if c.is_equal_approx(A.BRASS_COLOR) or c.is_equal_approx(A.COPPER_COLOR):
+			brassy += 1
+		if (mat as StandardMaterial3D).emission_enabled and mat != hitech.find_child("Nozzle_L", true, false).material_override:
+			emissive_edge = true
+	_check(brassy == 0, "hitech: niente ottone o rame (%d)" % brassy)
+	_check(emissive_edge, "hitech: bordo d'attacco luminoso")
+	var span_h := 0.0
+	var span_s := 0.0
+	for v in (hitech.find_child("WingLeft", true, false).get_meta("spans") as Array):
+		span_h += float(v)
+	for v in (steam.find_child("WingLeft", true, false).get_meta("spans") as Array):
+		span_s += float(v)
+	_check(span_h > span_s, "hitech: apertura alare maggiore (%.2f > %.2f)" % [span_h, span_s])
+	# Tuta usurata: materiali opachi.
+	var worn_suit: StandardMaterial3D = steam.find_child("ArmLeft", true, false).get_child(0).material_override
+	_check(worn_suit.roughness >= 0.85, "steampunk NPC: tuta opaca (%.2f)" % worn_suit.roughness)
+	for p in pivots.values():
+		(p as Node3D).free()
 
 
 func _test_player_model_snapshot() -> void:

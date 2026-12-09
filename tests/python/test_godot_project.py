@@ -4973,3 +4973,14 @@ def test_no_third_party_setting_names():
         low = text.lower()
         hits += ["%s: %s" % (rel, codecs.encode(term, "rot13")) for term in banned if term in low]
     assert not hits, "nomi vietati (in rot13):\n" + "\n".join(hits)
+
+
+def test_aviator_hitech_source():
+    text = read("src/aviator_model.gd")
+    assert "static func palette_for(model_kind: String, index: int) -> Dictionary" in text
+    for fn in ("_build_suit_hitech", "_build_limb_arm_hitech", "_build_limb_leg_hitech", "_build_helmet_hitech",
+               "_build_wing_hitech", "_build_engine_hitech"):
+        body = func_body(text, fn).split("\nstatic func")[0]
+        for metal in ("_brass_mat()", "_copper_mat()", "_iron_mat()"):
+            assert metal not in body, (fn, metal)
+    assert 'visor.name = "DarkVisor"' in func_body(text, "_build_helmet_hitech")
