@@ -207,6 +207,7 @@ func _process(_delta: float) -> bool:
 		_run("aviators_in_scene", _test_scene_aviators)
 		_run("aviators_review_fixes_scene", _test_scene_aviators_review)
 		_run("traffic_physics_step", _test_traffic_physics_step)
+		_run("traffic_reroute_and_respawn", _test_traffic_reroute_and_respawn)
 		_run("stricter_docking", _test_stricter_docking)
 		_run("engine_feedback_player", _test_engine_feedback_player)
 		_run("aviators_lod_in_scene", _test_scene_aviator_lod)
@@ -7694,4 +7695,52 @@ func _test_traffic_long_run() -> void:
 		var p: NpcPilotScript = r["pilot"]
 		finite = finite and (r["_pos"] as Vector3).is_finite() and p.vel.is_finite() and p.basis.x.is_finite()
 	_check(finite, "tutti i record finiti dopo 30 minuti")
+	_free_offline_traffic(tr)
+
+
+func _test_traffic_reroute_and_respawn() -> void:
+	var tr := _offline_traffic()
+	var records: Array = tr.get("records")
+	var classes: Dictionary = tr.get("classes")
+	var habs: Array = (classes["high"] as Array) + (classes["low"] as Array)
+	# Pallone finito accanto a un habitat: nuova tappa verso un altro habitat, non quello.
+	var r: Dictionary = records[0]
+	var p: NpcPilotScript = r["pilot"]
+	var here: Dictionary = habs[0]
+	p.mode = NpcPilotScript.Mode.CRUISE
+	p.pos = (here["dock_pos"] as Vector3) + Vector3(10, 0, 0)
+	p.vel = Vector3(30, 0, 0)
+	p.needs_reroute = true
+	tr.call("step", 1.0 / 60.0)
+	_check(not p.needs_reroute and p.has_pad, "dopo il pallone: nuova tappa con pad")
+	_check(str((r["to"] as Dictionary)["id"]) != str(here["id"]), "nuova tappa verso un habitat diverso da quello accanto (%s)" % (r["to"] as Dictionary)["id"])
+	_check(p.mode == NpcPilotScript.Mode.CRUISE or p.mode == NpcPilotScript.Mode.APPROACH, "dopo il pallone: in volo verso il pad")
+	# NPC perso: rimpiazzo dopo RESPAWN_DELAY_S, in sosta, lontano dal pilota.
+	var player := _scene.get_node_or_null("Player") as Node3D
+	if player == null:
+		_check(false, "pilota in scena")
+		_free_offline_traffic(tr)
+		return
+	var saved := player.global_position
+	var r2: Dictionary = records[1]
+	var near_hab: Dictionary = AviatorTrafficScript._pool(str(r2["group"]), classes, int(r2["leg"]))[0]
+	player.global_position = AviatorTrafficScript.rest_spot(near_hab, int(r2["index"]))
+	tr.set("_player", player)
+	var p2: NpcPilotScript = r2["pilot"]
+	p2.mode = NpcPilotScript.Mode.CRUISE
+	p2.pos = Vector3(0, _model().altitude_km_to_world_y(43.5), 0)
+	p2.vel = Vector3(20, -5, 0)
+	var losses0 := int(tr.get("losses"))
+	tr.call("step", 1.0 / 60.0)
+	_check(int(tr.get("losses")) == losses0 + 1, "sotto 44 km: NPC perso e contato")
+	_check((r2["pilot"] as NpcPilotScript).mode == NpcPilotScript.Mode.LOST, "NPC perso fermo in LOST")
+	for i in range(int((AviatorTrafficScript.RESPAWN_DELAY_S - 1.0) * 60.0)):
+		tr.call("step", 1.0 / 60.0)
+	_check((r2["pilot"] as NpcPilotScript).mode == NpcPilotScript.Mode.LOST, "nessun rimpiazzo prima del ritardo")
+	for i in range(int(3.0 * 60.0)):
+		tr.call("step", 1.0 / 60.0)
+	var p3: NpcPilotScript = r2["pilot"]
+	_check(p3.mode == NpcPilotScript.Mode.RESTING, "rimpiazzo in sosta dopo %.0f s" % AviatorTrafficScript.RESPAWN_DELAY_S)
+	_check(p3.pos.distance_to(player.global_position) >= AviatorTrafficScript.MODEL_SPAWN_M, "rimpiazzo lontano dal pilota (%.0f m)" % p3.pos.distance_to(player.global_position))
+	player.global_position = saved
 	_free_offline_traffic(tr)
