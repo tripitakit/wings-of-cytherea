@@ -71,6 +71,7 @@ func _initialize() -> void:
 	_run("aviator_far_lod", _test_aviator_far_lod)
 	_run("aviator_engine_and_flex", _test_aviator_engine_flex)
 	_run("aviator_review2_minors", _test_aviator_review2_minors)
+	_run("aviator_far_lod_transparency", _test_aviator_far_transparency)
 	_run("dock_speed_relative_to_air", _test_dock_relative_to_air)
 	_run("dock_reachable_with_balloon", _test_dock_reachable_balloon)
 	_run("dock_speed_limit_by_altitude", _test_dock_limit_by_altitude)
@@ -3712,6 +3713,48 @@ func _test_aviator_review2_minors() -> void:
 			jump = maxf(jump, b0.get_rotation_quaternion().angle_to(b1.get_rotation_quaternion()))
 		_check(jump < 0.03, "%s: inizio atterraggio senza scatto delle ali (%.3f rad)" % [kind, jump])
 		npc.free()
+
+
+func _test_aviator_far_transparency() -> void:
+	var npc: Node3D = AviatorNpcScript.new()
+	npc.call("setup", {"index": 4, "group": "x", "kind": AviatorModelScript.KIND_HITECH, "palette_index": 4, "speed": 20.0})
+	# Visore in vetro aggiunto al rig: nel modello lontano deve restare trasparente.
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.3, 0.6, 0.9, 0.4)
+	var box := BoxMesh.new()
+	box.material = glass
+	var mi := MeshInstance3D.new()
+	mi.mesh = box
+	(npc.get_node("Visual") as Node3D).add_child(mi)
+	var baked: ArrayMesh = npc.call("_bake_far")
+	var found := false
+	var plume_free := true
+	for si in range(baked.get_surface_count()):
+		var m := baked.surface_get_material(si) as BaseMaterial3D
+		var cols: PackedColorArray = baked.surface_get_arrays(si)[Mesh.ARRAY_COLOR]
+		if m != null and m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			found = cols.size() == 24 and is_equal_approx(cols[0].a, 0.4)
+		else:
+			for c in cols:
+				if c.a < 0.999:
+					plume_free = false
+	_check(found, "parte trasparente in una superficie trasparente, alfa conservato")
+	_check(plume_free, "nessuna parte trasparente (scia inclusa) nelle superfici opache")
+	_check(baked.get_surface_count() <= 3, "al massimo 3 superfici")
+	var other: Node3D = AviatorNpcScript.new()
+	other.call("setup", {"index": 5, "group": "x", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 5, "speed": 20.0})
+	(other.get_node("Visual") as Node3D).add_child(mi.duplicate())
+	var baked2: ArrayMesh = other.call("_bake_far")
+	var shared := false
+	for si in range(baked.get_surface_count()):
+		for sj in range(baked2.get_surface_count()):
+			var a := baked.surface_get_material(si) as BaseMaterial3D
+			if a != null and a.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and a == baked2.surface_get_material(sj):
+				shared = true
+	_check(shared, "materiale trasparente condiviso tra NPC")
+	npc.free()
+	other.free()
 
 
 func _test_dock_relative_to_air() -> void:

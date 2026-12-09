@@ -29,6 +29,7 @@ var _visual: Node3D
 ## Materiali condivisi da tutti gli NPC lontani: opaco (colore dai vertici) ed emissivo.
 static var _far_opaque: StandardMaterial3D
 static var _far_glow: StandardMaterial3D
+static var _far_glass: StandardMaterial3D
 const FAR_GLOW_MIN_ENERGY: float = 0.5
 const NPC_RADIAL_SEGMENTS: int = 12
 ## Motore: ugelli emissivi e scia leggera (nessuna luce), solo sul modello vicino.
@@ -218,21 +219,28 @@ static func _shared_far_materials() -> void:
 		_far_glow = StandardMaterial3D.new()
 		_far_glow.vertex_color_use_as_albedo = true
 		_far_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if _far_glass == null:
+		_far_glass = StandardMaterial3D.new()
+		_far_glass.vertex_color_use_as_albedo = true
+		_far_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_far_glass.roughness = 0.2
 
 
-## Cuoce tutto il rig visibile (in coordinate di Visual) in una mesh a <= 2 superfici:
-## colore del materiale nei vertici; le parti luminose in una superficie non ombreggiata.
+## Cuoce tutto il rig visibile (in coordinate di Visual) in una mesh a <= 3 superfici:
+## colore del materiale nei vertici; le parti luminose in una superficie non ombreggiata,
+## quelle trasparenti (alfa nei vertici) in una superficie trasparente. La scia resta fuori.
 func _bake_far() -> ArrayMesh:
 	_shared_far_materials()
 	var parts := {"opaque": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()],
-		"glow": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]}
+		"glow": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()],
+		"glass": [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]}
 	var stack: Array = [[_visual, Transform3D.IDENTITY]]
 	while not stack.is_empty():
 		var item: Array = stack.pop_back()
 		var node: Node3D = item[0]
 		for child in node.get_children():
 			var c3 := child as Node3D
-			if c3 == null:
+			if c3 == null or c3 == _plume:
 				continue
 			var xf: Transform3D = (item[1] as Transform3D) * c3.transform
 			stack.append([c3, xf])
@@ -244,10 +252,16 @@ func _bake_far() -> ArrayMesh:
 				if mat == null:
 					mat = mi.material_override as StandardMaterial3D
 				var glow := mat != null and mat.emission_enabled and mat.emission_energy_multiplier >= FAR_GLOW_MIN_ENERGY
+				var glass := mat != null and (mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mat.albedo_color.a < 0.999)
 				var col: Color = Color(0.5, 0.5, 0.5) if mat == null else (mat.emission if glow else mat.albedo_color)
-				_append_surface(parts["glow" if glow else "opaque"], mi.mesh.surface_get_arrays(surf), xf, col)
+				if glass:
+					col.a = mat.albedo_color.a
+				else:
+					col.a = 1.0
+				var key := "glass" if glass else ("glow" if glow else "opaque")
+				_append_surface(parts[key], mi.mesh.surface_get_arrays(surf), xf, col)
 	var out := ArrayMesh.new()
-	for key in ["opaque", "glow"]:
+	for key in ["opaque", "glow", "glass"]:
 		var p: Array = parts[key]
 		if (p[0] as PackedVector3Array).is_empty():
 			continue
@@ -258,7 +272,12 @@ func _bake_far() -> ArrayMesh:
 		arrays[Mesh.ARRAY_COLOR] = p[2]
 		arrays[Mesh.ARRAY_INDEX] = p[3]
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		out.surface_set_material(out.get_surface_count() - 1, _far_glow if key == "glow" else _far_opaque)
+		var far_mat: StandardMaterial3D = _far_opaque
+		if key == "glow":
+			far_mat = _far_glow
+		elif key == "glass":
+			far_mat = _far_glass
+		out.surface_set_material(out.get_surface_count() - 1, far_mat)
 	return out
 
 
