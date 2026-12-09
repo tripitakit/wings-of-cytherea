@@ -5,7 +5,7 @@ Status: draft, waiting for approval
 
 ## Intent
 
-Other aviators fly between habitats so that the world feels alive. They are scenery: no radar blip, no HUD, no missions, no avoidance. The one exception is that they are solid in flight, so the player can collide with them.
+Other aviators fly between habitats so that the world feels alive. They are scenery: no radar blip, no HUD, no missions. Two exceptions: they are solid in flight, so the player can collide with them, and they try to dodge the player.
 
 ## Goals
 
@@ -26,7 +26,7 @@ Other aviators fly between habitats so that the world feels alive. They are scen
 ## Non-goals
 
 - No radar blips, no labels, no nav-terminal entries.
-- No avoidance of the player, and no NPC damage or death.
+- No NPC damage or death.
 - No collisions between NPCs.
 - NPCs are not affected by weather or lightning.
 - Suit wear is not dynamic. "Worn" is a fixed material and palette choice per kind.
@@ -123,6 +123,7 @@ Requirements:
   - route groups and population;
   - determinism;
   - the level-of-detail ranges;
+  - the dodge trigger and its limited rate;
   - the collision interface and the HUD name;
   - the player model being unchanged.
 - Both test suites must stay green.
@@ -131,4 +132,4 @@ Requirements:
 
 - The exact path curve, the take-off and landing animation, and the wing flapping or gliding poses.
 - The exact geometry and palette values of the hi-tech model, which the user approves on screenshots.
-- The exact LOD distances and the rest time, within the ranges above.
+- The exact LOD distances, rest time, and dodge distances and rates, within the ranges above.
