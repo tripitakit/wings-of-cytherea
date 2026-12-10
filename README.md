@@ -9,9 +9,9 @@ The skyrunners live on the edge of the Charter, the company that runs the upper 
 
 Graphics, audio and animations are all procedural: the project uses no external assets.
 
-![Flying toward Highgale at 62.1 km](docs/screenshots/flying_to_highgale.png)
+![Hanging from the emergency balloon near Windward Rest](docs/screenshots/balloon_near_windward_rest.png)
 
-*Flying toward Highgale, the administrative aerostat at 61.5 km (alpha build screenshot).*
+*Hanging from the emergency balloon near Windward Rest, at 52 km (alpha build screenshot).*
 
 ## Features
 
@@ -19,12 +19,13 @@ Graphics, audio and animations are all procedural: the project uses no external 
 - **Flight:** physics with lift, drag, stall and limited thrust.
 - **Wings:** they fold in a dive and in a steep climb; collisions damage them up to total failure, and only habitats can repair them.
 - **Suit:** energy, oxygen, heat and acid wear.
-- **Emergency balloon:** deploys in flight and retracts the wings.
+- **Emergency balloon:** deploys in flight and retracts the wings. The envelope sits in a rope net gathered by six tie-lines to the pilot's harness, and a single hose from the backpack inflates and deflates it.
+- **Air traffic:** 19 other aviators fly between the habitats on the same flight physics as the player. They can misjudge an approach and go around, dodge the player, open their balloon when they sink too low, and are lost (and later replaced) if they fall into the heat.
 - **World:** a 6.4 km wide corridor with 20 habitats (spires, catamarans, observatories and more), 75 organisms drifting with the wind (four harvester models, floater variants), weather cells with storms, lightning and drafts.
 - **Performance:** static details are baked into one mesh per material, materials and lights fade or are shared, and far habitats and organisms stop physics and secondary animation (nothing ever pops in). Draw calls on the spawn view dropped from about 3400 to 1650 (23 to 41 FPS on the dev machine).
 - **Missions and markets:** press **M** while docked at a habitat to open the station terminal. Contracts come in four tiers (finish one of the highest unlocked tier to open the next); dying loses the cargo but not the contract. Fairwind Exchange (54.6 km) sells legal upgrades (suit, oxygen, engine, wing kit, maser, floater tech); Shadow Cove (46.4 km, in the Underclouds) sells illegal ones (weapons, defense, turbine tweaks). First run: smuggle medicine crates from Windward Rest to Shadow Cove (+300 CR), then buy the Turbine Overdrive Mk.I (250 CR, +20% thrust).
 - **Collisions:** impacts with bounce and suit damage, plus sound, camera shake and visor flash cues.
-- **Cockpit:** gauges, radar, flight instruments and pause menu.
+- **Cockpit:** a compact, translucent side panel with six dials (attitude, altitude, airspeed, vertical speed, thrust, temperature), suit bars and radar, plus a pause menu. The vertical speed is the real altitude rate, so it matches the altimeter.
 
 ## Requirements
 
@@ -85,5 +86,5 @@ Features planned for upcoming versions (details in [ROADMAP.md](ROADMAP.md)):
 
 **Living world**
 - The lost probe (~43–44.5 km): a wreck in the lethal heat zone, as a story goal.
-- Air traffic: cargo airships of the Charter and other *skyrunners* with navigation lights.
+- Air traffic: cargo airships of the Charter, and navigation lights for the other *skyrunners*.
 - Storms that move with the wind and electric glows from below.
