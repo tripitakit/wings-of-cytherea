@@ -25,6 +25,7 @@ const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
 const MainScript := preload("res://src/main.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
+const BalloonModelScript := preload("res://src/balloon_model.gd")
 const AviatorModelScript := preload("res://src/aviator_model.gd")
 const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
 const AviatorNpcScript := preload("res://src/aviator_npc.gd")
@@ -102,6 +103,7 @@ func _initialize() -> void:
 	_run("physics_habitats_reachable", _test_physics_habitats_reachable)
 	_run("physics_thrust_retune", _test_physics_thrust_retune)
 	_run("balloon_upright_basis", _test_balloon_upright_basis)
+	_run("balloon_model_unit", _test_balloon_model_unit)
 	_run("weather_cells_loaded", _test_weather_cells)
 	_run("weather_flow_updraft_downdraft_vortex", _test_weather_flow)
 	_run("weather_lightning_underclouds_vs_calm", _test_weather_lightning)
@@ -5005,6 +5007,70 @@ func _basis_ok(b: Basis) -> bool:
 		if not v.is_finite() or absf(v.length() - 1.0) > 0.0001:
 			return false
 	return absf(b.x.dot(b.y)) < 0.0001 and absf(b.y.dot(b.z)) < 0.0001 and absf(b.z.dot(b.x)) < 0.0001 and absf(b.determinant() - 1.0) < 0.0001
+
+
+func _test_balloon_model_unit() -> void:
+	var B := BalloonModelScript
+	var m: Node3D = B.new()
+	_check(m.name == "Balloon", "nodo chiamato Balloon")
+	var env: MeshInstance3D = m.get("envelope")
+	_check(env != null and env.get_parent() == m and env.mesh is SphereMesh, "involucro SphereMesh figlio diretto")
+	if env != null and env.mesh is SphereMesh:
+		_check(is_equal_approx((env.mesh as SphereMesh).radius, 2.4) and is_equal_approx((env.mesh as SphereMesh).height, 3.4), "forma dell'involucro invariata")
+	var net: MeshInstance3D = m.get("net")
+	_check(net != null and net.mesh is ArrayMesh and net.mesh.get_surface_count() == 1, "rete in una sola mesh")
+	_check(m.get("ring") is MeshInstance3D, "anello della bocca")
+	var lines: Array = m.get("tie_lines")
+	var hose: Array = m.get("hose_segments")
+	_check(lines.size() == B.TIE_LINE_COUNT and B.TIE_LINE_COUNT == 6, "6 tiranti")
+	_check(hose.size() >= 4, "tubo a segmenti (%d)" % hose.size())
+	var harness := Vector3(0.0, -0.1, 0.05)
+	var pack := Vector3(0.2, 0.05, 0.4)
+	# Chiuso: niente di visibile.
+	m.call("set_inflation", 0.0)
+	m.call("update_rig", harness, pack)
+	_check(not m.visible, "gonfiaggio 0: pallone nascosto")
+	# Aperto: involucro in quota, tiranti dall'anello all'imbragatura, tubo dallo zaino alla bocca.
+	m.call("set_inflation", 1.0)
+	m.call("update_rig", harness, pack)
+	_check(m.visible, "gonfiaggio 1: visibile")
+	_approx(env.position.y, B.ENVELOPE_CENTER_Y, 0.001, "centro dell'involucro a quota piena")
+	_check(env.scale.is_equal_approx(Vector3.ONE), "involucro a grandezza piena")
+	for i in range(lines.size()):
+		var seg := _segment_ends(lines[i])
+		var top: Vector3 = m.call("ring_point", i)
+		_check(seg[1].distance_to(top) < 0.01 and seg[0].distance_to(harness) < 0.01,
+			"tirante %d: imbragatura -> anello (%s .. %s)" % [i, seg[0], seg[1]])
+	_check((m.call("ring_point", 0) as Vector3).y < env.position.y - 1.7, "anello sotto l'involucro")
+	var first := _segment_ends(hose[0])
+	var last := _segment_ends(hose[hose.size() - 1])
+	_check(first[0].distance_to(pack) < 0.01, "tubo parte dallo zaino")
+	_check(last[1].distance_to(m.call("mouth_center")) < 0.01, "tubo arriva alla bocca")
+	for i in range(hose.size() - 1):
+		_check(_segment_ends(hose[i])[1].distance_to(_segment_ends(hose[i + 1])[0]) < 0.01, "tubo continuo al giunto %d" % i)
+	# Meta' gonfiaggio: involucro piu' piccolo e piu' basso, tiranti sempre agganciati.
+	m.call("set_inflation", 0.5)
+	m.call("update_rig", harness, pack)
+	_check(env.scale.x < 1.0 and env.position.y < B.ENVELOPE_CENTER_Y, "a meta' gonfiaggio piu' piccolo e piu' basso")
+	_check(_segment_ends(lines[0])[1].distance_to(m.call("ring_point", 0)) < 0.01, "tiranti agganciati anche a meta'")
+	# Dettaglio lontano: niente rete ne' tubo.
+	m.call("set_detail", false)
+	_check(not net.visible and not (hose[0] as Node3D).visible and (lines[0] as Node3D).visible, "lontano: solo involucro e tiranti")
+	m.call("set_detail", true)
+	_check(net.visible and (hose[0] as Node3D).visible, "vicino: rete e tubo")
+	# Punti non validi: nessun NaN.
+	m.call("update_rig", Vector3(NAN, 0.0, 0.0), Vector3(INF, 0.0, 0.0))
+	var ok := true
+	for n: Node3D in lines + hose:
+		ok = ok and n.transform.basis.x.is_finite() and n.transform.basis.y.is_finite() and n.transform.origin.is_finite()
+	_check(ok, "punti non validi: trasformazioni finite")
+	m.free()
+
+
+## Estremi (inizio, fine) di un segmento cilindrico: asse Y locale, altezza 1 scalata.
+func _segment_ends(n: Node3D) -> Array:
+	var half := n.transform.basis.y * 0.5
+	return [n.transform.origin - half, n.transform.origin + half]
 
 
 func _test_balloon_upright_basis() -> void:
