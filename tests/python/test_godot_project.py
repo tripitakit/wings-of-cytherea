@@ -3238,7 +3238,7 @@ def test_visor_shader_static():
 def test_flight_instruments_constants_and_source():
     c = gd_constants("src/flight_instruments.gd")
     assert c["OPTIMAL_CLIMB_MIN_DEG"] == 8.0 and c["OPTIMAL_CLIMB_MAX_DEG"] == 15.0
-    assert c["STALL_AOA_DEG"] == 19.5 and c["VARIO_RANGE_MS"] == 375.0
+    assert c["STALL_AOA_DEG"] == 19.5 and c["VARIO_RANGE_MS"] == 150.0
     text = read("src/flight_instruments.gd")
     assert "const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)" in text
     assert "static func normalized_vario(vertical_speed_ms: float) -> float" in text
@@ -3259,7 +3259,7 @@ def test_vario_and_optimal_climb_replica():
     def optimal(p, a):
         return c["OPTIMAL_CLIMB_MIN_DEG"] <= p <= c["OPTIMAL_CLIMB_MAX_DEG"] and abs(a) < c["STALL_AOA_DEG"]
 
-    assert vario(187.5) == 0.5 and vario(-750.0) == -1.0 and vario(9999.0) == 1.0
+    assert vario(75.0) == 0.5 and vario(-300.0) == -1.0 and vario(9999.0) == 1.0
     assert vario(float("nan")) == 0.0 and vario(float("inf")) == 0.0
     assert optimal(8.0, 5.0) and optimal(15.0, 19.4)
     assert not optimal(7.9, 5.0) and not optimal(15.1, 5.0) and not optimal(10.0, 19.5)
@@ -3470,7 +3470,7 @@ def test_cockpit_dashboard_source():
     for label in ("BALLOON: ACTIVE", "BALLOON: READY", "BALLOON: LOW O2"):
         assert label in status, label
     flight = func_body(text, "flight_gauge_specs")
-    for label in ('"ATTITUDE"', '"ALT km"', '"AIR m/s"', '"VERT m/s"', '"THRUST %"', '"TEMP °C"'):
+    for label in ('"ATTITUDE"', '"ALT km"', '"AIR m/s"', '"TREND"', '"THRUST %"', '"TEMP °C"'):
         assert label in flight, label
     info = func_body(text, "info_line_segments")
     for part in ('"P %.2f bar"', '"WIND %.0f m/s"', '"ACID %.0f%%"', "wing_status_color(wing_integrity)"):

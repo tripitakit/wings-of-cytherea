@@ -1307,7 +1307,7 @@ func _test_visor_state() -> void:
 
 func _test_flight_instruments_unit() -> void:
 	var I := FlightInstrumentsScript
-	_approx(I.normalized_vario(187.5), 0.5, 0.0001, "variometro +187.5 m/s a meta' scala")
+	_approx(I.normalized_vario(75.0), 0.5, 0.0001, "variometro: planata tipica (75 m/s di quota, 3 m/s di mondo) a meta' scala")
 	_approx(I.normalized_vario(-1000.0), -1.0, 0.0001, "variometro limitato in discesa")
 	_approx(I.normalized_vario(1000.0), 1.0, 0.0001, "variometro limitato in salita")
 	# Variometro in m/s di quota reale: coerente con l'altimetro (scala verticale compressa).
@@ -2987,9 +2987,9 @@ func _test_dashboard_vsi_and_stall() -> void:
 	var D := CockpitDashboardScript
 	var sweep := deg_to_rad(150.0)
 	_approx(D.vsi_needle_angle(0.0), PI, 0.0001, "variometro: zero a ore 9")
-	_approx(D.vsi_needle_angle(375.0), PI + sweep, 0.0001, "variometro: +375 m/s a fondo scala")
-	_approx(D.vsi_needle_angle(-375.0), PI - sweep, 0.0001, "variometro: -375 m/s a fondo scala")
-	_approx(D.vsi_needle_angle(2000.0), D.vsi_needle_angle(375.0), 0.0001, "variometro limitato")
+	_approx(D.vsi_needle_angle(150.0), PI + sweep, 0.0001, "variometro: +150 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(-150.0), PI - sweep, 0.0001, "variometro: -150 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(2000.0), D.vsi_needle_angle(150.0), 0.0001, "variometro limitato")
 	for bad: float in [NAN, INF, -INF]:
 		var a: float = D.vsi_needle_angle(bad)
 		_check(is_finite(a) and a >= PI - sweep - 0.0001 and a <= PI + sweep + 0.0001, "variometro con %s nel settore" % str(bad))
@@ -5682,7 +5682,13 @@ func _test_flight_gauges_integrated() -> void:
 		labels.append(sp["label"])
 		kinds.append(sp["kind"])
 	_check(ids == ["attitude", "altitude", "airspeed", "vertical", "thrust", "temp"], "6 quadranti grandi in ordine")
-	_check(labels == ["ATTITUDE", "ALT km", "AIR m/s", "VERT m/s", "THRUST %", "TEMP °C"], "etichette dei quadranti")
+	_check(labels == ["ATTITUDE", "ALT km", "AIR m/s", "TREND", "THRUST %", "TEMP °C"], "etichette dei quadranti")
+	# Variometro senza numeri: solo la tendenza (sali / scendi), mai un valore in m/s.
+	for spec: Dictionary in dash.flight_gauge_specs():
+		if str(spec["id"]) == "vertical":
+			_check(str(spec["value_text"]) == "", "variometro senza valore numerico")
+	for tw: Dictionary in dash.text_fit_report():
+		_check(not str(tw["id"]).contains("VERT") and not str(tw["id"]).contains("variometro"), "nessun testo del variometro in m/s (%s)" % tw["id"])
 	_check(kinds == ["horizon", "arc", "arc", "vsi", "arc", "arc"], "tipi dei quadranti")
 	var centers := [Vector2(62, 50), Vector2(186, 50), Vector2(62, 148), Vector2(186, 148), Vector2(62, 246), Vector2(186, 246)]
 	var panel := Rect2(Vector2.ZERO, D.DASHBOARD_SIZE)

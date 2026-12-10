@@ -207,8 +207,9 @@ func flight_gauge_specs() -> Array:
 			"color": zone_color_for_altitude(alt_km).lightened(0.45), "zones": alt_zones},
 		{"id": "airspeed", "label": "AIR m/s", "kind": "arc", "center": _dial_center(0, 1), "radius": r,
 			"value_text": "%.0f" % airspeed, "ratio": gauge_ratio(airspeed, 0.0, AIRSPEED_MAX_MS), "color": TEXT, "zones": []},
-		{"id": "vertical", "label": "VERT m/s", "kind": "vsi", "center": _dial_center(1, 1), "radius": r,
-			"value_text": "%+.0f" % vertical_speed, "ratio": FlightInstrumentsScript.normalized_vario(vertical_speed),
+		# Variometro di tendenza: solo sali / scendi, nessun valore in m/s.
+		{"id": "vertical", "label": "TREND", "kind": "vsi", "center": _dial_center(1, 1), "radius": r,
+			"value_text": "", "ratio": FlightInstrumentsScript.normalized_vario(vertical_speed),
 			"color": vs_col, "zones": []},
 		{"id": "thrust", "label": "THRUST %", "kind": "arc", "center": _dial_center(0, 2), "radius": r,
 			"value_text": "%.0f%%" % (thrust * 100.0), "ratio": clampf(thrust, 0.0, 1.0), "color": AMBER,
@@ -362,7 +363,7 @@ func _draw_vsi(font: Font, c: Vector2, radius: float, value_text: String, label:
 	draw_arc(c, radius + DIAL_BEZEL, 0.0, TAU, 64, BRASS, 2.5, true)
 	draw_arc(c, radius - 3.0, PI, PI + sweep, 32, Color(OK_GREEN.r, OK_GREEN.g, OK_GREEN.b, 0.55), 5.0, true)
 	draw_arc(c, radius - 3.0, PI - sweep, PI, 32, Color(ALERT_RED.r, ALERT_RED.g, ALERT_RED.b, 0.55), 5.0, true)
-	# Tacche ogni 62.5 m/s (lunghe ogni 125), senza numeri: il valore dice il resto.
+	# Tacche a sesti di fondo scala, senza numeri.
 	var step := FlightInstrumentsScript.VARIO_RANGE_MS / 6.0
 	for i in range(-6, 7):
 		var a := vsi_needle_angle(float(i) * step)
@@ -373,8 +374,11 @@ func _draw_vsi(font: Font, c: Vector2, radius: float, value_text: String, label:
 	draw_line(c, c + Vector2(cos(na), sin(na)) * (radius - 10.0), Color(1.0, 0.45, 0.25), 3.0, true)
 	draw_circle(c, 4.5, BRASS)
 	if font != null:
-		# Valore a destra del perno: l'ago non entra mai nel settore +-30 gradi attorno a ore 3.
-		draw_string(font, Vector2(c.x + 5.0, c.y + 5.0), value_text, HORIZONTAL_ALIGNMENT_RIGHT, radius - 7.0, VSI_VALUE_FONT, value_color)
+		# Al posto del valore, i segni + (sali) e - (scendi) a destra del perno, dove l'ago non arriva mai.
+		draw_string(font, Vector2(c.x + 5.0, c.y - 3.0), "+", HORIZONTAL_ALIGNMENT_RIGHT, radius - 9.0, VSI_VALUE_FONT, OK_GREEN)
+		draw_string(font, Vector2(c.x + 5.0, c.y + 13.0), "-", HORIZONTAL_ALIGNMENT_RIGHT, radius - 9.0, VSI_VALUE_FONT, ALERT_RED)
+		if value_text != "":
+			draw_string(font, Vector2(c.x + 5.0, c.y + 5.0), value_text, HORIZONTAL_ALIGNMENT_RIGHT, radius - 7.0, VSI_VALUE_FONT, value_color)
 		draw_string(font, Vector2(c.x - LABEL_WIDTH * 0.5, c.y + radius + 18.0), label, HORIZONTAL_ALIGNMENT_CENTER, LABEL_WIDTH, LABEL_FONT, BRASS.lightened(0.3))
 
 
@@ -419,8 +423,7 @@ static func text_fit_report() -> Array:
 	var w := func(t: String, size: int) -> float: return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	for v: String in ["70.0", "75", "100%", "-45°", "145°"]:
 		out.append({"id": "valore " + v, "width": w.call(v, VALUE_FONT), "room": r * 2.0})
-	out.append({"id": "variometro -375", "width": w.call("-375", VSI_VALUE_FONT), "room": r - 7.0})
-	for l: String in ["ALT km", "AIR m/s", "VERT m/s", "THRUST %", "TEMP °C", "ATTITUDE -60° / -180°"]:
+	for l: String in ["ALT km", "AIR m/s", "TREND", "THRUST %", "TEMP °C", "ATTITUDE -60° / -180°"]:
 		out.append({"id": "etichetta " + l, "width": w.call(l, LABEL_FONT), "room": LABEL_WIDTH})
 	var bar: Rect2 = SUIT_BAR_RECTS[0]
 	for l: String in ["ENERGY", "OXYGEN", "SUIT HEAT", "ACID WEAR"]:
