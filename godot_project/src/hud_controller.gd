@@ -10,6 +10,7 @@ const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
+const HelpScreenScript := preload("res://src/help_screen.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
@@ -59,6 +60,8 @@ var nav_targets: Array = []
 var selected_target_index: int = -1
 var visor_overlay: VisorOverlayScript
 var pause_menu: PauseMenuScript
+## Schermata iniziale e aiuto [H]: mette in pausa mentre e' aperta.
+var help_screen: HelpScreenScript
 ## Terminale di stazione ([M] da attraccati a un habitat) e sistema missioni collegato da Main.
 var station_terminal: StationTerminalScript
 ## Terminale di navigazione [T]: lista delle destinazioni, mette in pausa mentre e' aperto.
@@ -72,6 +75,7 @@ var _compass_label: Label
 var _alarm_label: Label
 var _message_label: Label
 var _hint_label: Label
+const HELP_HINT_TEXT: String = "[H] help"
 var _markers: Array[Label] = []
 var _game_over: ColorRect
 var _game_over_label: Label
@@ -111,7 +115,9 @@ func setup(player_node: Node3D, camera_node: Camera3D, station_nodes: Array, cel
 		_marker_colors.append(c if c is Color else Color.WHITE)
 		_root.add_child(marker)
 		_markers.append(marker)
-	# Terminale e menu pausa restano sopra i marker appena creati (pausa per ultimo).
+	# Aiuto, terminali e menu pausa restano sopra i marker appena creati (pausa per ultimo).
+	if help_screen != null:
+		_root.move_child(help_screen, _root.get_child_count() - 1)
 	if station_terminal != null:
 		_root.move_child(station_terminal, _root.get_child_count() - 1)
 	if nav_terminal != null:
@@ -291,8 +297,40 @@ func toggle_terminal() -> void:
 	station_terminal.open_for_station(st as Node3D, mission_system)
 
 
+## Schermata iniziale: titolo, introduzione e comandi. Il gioco resta in pausa fino a ENTER.
+func show_title() -> void:
+	if help_screen != null:
+		help_screen.open_title()
+
+
+## [H]: apre l'aiuto comandi (in pausa) o lo richiude. Non si apre sopra altri pannelli.
+func toggle_help() -> void:
+	if help_screen == null:
+		return
+	if help_screen.is_open():
+		if help_screen.mode == HelpScreenScript.MODE_HELP:
+			help_screen.close_screen()
+		return
+	if get_tree().paused:
+		return
+	help_screen.open_help()
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if InputMap.has_action("pause") and event.is_action_pressed("pause"):
+	# Schermata iniziale o aiuto aperti: contano solo H ed ESC (per chiudere l'aiuto).
+	if help_screen != null and help_screen.is_open():
+		if event.is_action_type() or event is InputEventKey:
+			var closing := (InputMap.has_action("help") and event.is_action_pressed("help")) \
+				or (InputMap.has_action("pause") and event.is_action_pressed("pause"))
+			if closing and help_screen.mode == HelpScreenScript.MODE_HELP:
+				help_screen.close_screen()
+			if event.is_pressed():
+				get_viewport().set_input_as_handled()
+		return
+	if InputMap.has_action("help") and event.is_action_pressed("help"):
+		toggle_help()
+		get_viewport().set_input_as_handled()
+	elif InputMap.has_action("pause") and event.is_action_pressed("pause"):
 		# ESC chiude prima i terminali; poi apre/chiude la pausa.
 		if nav_terminal != null and nav_terminal.is_open():
 			nav_terminal.close_nav()
@@ -411,11 +449,13 @@ func _update_alarms(data: Dictionary) -> void:
 		match str(data.get("docked_kind", "")):
 			"wild_floater":
 				alarms.append("PERCHED ON %s (O2 + gas | no energy) [SPACE/F to jump]" % station_name)
+				alarms.append("[T] nav")
 			"harvester":
 				alarms.append("DOCKED ON HARVESTER %s (resupply) [SPACE/F to jump]" % station_name)
+				alarms.append("[T] nav")
 			_:
 				alarms.append("DOCKED - %s (resupply) [SPACE/F to take off]" % station_name)
-				alarms.append("[M] Station Terminal")
+				alarms.append("[M] terminal  ·  [T] nav")
 		# Ali e motore si riparano solo sugli habitat.
 		var docked_kind := str(data.get("docked_kind", ""))
 		if docked_kind in ["wild_floater", "harvester"] and float(data.get("wing_integrity", 100.0)) < 99.5:
@@ -626,11 +666,12 @@ func _build() -> void:
 	_root.add_child(_message_label)
 	_place(_message_label, Control.PRESET_CENTER_BOTTOM, -300.0, -120.0, 300.0, -80.0)
 
-	_hint_label = _make_label(13, Color(1.0, 1.0, 1.0, 0.75))
+	# Al posto della vecchia riga di comandi: solo il rimando all'aiuto [H].
+	_hint_label = _make_label(13, Color(1.0, 1.0, 1.0, 0.55))
 	_hint_label.name = "HintLabel"
-	_hint_label.text = "W/S pitch  A/D roll  1-0/\\ thrust (SHIFT 100%)  B balloon  SPACE/F take off  V view  R respawn  TAB target  ESC pause\nBelow 44 km = overheating | Above ~64 km = rarefaction stall | M terminal | T nav"
+	_hint_label.text = HELP_HINT_TEXT
 	_root.add_child(_hint_label)
-	_place(_hint_label, Control.PRESET_BOTTOM_LEFT, 16.0, -52.0, 900.0, -12.0)
+	_place(_hint_label, Control.PRESET_BOTTOM_LEFT, 16.0, -34.0, 120.0, -12.0)
 
 	_target_marker = _make_marker_label(TARGET_COLOR)
 	_target_marker.name = "TargetMarker"
@@ -659,6 +700,12 @@ func _build() -> void:
 	_mission_label.clip_text = true
 	_root.add_child(_mission_label)
 	_place(_mission_label, Control.PRESET_TOP_LEFT, 16.0, 16.0, 440.0, 88.0)
+
+	# Schermata iniziale e aiuto [H]: sopra l'HUD, sotto terminali e menu pausa
+	# (mentre e' aperta il gioco e' in pausa e gli altri pannelli non si aprono).
+	help_screen = HelpScreenScript.new()
+	_root.add_child(help_screen)
+	help_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Terminale di stazione: sopra l'HUD, sotto il menu pausa.
 	station_terminal = StationTerminalScript.new()

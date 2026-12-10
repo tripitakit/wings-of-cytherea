@@ -527,6 +527,8 @@ def test_no_external_binary_assets():
     for p in PROJECT.rglob("*"):
         if ".godot" in p.parts or not p.is_file():
             continue
+        if p.relative_to(PROJECT).as_posix() == "icon.png":
+            continue  # icona del gioco per gli export Windows/Linux
         assert p.suffix.lower() not in BINARY_EXTENSIONS, "asset binario non ammesso: %s" % p
 
 
@@ -989,14 +991,14 @@ def test_hud_no_negative_position_on_anchored_controls():
 
 
 def test_hud_anchored_controls_use_offsets():
-    text = read("src/hud_controller.gd")
+    text = hud_text_resolved()
     expected = {
-        "instrument_panel": ("PRESET_RIGHT_WIDE", -384.0, 8.0, -8.0, -8.0),
+        "instrument_panel": ("PRESET_RIGHT_WIDE", -256.0, 8.0, -8.0, -8.0),
         "_compass_label": ("PRESET_CENTER_TOP", -260.0, 12.0, 260.0, 42.0),
         "_target_label": ("PRESET_CENTER_TOP", -260.0, 44.0, 260.0, 66.0),
         "_alarm_label": ("PRESET_CENTER_TOP", -300.0, 72.0, 300.0, 240.0),
         "_message_label": ("PRESET_CENTER_BOTTOM", -300.0, -120.0, 300.0, -80.0),
-        "_hint_label": ("PRESET_BOTTOM_LEFT", 16.0, -52.0, 900.0, -12.0),
+        "_hint_label": ("PRESET_BOTTOM_LEFT", 16.0, -34.0, 120.0, -12.0),
     }
     for name, (preset, l, t, r, btm) in expected.items():
         m = re.search(r"_place\(%s, Control\.(\w+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)" % re.escape(name), text)
@@ -1375,11 +1377,11 @@ def test_radar_constants_and_place():
     assert "const RADAR_SIZE: Vector2 = Vector2(180.0, 180.0)" in read("src/radar_minimap.gd")
     panel = read("src/instrument_panel.gd")
     p = gd_constants("src/instrument_panel.gd")
-    assert p["RADAR_SCALE"] == 1.28 and p["PANEL_WIDTH"] == 376.0 and p["RADAR_BOTTOM_MARGIN"] == 16.0
+    assert p["RADAR_SCALE"] == 1.2 and p["PANEL_WIDTH"] == 248.0 and p["RADAR_BOTTOM_MARGIN"] == 16.0
     assert "radar.scale = Vector2(RADAR_SCALE, RADAR_SCALE)" in panel
     assert 'radar.name = "RadarMinimap"' in panel and 'dashboard.name = "CockpitDashboard"' in panel
     hud = read("src/hud_controller.gd")
-    assert "_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -384.0, 8.0, -8.0, -8.0)" in hud
+    assert "_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -(InstrumentPanelScript.PANEL_WIDTH + 8.0), 8.0, -8.0, -8.0)" in hud
     assert "radar_minimap = instrument_panel.radar" in hud and "cockpit_dashboard = instrument_panel.dashboard" in hud
 
 
@@ -1882,8 +1884,10 @@ def test_player_stall_recovery_and_telemetry():
     text = read("src/player_controller.gd")
     assert re.search(r"@export var pitch_rate: float = 1\.15", text)
     body = func_body(text, "_process_flying")
-    assert '"is_stalled_aoa"' in body and "not balloon_active" in body
-    assert "STALL_RECOVERY_PITCH_RATE" in body and "STALL_RECOVERY_NOSE_Y" in body
+    assert '"is_stalled_aoa"' in body and "balloon_active" in body and "step_attitude(" in body
+    att = func_body(text, "step_attitude")
+    assert "stalled_aoa and not balloon" in att
+    assert "STALL_RECOVERY_PITCH_RATE" in att and "STALL_RECOVERY_NOSE_Y" in att
     assert c["STALL_RECOVERY_PITCH_RATE"] == 0.55 and c["STALL_RECOVERY_NOSE_Y"] == -0.15
     tele = func_body(text, "_emit_telemetry")
     assert '"aoa_deg"' in tele and '"is_stalled_aoa"' in tele
@@ -2372,17 +2376,17 @@ def test_suit_gauges_layout():
     text = read("src/cockpit_dashboard.gd")
     bars = [tuple(float(v) for v in m) for m in re.findall(r"Rect2\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)",
             re.search(r"const SUIT_BAR_RECTS: Array = \[(.*?)\]\n", text, re.S).group(1))]
-    assert bars == [(20.0, 512.0, 158.0, 12.0), (198.0, 512.0, 158.0, 12.0), (20.0, 552.0, 158.0, 12.0), (198.0, 552.0, 158.0, 12.0)]
-    assert "const BALLOON_PLAQUE_RECT: Rect2 = Rect2(20.0, 572.0, 336.0, 22.0)" in text
-    assert gd_constants("src/cockpit_dashboard.gd")["DIVIDER_SUIT_Y"] == 488.0
-    plaque = (20.0, 572.0, 356.0, 594.0)
+    assert bars == [(14.0, 402.0, 104.0, 10.0), (130.0, 402.0, 104.0, 10.0), (14.0, 436.0, 104.0, 10.0), (130.0, 436.0, 104.0, 10.0)]
+    assert "const BALLOON_PLAQUE_RECT: Rect2 = Rect2(14.0, 458.0, 220.0, 22.0)" in text
+    assert gd_constants("src/cockpit_dashboard.gd")["DIVIDER_SUIT_Y"] == 380.0
+    plaque = (14.0, 458.0, 234.0, 480.0)
     rects = [(x, y - 16.0, x + w, y + h) for x, y, w, h in bars]
     for r in rects:
-        assert r[0] >= 0.0 and r[2] <= 376.0 and r[1] > 488.0 and r[3] <= plaque[1], r
+        assert r[0] >= 0.0 and r[2] <= 248.0 and r[1] > 380.0 and r[3] <= plaque[1], r
     for i in range(4):
         for j in range(i + 1, 4):
             assert not _rect_overlap(rects[i], rects[j]), (i, j)
-    assert plaque[2] <= 376.0 and plaque[3] <= 600.0
+    assert plaque[2] <= 248.0 and plaque[3] <= 492.0
 
 
 def balloon_status(oxygen, stored):
@@ -3234,7 +3238,7 @@ def test_visor_shader_static():
 def test_flight_instruments_constants_and_source():
     c = gd_constants("src/flight_instruments.gd")
     assert c["OPTIMAL_CLIMB_MIN_DEG"] == 8.0 and c["OPTIMAL_CLIMB_MAX_DEG"] == 15.0
-    assert c["STALL_AOA_DEG"] == 19.5 and c["VARIO_RANGE_MS"] == 15.0
+    assert c["STALL_AOA_DEG"] == 19.5 and c["VARIO_RANGE_MS"] == 375.0
     text = read("src/flight_instruments.gd")
     assert "const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)" in text
     assert "static func normalized_vario(vertical_speed_ms: float) -> float" in text
@@ -3255,7 +3259,7 @@ def test_vario_and_optimal_climb_replica():
     def optimal(p, a):
         return c["OPTIMAL_CLIMB_MIN_DEG"] <= p <= c["OPTIMAL_CLIMB_MAX_DEG"] and abs(a) < c["STALL_AOA_DEG"]
 
-    assert vario(7.5) == 0.5 and vario(-30.0) == -1.0 and vario(99.0) == 1.0
+    assert vario(187.5) == 0.5 and vario(-750.0) == -1.0 and vario(9999.0) == 1.0
     assert vario(float("nan")) == 0.0 and vario(float("inf")) == 0.0
     assert optimal(8.0, 5.0) and optimal(15.0, 19.4)
     assert not optimal(7.9, 5.0) and not optimal(15.1, 5.0) and not optimal(10.0, 19.5)
@@ -3343,7 +3347,8 @@ def test_hud_phase1_wiring():
     # Il visore e' il primo figlio (dietro i pannelli), il menu pausa l'ultimo.
     assert build.index("VisorOverlayScript.new()") < build.index("InstrumentPanelScript.new()")
     assert build.rindex("PauseMenuScript.new()") > build.index("InstrumentPanelScript.new()")
-    assert "TAB target" in text and "ESC pause" in text
+    assert 'HELP_HINT_TEXT: String = "[H] help"' in text and "HelpScreenScript.new()" in build
+    assert build.index("HelpScreenScript.new()") < build.rindex("PauseMenuScript.new()")
     on = func_body(text, "on_telemetry")
     for call in ("update_from_telemetry", "record_telemetry"):
         assert call in on, call
@@ -3369,8 +3374,14 @@ def test_main_phase1_wiring():
     assert '"record_landing"' in func_body(text, "_on_player_docked")
 
 
+def hud_text_resolved():
+    """hud_controller.gd con la larghezza del pannello sostituita dal suo valore numerico."""
+    w = gd_constants("src/instrument_panel.gd")["PANEL_WIDTH"]
+    return read("src/hud_controller.gd").replace("-(InstrumentPanelScript.PANEL_WIDTH + 8.0)", repr(-(w + 8.0)))
+
+
 def hud_rects(vp):
-    text = read("src/hud_controller.gd")
+    text = hud_text_resolved()
     placed = re.findall(r"_place\((\w+), Control\.(\w+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)", text)
     return {name: anchored_rect(preset, [float(o) for o in offs], vp) for name, preset, *offs in placed}
 
@@ -3392,7 +3403,7 @@ def test_hud_unified_layout_no_overlap(vp):
         for b in names[i + 1:]:
             assert not rects_overlap(r[a], r[b]), "%s e %s si sovrappongono a %s" % (a, b, vp)
     d = r["instrument_panel"]
-    assert (d[2] - d[0], d[3] - d[1]) == (376.0, vp[1] - 16.0), "pannello 376 x tutta altezza"
+    assert (d[2] - d[0], d[3] - d[1]) == (248.0, vp[1] - 16.0), "pannello 248 x tutta altezza"
 
 
 def test_hud_without_legacy_panels():
@@ -3433,7 +3444,7 @@ def dash_ratio(alt):
 def test_cockpit_dashboard_source():
     text = read("src/cockpit_dashboard.gd")
     c = gd_constants("src/cockpit_dashboard.gd")
-    assert "const DASHBOARD_SIZE: Vector2 = Vector2(376.0, 600.0)" in text
+    assert "const DASHBOARD_SIZE: Vector2 = Vector2(248.0, 492.0)" in text
     assert c["ALT_MIN_KM"] == 40.0 and c["ALT_MAX_KM"] == 70.0
     bands = re.findall(r'\{"name": "(\w+)", "min_km": ([\d.]+), "max_km": ([\d.]+), "color": Color\(', text)
     assert [(n, float(lo), float(hi)) for n, lo, hi in bands] == DASH_BANDS
@@ -4014,8 +4025,9 @@ def test_upright_balloon_source():
     assert "_balloon_root.position = BALLOON_ANCHOR_LOCAL" in build and "_visual_root.add_child(_balloon_root)" in build
     assert "_update_balloon_pose()" in func_body(text, "_update_visuals")
     pose = func_body(text, "_update_balloon_pose")
-    for k in ("upright_balloon_basis(pilot_basis, _balloon_flat_heading)", "Basis.from_scale(Vector3.ONE * maxf(_balloon_scale, 0.001))",
-              "global_position + BALLOON_ANCHOR_LOCAL", "pilot_basis.inverse() * scaled", "_balloon_flat_heading = flat.normalized()"):
+    for k in ("upright_balloon_basis(pilot_basis, _balloon_flat_heading)", "_balloon_root.set_inflation(_balloon_scale)",
+              "global_position + BALLOON_ANCHOR_LOCAL", "pilot_basis.inverse() * upright", "_balloon_flat_heading = flat.normalized()",
+              "_balloon_root.update_rig("):
         assert k in pose, k
 
 
@@ -4117,9 +4129,20 @@ def test_throttle_source():
         assert "throttle_preset = 0.0" in func_body(text, fn), fn
 
 
-def test_hint_mentions_throttle_keys():
-    hud = read("src/hud_controller.gd")
-    assert '1-0/\\\\ thrust (SHIFT 100%)' in hud and "TAB target" in hud and "ESC pause" in hud
+def test_controls_help_mentions_throttle_keys():
+    text = read("src/controls_help.gd")
+    for row in ('["1 - 9, 0", "Throttle 10% - 100%", []]', '["\\\\", "Throttle off", []]',
+                '["SHIFT / J  (hold)", "Full thrust boost", ["thrust"]]', '["TAB", "Next target", ["cycle_target"]]',
+                '["ESC", "Pause menu: volume, statistics", ["pause"]]', '["H", "This help (pauses the game)", ["help"]]'):
+        assert row in text, row
+
+
+def test_controls_help_covers_every_action():
+    actions = set(re.findall(r'^\t"(\w+)": \[KEY_', read("src/main.gd"), re.M))
+    covered = set(re.findall(r'"(\w+)"', " ".join(re.findall(r', \[([^\]]*)\]\]', read("src/controls_help.gd")))))
+    assert "help" in actions and actions <= covered, actions - covered
+    proj = read("project.godot")
+    assert re.search(r'^help=\{', proj, re.M) and '"physical_keycode":72' in proj
 
 
 DOUBLED = {"thermal_north": 180.0, "thermal_west": 160.0, "underclouds_sink": 200.0,
@@ -4148,14 +4171,14 @@ def flight_gauge_layout(c, text):
 def test_flight_gauges_layout():
     c = gd_constants("src/cockpit_dashboard.gd")
     text = read("src/cockpit_dashboard.gd")
-    assert c["BIG_DIAL_RADIUS"] == 52.0 and c["VSI_SWEEP_DEG"] == 150.0
-    assert "const DIAL_COL_XS: Array = [98.0, 278.0]" in text
-    assert "const DIAL_ROW_YS: Array = [72.0, 212.0, 352.0]" in text
-    assert "const INFO_LINE_YS: Array = [452.0, 474.0]" in text
+    assert c["BIG_DIAL_RADIUS"] == 36.0 and c["VSI_SWEEP_DEG"] == 150.0
+    assert "const DIAL_COL_XS: Array = [62.0, 186.0]" in text
+    assert "const DIAL_ROW_YS: Array = [50.0, 148.0, 246.0]" in text
+    assert "const INFO_LINE_YS: Array = [328.0, 348.0, 368.0]" in text
     flight = flight_gauge_layout(c, text)
     assert len(flight) == 6
     for r in flight:
-        assert r[0] >= 0.0 and r[2] <= 376.0 and r[1] >= 0.0 and r[3] < 452.0 - 12.0, r
+        assert r[0] >= 0.0 and r[2] <= 248.0 and r[1] >= 0.0 and r[3] < 328.0 - 12.0, r
     for i in range(len(flight)):
         for j in range(i + 1, len(flight)):
             assert not _rect_overlap(flight[i], flight[j]), (i, j)
@@ -4368,7 +4391,7 @@ def test_hud_camera_mode_wiring():
     assert '"mode_changed"' in setup and "_on_camera_mode_changed" in setup
     cb = func_body(hud, "_on_camera_mode_changed")
     assert "visor_overlay.set_first_person_mode(mode == 1)" in cb
-    assert "SPACE/F take off  V view  R respawn" in hud
+    assert '"Third / first person view", ["toggle_camera"]' in read("src/controls_help.gd")
 
 
 # --- Iterazione: acido -50%, danni alle ali e riparazione solo sugli habitat ---
@@ -4466,7 +4489,7 @@ def test_player_wing_damage_source():
     assert "or suit.is_wings_broken()" in func_body(text, "_sync_wing_collider")
     fly = func_body(text, "_process_flying")
     assert "BROKEN_WING_CONTROL_SCALE if suit.is_wings_broken() else 1.0" in fly
-    assert "auto_level_rate * ctrl_scale" in fly
+    assert "ctrl_scale" in fly and "auto_level_rate" in fly and "step_attitude(" in fly
     col = func_body(text, "_resolve_collisions")
     assert "col.get_local_shape() == _wing_collider" in col
     assert col.index("suit.apply_impact(eff, best_wing_hit)") < col.index("_sync_wing_collider()")
@@ -4882,12 +4905,10 @@ def test_hud_terminal_and_mission_panel_source():
     assert "_place(_mission_label, Control.PRESET_TOP_LEFT, 16.0, 16.0, 440.0, 88.0)" in text
     assert "set_anchors_preset" not in text.replace("control.set_anchors_preset(preset)", ""), "ancora solo via _place()"
     assert '"DOCKED - %s (resupply) [SPACE/F to take off]" % station_name' in text, "stringa DOCKED invariata"
-    assert 'alarms.append("[M] Station Terminal")' in func_body(text, "_update_alarms")
-    assert "| M terminal" in text
-    assert "| T nav" in text
-    hint = re.search(r'_hint_label\.text = "(.*?)"\n', text).group(1)
-    for line in hint.split("\\n"):
-        assert len(line) * 6.4 <= 884.0 + 120.0  # stima grossolana; il vincolo in px e' nel runner GD
+    alarms = func_body(text, "_update_alarms")
+    assert 'alarms.append("[M] terminal  ·  [T] nav")' in alarms
+    assert alarms.count('alarms.append("[T] nav")') == 2, "[T] anche su floater e harvester"
+    assert "_hint_label.text = HELP_HINT_TEXT" in text
     inp = func_body(text, "_unhandled_input")
     assert 'event.is_action_pressed("toggle_terminal")' in inp and "not get_tree().paused" in inp
     tog = func_body(text, "toggle_terminal")
@@ -5003,7 +5024,7 @@ def test_aviator_hitech_source():
 
 def test_aviator_wiring_source():
     main = read("src/main.gd")
-    assert 'aviator_traffic.name = "AviatorTraffic"' in main and "aviator_traffic.setup(stations, player)" in main
+    assert 'aviator_traffic.name = "AviatorTraffic"' in main and "aviator_traffic.setup(stations, player, atmosphere, weather)" in main
     pc = read("src/player_controller.gd")
     assert 'n.has_method("get_dock_position") or n.has_method("is_aviator")' in func_body(pc, "_collision_station")
     assert 'best_station.call("notify_struck", pre_slide_vel)' in func_body(pc, "_resolve_collisions")

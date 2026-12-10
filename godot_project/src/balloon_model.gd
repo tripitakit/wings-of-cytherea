@@ -125,7 +125,8 @@ func update_rig(harness_local: Vector3, backpack_local: Vector3) -> void:
 	for seg: Array in tie_line_ends:
 		_imm_tube(_imesh, [seg[0], seg[1]], TIE_LINE_RADIUS, 4)
 	_imesh.surface_end()
-	if _near:
+	# Tubo a lunghezza zero (pallone chiuso): nessuna superficie, ImmediateMesh non le accetta vuote.
+	if _near and pack.distance_to(tip) > 1e-3:
 		_imesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _material("hose"))
 		_imm_tube(_imesh, hose_points, HOSE_RADIUS, 6)
 		_imesh.surface_end()

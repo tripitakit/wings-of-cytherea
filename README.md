@@ -25,7 +25,7 @@ Graphics, audio and animations are all procedural: the project uses no external 
 - **Performance:** static details are baked into one mesh per material, materials and lights fade or are shared, and far habitats and organisms stop physics and secondary animation (nothing ever pops in). Draw calls on the spawn view dropped from about 3400 to 1650 (23 to 41 FPS on the dev machine).
 - **Missions and markets:** press **M** while docked at a habitat to open the station terminal. Contracts come in four tiers (finish one of the highest unlocked tier to open the next); dying loses the cargo but not the contract. Fairwind Exchange (54.6 km) sells legal upgrades (suit, oxygen, engine, wing kit, maser, floater tech); Shadow Cove (46.4 km, in the Underclouds) sells illegal ones (weapons, defense, turbine tweaks). First run: smuggle medicine crates from Windward Rest to Shadow Cove (+300 CR), then buy the Turbine Overdrive Mk.I (250 CR, +20% thrust).
 - **Collisions:** impacts with bounce and suit damage, plus sound, camera shake and visor flash cues.
-- **Cockpit:** a compact, translucent side panel with six dials (attitude, altitude, airspeed, vertical speed, thrust, temperature), suit bars and radar, plus a pause menu. The vertical speed is the real altitude rate, so it matches the altimeter.
+- **Cockpit:** a compact, translucent side panel with six dials (attitude, altitude, airspeed, vertical speed, thrust, temperature), suit bars and radar, plus a pause menu. The game view stays clean: the key list lives on the title screen and behind **H**. The vertical speed is the real altitude rate, so it matches the altimeter.
 
 ## Requirements
 
@@ -42,19 +42,28 @@ Alternatively, open `godot_project/project.godot` in the Godot editor and press 
 
 ## Controls
 
+A title screen introduces the game and lists the controls; press **ENTER** to start.
+
+![Title screen with the controls](docs/screenshots/title_screen.png)
+
+In game, press **H** at any time to pause and see the controls again (H or ESC resumes).
+
 | Key | Action |
 |---|---|
-| W / S | pitch |
-| A / D | roll |
+| W / S or UP / DOWN | nose down / nose up |
+| A / D or LEFT / RIGHT | roll left / right |
 | 1 … 9 / 0 | set engine thrust (10% … 90% / 100%) |
 | \\ | engine off |
-| SHIFT (hold) | thrust boost to 100% |
-| B | emergency balloon |
-| SPACE / F | dock / take off |
-| V | first / third person view |
+| SHIFT / J (hold) | thrust boost to 100% |
+| B | deploy / stow the emergency balloon |
+| SPACE / F | take off / jump from a perch |
 | TAB | next target |
-| R | respawn |
-| ESC | pause |
+| T | navigation list (in flight or docked) |
+| M | station terminal (docked at a habitat) |
+| V | first / third person view |
+| R | respawn after death |
+| H | help (pauses the game) |
+| ESC | pause menu (volume, session statistics) |
 
 ## Tests
 

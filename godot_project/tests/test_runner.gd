@@ -23,6 +23,8 @@ const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const FlightInstrumentsScript := preload("res://src/flight_instruments.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const PauseMenuScript := preload("res://src/pause_menu.gd")
+const ControlsHelpScript := preload("res://src/controls_help.gd")
+const HelpScreenScript := preload("res://src/help_screen.gd")
 const MainScript := preload("res://src/main.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
 const BalloonModelScript := preload("res://src/balloon_model.gd")
@@ -127,6 +129,8 @@ func _initialize() -> void:
 	_run("visor_state", _test_visor_state)
 	_run("flight_instruments_unit", _test_flight_instruments_unit)
 	_run("pause_menu_and_audio_unit", _test_pause_menu_unit)
+	_run("controls_help_unit", _test_controls_help_unit)
+	_run("help_screen_unit", _test_help_screen_unit)
 	_run("suit_relaxed_balance", _test_suit_relaxed_balance)
 	_run("audio_electric_engine_and_soft_alarm", _test_audio_engine_alarm)
 	_run("cockpit_dashboard_unit", _test_cockpit_dashboard_unit)
@@ -169,6 +173,9 @@ func _initialize() -> void:
 	_check(packed != null, "main.tscn caricabile")
 	if packed != null:
 		_scene = packed.instantiate()
+		_check(bool(_scene.get("show_title_on_start")), "schermata iniziale attiva di default")
+		# La schermata iniziale metterebbe in pausa la scena condivisa dai test.
+		_scene.set("show_title_on_start", false)
 		root.add_child(_scene)
 	else:
 		_finish()
@@ -200,6 +207,7 @@ func _process(_delta: float) -> bool:
 		_run("hud_phase1_layout", _test_hud_phase1_layout)
 		_run("target_cycling", _test_target_cycling)
 		_run("pause_menu_in_scene", _test_pause_menu_scene)
+		_run("title_and_help_in_scene", _test_title_and_help_scene)
 		_run("hud_discreet_markers", _test_hud_discreet_markers)
 		_run("balloon_closed_loop_in_scene", _test_balloon_closed_loop_scene)
 		_run("balloon_upright_in_scene", _test_balloon_upright_scene)
@@ -2672,7 +2680,7 @@ func _test_hud_phase1_layout() -> void:
 	for gone in ["TelemetryPanel", "BarsPanel", "FlightInstruments"]:
 		_check(root_ctrl.get_node_or_null(gone) == null, "niente %s separato" % gone)
 	var hint := root_ctrl.get_node_or_null("HintLabel") as Label
-	_check(hint.text.contains("TAB target") and hint.text.contains("ESC pause"), "aiuto con TAB e ESC")
+	_check(hint.text == "[H] help", "in basso solo il rimando [H] help")
 	_check(hint.get_combined_minimum_size().x <= hint.offset_right - hint.offset_left, "riga di aiuto dentro la sua area (%.0f px)" % hint.get_combined_minimum_size().x)
 	# Strumenti alimentati dalla telemetria reale.
 	var player := _scene.get_node_or_null("Player")
@@ -5074,6 +5082,14 @@ func _basis_ok(b: Basis) -> bool:
 
 
 func _test_balloon_model_unit() -> void:
+	# Tubo a lunghezza zero (pallone chiuso): niente superficie vuota (errore "No vertices").
+	var closed_b := BalloonModelScript.new()
+	closed_b.set_detail(true)
+	closed_b.set_inflation(0.0)
+	closed_b.update_rig(Vector3(0.0, 0.1, -0.15), Vector3(0.3, 0.15, 0.6))
+	var cm: ImmediateMesh = closed_b.get("_imesh")
+	_check(cm.get_surface_count() == 1, "pallone chiuso: solo la superficie dei tiranti (%d)" % cm.get_surface_count())
+	closed_b.free()
 	var B := BalloonModelScript
 	var m: Node3D = B.new()
 	_check(m.name == "Balloon", "nodo chiamato Balloon")
@@ -5781,8 +5797,9 @@ func _test_throttle_scene() -> void:
 	_approx(float(player.get("throttle_preset")), 0.0, 0.0, "respawn: preset azzerato")
 	var hud := _scene.get_node_or_null("HUD")
 	var hint := hud.get_node_or_null("HudRoot/HintLabel") as Label if hud != null else null
-	_check(hint != null and hint.text.contains("1-0/\\ thrust (SHIFT 100%)"), "aiuto con 1-0/\\ thrust (SHIFT 100%)")
-	_check(hint != null and hint.get_combined_minimum_size().x <= 884.0, "riga di aiuto entro 884 px")
+	var ctext := ControlsHelpScript.controls_text()
+	_check(hint != null and hint.text == "[H] help", "riga comandi sostituita da [H] help")
+	_check(ctext.contains("1 - 9, 0") and ctext.contains("Throttle 10% - 100%") and ctext.contains("Throttle off") and ctext.contains("SHIFT / J"), "aiuto [H] con preset motore, \\ e SHIFT")
 
 
 ## Simula n tick di volo; ritorna il numero di tick con contatti fisici.
@@ -5997,8 +6014,8 @@ func _test_first_person_scene() -> void:
 	_check(cam.global_position.distance_to(player.global_position) > 5.0, "3a persona: camera dietro al pilota")
 	_approx(float(cam.call("target_fov_for_speed", 0.0)), 68.0, 0.0001, "FOV 3a persona invariato")
 	var hint := hud.get_node_or_null("HudRoot/HintLabel") as Label
-	_check(hint != null and hint.text.contains("V view"), "aiuto con V view")
-	_check(hint != null and hint.get_combined_minimum_size().x <= 884.0, "riga di aiuto entro 884 px (%.0f)" % hint.get_combined_minimum_size().x)
+	_check(hint != null and hint.text == "[H] help", "in basso solo [H] help")
+	_check(ControlsHelpScript.controls_text().contains("Third / first person view"), "aiuto [H] con V")
 	player.call("respawn")
 
 
@@ -7060,10 +7077,7 @@ func _test_station_terminal_scene() -> void:
 	_check(mlabel != null and mlabel.get_parent() == hud.get_node("HudRoot"), "pannello missione nell'HUD")
 	_check(mlabel.offset_left == 16.0 and mlabel.offset_top == 16.0 and mlabel.offset_right == 440.0 and mlabel.offset_bottom == 88.0, "pannello missione in alto a sinistra (_place)")
 	var hint: Label = hud.get("_hint_label")
-	_check(hint.text.contains("M terminal"), "hint con | M terminal")
-	var font := hint.get_theme_default_font()
-	for line in hint.text.split("\n"):
-		_check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= 884.0, "riga dell'hint <= 884 px")
+	_check(hint.text == "[H] help" and ControlsHelpScript.controls_text().contains("Station terminal"), "aiuto [H] con M terminal")
 	var root := hud.get_node("HudRoot")
 	_check(root.get_child(root.get_child_count() - 1) == hud.get("pause_menu") and root.get_child(root.get_child_count() - 3) == terminal, "terminale sotto [T] e il menu pausa")
 	_reset_mission_state(player, missions)
@@ -7081,7 +7095,7 @@ func _test_station_terminal_scene() -> void:
 	player.call("dock_at", windward, true)
 	player.call("_emit_telemetry")
 	var alarm: Label = hud.get("_alarm_label")
-	_check(alarm.text.contains("[M] Station Terminal") and alarm.text.begins_with("DOCKED - "), "allarme: riga [M] Station Terminal dopo la riga DOCKED")
+	_check(alarm.text.contains("[M] terminal  ·  [T] nav") and alarm.text.begins_with("DOCKED - "), "allarme: riga [M] terminal · [T] nav dopo la riga DOCKED")
 	_press_action(hud, "toggle_terminal")
 	_check(terminal.visible and terminal.is_open(), "[M] apre il terminale da attraccati")
 	var text := _terminal_text(terminal)
@@ -7197,7 +7211,7 @@ func _test_nav_terminal_scene() -> void:
 	var root := hud.get_node("HudRoot")
 	_check(root.get_child(root.get_child_count() - 1) == hud.get("pause_menu") and root.get_child(root.get_child_count() - 2) == nav, "[T] sotto il menu pausa")
 	var hint: Label = hud.get("_hint_label")
-	_check(hint.text.contains("| T nav"), "hint con | T nav")
+	_check(hint.text == "[H] help" and ControlsHelpScript.controls_text().contains("Navigation list"), "aiuto [H] con T nav")
 	_check(hint.get_combined_minimum_size().x <= hint.offset_right - hint.offset_left, "hint dentro la sua area")
 	# In volo.
 	if int(player.get("state")) == 2:
@@ -7905,3 +7919,96 @@ func _test_traffic_reroute_and_respawn() -> void:
 	_check(p3.pos.distance_to(player.global_position) >= AviatorTrafficScript.MODEL_SPAWN_M, "rimpiazzo lontano dal pilota (%.0f m)" % p3.pos.distance_to(player.global_position))
 	player.global_position = saved
 	_free_offline_traffic(tr)
+
+
+func _test_controls_help_unit() -> void:
+	var covered := ControlsHelpScript.covered_actions()
+	for action in MainScript.DEFAULT_INPUTS.keys():
+		_check(covered.has(str(action)), "tabella comandi copre %s" % action)
+		_check(InputMap.has_action(str(action)), "azione %s nella mappa input" % action)
+	var help_events: Array = InputMap.action_get_events("help") if InputMap.has_action("help") else []
+	_check(not help_events.is_empty() and (help_events[0] as InputEventKey).physical_keycode == KEY_H, "help su [H]")
+	var text := ControlsHelpScript.controls_text()
+	_check(text.split("\n").size() == ControlsHelpScript.ROWS.size(), "una riga per comando")
+	_check(text.contains("1 - 9, 0") and text.contains("\\"), "preset motore 1-0 e \\ in tabella")
+	var tips := "\n".join(ControlsHelpScript.TIPS)
+	_check(tips.contains("44 km") and tips.contains("64 km"), "promemoria 44 km e 64 km")
+	var grid := ControlsHelpScript.build_grid(13)
+	_check(grid.columns == 2 and grid.get_child_count() == ControlsHelpScript.ROWS.size() * 2, "griglia a due colonne")
+	grid.free()
+	var menu := PauseMenuScript.new()
+	_check(menu.find_child("ControlsGrid", true, false) != null, "menu pausa usa la tabella comandi")
+	menu.free()
+
+
+func _press_key(code: int, pressed: bool = true, echo: bool = false) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	ev.echo = echo
+	return ev
+
+
+func _test_help_screen_unit() -> void:
+	var hs := HelpScreenScript.new()
+	_check(not hs.is_open() and not hs.visible and hs.process_mode == Node.PROCESS_MODE_ALWAYS, "aiuto chiuso e attivo in pausa")
+	_check(hs.find_child("ControlsGrid", true, false) != null, "aiuto con la tabella comandi")
+	hs.open_title()
+	_check(hs.is_open() and hs.visible and hs.mode == HelpScreenScript.MODE_TITLE, "schermata iniziale aperta")
+	_check(hs.title_label.text == "WINGS OF CYTHEREA" and hs.intro_label.visible and hs.start_button.visible, "titolo, introduzione e Start")
+	_check(hs.hint_label.text.contains("ENTER"), "invito a premere ENTER")
+	_check(HelpScreenScript.is_start_event(_press_key(KEY_ENTER)) and HelpScreenScript.is_start_event(_press_key(KEY_KP_ENTER)), "ENTER avvia")
+	_check(not HelpScreenScript.is_start_event(_press_key(KEY_SPACE)), "SPACE non avvia (farebbe decollare)")
+	_check(not HelpScreenScript.is_start_event(_press_key(KEY_ENTER, false)) and not HelpScreenScript.is_start_event(_press_key(KEY_ENTER, true, true)), "rilascio ed eco ignorati")
+	var n := [0]
+	hs.closed.connect(func() -> void: n[0] += 1)
+	hs.start_button.pressed.emit()
+	_check(not hs.is_open() and not hs.visible and n[0] == 1, "Start chiude la schermata")
+	hs.open_help()
+	_check(hs.mode == HelpScreenScript.MODE_HELP and not hs.intro_label.visible and not hs.start_button.visible, "aiuto [H] senza introduzione")
+	_check(hs.title_label.text == "CONTROLS" and hs.hint_label.text.contains("H or ESC"), "aiuto: titolo e come riprendere")
+	hs.close_screen()
+	hs.close_screen()
+	_check(n[0] == 2, "chiusura doppia emette un solo closed")
+	hs.free()
+
+
+func _test_title_and_help_scene() -> void:
+	var hud := _scene.get_node_or_null("HUD")
+	var hs: Variant = hud.get("help_screen") if hud != null else null
+	if hs == null:
+		_check(false, "help_screen nell'HUD")
+		return
+	var menu: Control = hud.get("pause_menu")
+	var nav: Control = hud.get("nav_terminal")
+	var root_ctrl := hud.get_node("HudRoot")
+	_check((hs as Control).get_parent() == root_ctrl and root_ctrl.get_child(root_ctrl.get_child_count() - 1) == menu, "aiuto nell'HUD, menu pausa sempre sopra")
+	# Schermata iniziale: pausa finche' non si preme ENTER; gli altri tasti non fanno nulla.
+	hud.call("show_title")
+	_check(hs.is_open() and get_paused(), "schermata iniziale mette in pausa")
+	for a in ["pause", "help", "toggle_nav", "toggle_terminal"]:
+		_press_action(hud, a)
+	_check(hs.is_open() and hs.mode == HelpScreenScript.MODE_TITLE and not menu.visible and not nav.visible, "sulla schermata iniziale ESC, H, T, M ignorati")
+	var size: Vector2 = (hs.find_child("HelpPanel", true, false) as Control).get_combined_minimum_size()
+	_check(size.x <= 1600.0 - 16.0 and size.y <= 900.0 - 16.0, "schermata iniziale entra in 1600x900 (%s)" % size)
+	hs.call("_input", _press_key(KEY_ENTER))
+	_check(not hs.is_open() and not get_paused(), "ENTER avvia il gioco")
+	# Tasto H: pausa con i comandi; H o ESC riprendono.
+	_press_action(hud, "help")
+	_check(hs.is_open() and hs.mode == HelpScreenScript.MODE_HELP and get_paused(), "[H] apre l'aiuto e mette in pausa")
+	var hsize: Vector2 = (hs.find_child("HelpPanel", true, false) as Control).get_combined_minimum_size()
+	_check(hsize.y <= 900.0 - 16.0, "aiuto entra in altezza (%.0f)" % hsize.y)
+	hs.call("_input", _press_key(KEY_ENTER))
+	_check(hs.is_open(), "ENTER non chiude l'aiuto [H]")
+	_press_action(hud, "help")
+	_check(not hs.is_open() and not get_paused(), "[H] di nuovo riprende")
+	_press_action(hud, "help")
+	_press_action(hud, "pause")
+	_check(not hs.is_open() and not get_paused() and not menu.visible, "ESC chiude l'aiuto senza aprire la pausa")
+	# Sopra il menu pausa [H] non si apre.
+	menu.call("set_paused", true)
+	_press_action(hud, "help")
+	_check(not hs.is_open() and menu.visible, "[H] ignorato col menu pausa aperto")
+	menu.call("set_paused", false)
+	_check(not get_paused(), "pausa chiusa")

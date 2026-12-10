@@ -1,6 +1,6 @@
 class_name PauseMenu
 extends Control
-## Menu pausa (Esc): ferma il gioco con get_tree().paused, mostra i comandi, regola volume e
+## Menu pausa (Esc): ferma il gioco con get_tree().paused, mostra i comandi (ControlsHelp), regola volume e
 ## muto di ProceduralAudio e riporta le statistiche della sessione (quote, distanza, tempo
 ## di volo, atterraggi per tipo). Resta attivo in pausa (PROCESS_MODE_ALWAYS).
 
@@ -9,7 +9,7 @@ signal resume_requested
 const STATE_FLYING: int = 1
 ## Salto di posizione oltre il quale il campione non conta come distanza volata (respawn).
 const MAX_STEP_JUMP_M: float = 150.0
-const CONTROLS_TEXT: String = "W/S pitch   A/D roll   SHIFT thrust   B balloon\nSPACE/F take off   TAB target   R respawn   ESC pause"
+const ControlsHelpScript := preload("res://src/controls_help.gd")
 
 var is_paused_menu: bool = false
 var audio_ref: Node = null
@@ -173,7 +173,7 @@ func _build() -> void:
 	box.add_theme_constant_override("separation", 10)
 	panel.add_child(box)
 	box.add_child(_label("PAUSED", 26, Color(1.0, 0.85, 0.5)))
-	box.add_child(_label(CONTROLS_TEXT, 14, Color(0.95, 0.92, 0.85)))
+	box.add_child(ControlsHelpScript.build_grid(13))
 
 	var vol_row := HBoxContainer.new()
 	vol_row.add_child(_label("Volume", 15, Color(0.95, 0.92, 0.85)))

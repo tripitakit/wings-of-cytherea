@@ -32,7 +32,11 @@ const DEFAULT_INPUTS: Dictionary = {
 	"toggle_camera": [KEY_V],
 	"toggle_terminal": [KEY_M],
 	"toggle_nav": [KEY_T],
+	"help": [KEY_H],
 }
+
+## Schermata iniziale (titolo e comandi) all'avvio; i test la spengono prima di add_child.
+@export var show_title_on_start: bool = true
 
 @onready var visuals: Node3D = $AtmosphereVisuals
 @onready var habitats_root: Node3D = $Habitats
@@ -115,6 +119,8 @@ func _ready() -> void:
 		player.call("dock_at", spawn, true)
 	_spawn_done = true
 	chase_camera.call("set_target", player)
+	if show_title_on_start:
+		hud.call("show_title")
 
 
 func _spawn_habitats() -> void:
