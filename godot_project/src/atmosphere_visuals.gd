@@ -21,6 +21,15 @@ const LIGHTNING_LIGHT_ENERGY: float = 16.0
 ## Celle meteo: anelli per imbuto/colonna e velocita' di salita/discesa degli anelli.
 const CELL_RING_COUNT: int = 7
 const CELL_RING_FLOW_SPEED: float = 0.12
+## Correnti ascensionali/discensionali: spirali di filamenti che ruotano in modo da sembrare
+## salire o scendere alla velocita' della corrente (SPIRAL_FLOW = 1: stessa velocita' dell'aria).
+const SPIRAL_STRANDS: int = 3
+const SPIRAL_RADIUS_RATIO: float = 0.8
+const SPIRAL_PITCH_RATIO: float = 0.8
+const SPIRAL_TUBE_RATIO: float = 0.05
+const SPIRAL_SEGMENTS_PER_TURN: int = 40
+const SPIRAL_TUBE_SIDES: int = 6
+const SPIRAL_FLOW: float = 1.0
 
 const CLOUD_PLANE_SIZE: float = 5600.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
@@ -333,8 +342,8 @@ static func _finite_vec(v: Vector3) -> bool:
 
 # --- Vortici e correnti -------------------------------------------------------------
 
-## Crea i volumi visivi delle celle meteo: imbuti rotanti (storm_vortex) e colonne di
-## anelli che salgono (updraft) o scendono (downdraft).
+## Crea i volumi visivi delle celle meteo: imbuti rotanti (storm_vortex) e spirali che
+## salgono (updraft) o scendono (downdraft) alla velocita' della corrente.
 func setup_weather(cells: Array) -> void:
 	for n in weather_nodes:
 		n.queue_free()
@@ -363,10 +372,11 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	match kind:
 		"storm_vortex":
 			color = Color(0.3, 0.22, 0.32, 0.26)
+		# Spirali: piu' opache degli anelli, sottili come filamenti si perdevano nel cielo.
 		"updraft":
-			color = Color(1.0, 0.95, 0.8, 0.14)
+			color = Color(1.0, 0.97, 0.88, 0.4)
 		"downdraft":
-			color = Color(0.45, 0.2, 0.12, 0.2)
+			color = Color(0.22, 0.07, 0.05, 0.6)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -376,6 +386,18 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	var spin := Node3D.new()
 	spin.name = "Spin"
 	root.add_child(spin)
+	if kind == "updraft" or kind == "downdraft":
+		var spiral_r := radius * SPIRAL_RADIUS_RATIO
+		var pitch := radius * SPIRAL_PITCH_RATIO
+		root.set_meta("spiral_pitch", pitch)
+		root.set_meta("spiral_rate", spiral_spin_rate(float(cell.get("vertical_ms", 0.0)), pitch))
+		var mi := MeshInstance3D.new()
+		mi.name = "Spiral"
+		mi.mesh = _build_spiral_mesh(spiral_r, height, pitch)
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spin.add_child(mi)
+		return root
 	for i in range(CELL_RING_COUNT):
 		var t := float(i) / float(CELL_RING_COUNT - 1)
 		var ring_r := radius
@@ -400,6 +422,51 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	return root
 
 
+## Velocita' angolare (rad/s, attorno a Y) che fa scorrere la spirale in verticale a
+## vertical_ms * SPIRAL_FLOW: positiva = sale. 0 per valori non finiti o passo nullo.
+static func spiral_spin_rate(vertical_ms: float, pitch: float) -> float:
+	if is_nan(vertical_ms) or is_inf(vertical_ms) or not (pitch > 0.0) or is_inf(pitch):
+		return 0.0
+	return -TAU * vertical_ms * SPIRAL_FLOW / pitch
+
+
+## Punti di un filamento: elica di raggio r da -h/2 a +h/2, un giro per passo. L'angolo
+## decresce salendo, cosi' una rotazione positiva attorno a Y la fa scorrere verso il basso.
+static func spiral_strand_points(r: float, h: float, pitch: float, phase: float, segments: int) -> PackedVector3Array:
+	var pts := PackedVector3Array()
+	var n := maxi(segments, 1)
+	for i in range(n + 1):
+		var y := -h * 0.5 + h * float(i) / float(n)
+		var a := phase - TAU * (y + h * 0.5) / maxf(pitch, 0.001)
+		pts.append(Vector3(r * cos(a), y, r * sin(a)))
+	return pts
+
+
+## SPIRAL_STRANDS filamenti a tubo sfasati di un terzo di giro, in una sola mesh.
+static func _build_spiral_mesh(r: float, h: float, pitch: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segments := maxi(int(ceil(h / maxf(pitch, 0.001) * float(SPIRAL_SEGMENTS_PER_TURN))), 8)
+	var tube := r * SPIRAL_TUBE_RATIO
+	for k in range(SPIRAL_STRANDS):
+		var pts := spiral_strand_points(r, h, pitch, TAU * float(k) / float(SPIRAL_STRANDS), segments)
+		for i in range(pts.size() - 1):
+			var a := pts[i]
+			var b := pts[i + 1]
+			var d := (b - a).normalized()
+			var u := d.cross(Vector3.UP if absf(d.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT).normalized()
+			var v := d.cross(u).normalized()
+			for j in range(SPIRAL_TUBE_SIDES):
+				var a0 := TAU * float(j) / float(SPIRAL_TUBE_SIDES)
+				var a1 := TAU * float(j + 1) / float(SPIRAL_TUBE_SIDES)
+				var n0 := u * cos(a0) + v * sin(a0)
+				var n1 := u * cos(a1) + v * sin(a1)
+				for q: Array in [[a, n0], [b, n0], [b, n1], [a, n0], [b, n1], [a, n1]]:
+					st.set_normal(q[1])
+					st.add_vertex((q[0] as Vector3) + (q[1] as Vector3) * tube)
+	return st.commit()
+
+
 func _update_weather_cells(delta: float) -> void:
 	if weather_nodes.is_empty():
 		return
@@ -411,6 +478,10 @@ func _update_weather_cells(delta: float) -> void:
 		var swirl := float(node.get_meta("swirl_ms", 0.0))
 		var vertical := float(node.get_meta("vertical_ms", 0.0))
 		var height := float(node.get_meta("height", 100.0))
+		if node.has_meta("spiral_rate"):
+			# Spirale: la rotazione la fa scorrere in verticale alla velocita' della corrente.
+			spin.rotate_y(delta * float(node.get_meta("spiral_rate")))
+			continue
 		spin.rotate_y(delta * (0.05 + swirl * 0.02))
 		# Gli anelli scorrono verso l'alto (updraft) o verso il basso (downdraft).
 		var n := spin.get_child_count()

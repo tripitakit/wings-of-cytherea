@@ -5739,16 +5739,68 @@ func _test_flight_gauges_integrated() -> void:
 
 
 func _test_drafts_scene() -> void:
+	var V := AtmosphereVisualsScript
+	# Spirale: tre filamenti, ognuno da -h/2 a +h/2 sul raggio della colonna.
+	var pts: PackedVector3Array = V.spiral_strand_points(100.0, 300.0, 120.0, 0.0, 60)
+	_check(pts.size() == 61, "filamento con 60 segmenti")
+	_approx(pts[0].y, -150.0, 0.001, "filamento parte dal fondo della colonna")
+	_approx(pts[pts.size() - 1].y, 150.0, 0.001, "filamento arriva in cima")
+	var on_radius := true
+	for p in pts:
+		on_radius = on_radius and absf(Vector2(p.x, p.z).length() - 100.0) < 0.01
+	_check(on_radius, "filamento sul raggio della spirale")
+	# Un passo verticale = un giro completo.
+	var q: PackedVector3Array = V.spiral_strand_points(100.0, 120.0, 120.0, 0.0, 4)
+	_check(q[0].distance_to(Vector3(100.0, -60.0, 0.0)) < 0.01, "fase 0: parte da +X")
+	_check(q[2].distance_to(Vector3(-100.0, 0.0, 0.0)) < 0.01, "mezzo passo = mezzo giro")
+	_check(q[4].distance_to(Vector3(100.0, 60.0, 0.0)) < 0.01, "un passo = un giro")
+	# Rotazione: la spirale sembra muoversi in verticale alla velocita' della corrente.
+	for vms in [10.5, -10.0, 3.0]:
+		var rate: float = V.spiral_spin_rate(vms, 120.0)
+		_approx(-rate * 120.0 / TAU, vms, 0.0001, "spirale scorre a %.1f m/s come la corrente" % vms)
+	# Verso reale: dopo una piccola rotazione, il filamento che passa per l'angolo 0 (asse +X)
+	# si trova piu' in alto per una termica e piu' in basso per una discendente.
+	for vms in [8.0, -8.0]:
+		var dense: PackedVector3Array = V.spiral_strand_points(100.0, 240.0, 120.0, 0.0, 4800)
+		var dphi: float = V.spiral_spin_rate(vms, 120.0) * 0.5
+		var turned := Basis(Vector3.UP, dphi)
+		var best_y := 0.0
+		var best_d := INF
+		for p in dense:
+			if p.y < -40.0 or p.y > 40.0:
+				continue
+			var w := turned * p
+			var d := absf(atan2(w.z, w.x))
+			if d < best_d:
+				best_d = d
+				best_y = w.y
+		# Prima della rotazione il filamento passava per +X a y = 0; ora a y = vms * 0.5.
+		_approx(best_y, vms * 0.5, 0.2, "spirale %s: si sposta di %.1f m in 0.5 s" % ["sale" if vms > 0.0 else "scende", vms * 0.5])
+
+	_approx(V.spiral_spin_rate(NAN, 120.0), 0.0, 0.0, "NaN: spirale ferma")
+	_approx(V.spiral_spin_rate(5.0, 0.0), 0.0, 0.0, "passo nullo: spirale ferma")
+	# In scena: una sola mesh a spirale per colonna, nessun anello.
 	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
 	var cell_node := visuals.find_child("WeatherCell_ThermalNorth", true, false) as Node3D if visuals != null else null
 	if cell_node == null:
-		_check(false, "anelli della colonna termica nord presenti")
+		_check(false, "colonna termica nord presente")
 		return
-	var max_r := 0.0
-	for ring in cell_node.get_node("Spin").get_children():
-		max_r = maxf(max_r, ((ring as MeshInstance3D).mesh as TorusMesh).outer_radius)
-	_check(max_r > 0.75 * 180.0 and max_r <= 0.85 * 180.0 + 0.01, "anelli scalati sul raggio 180 m (%.1f)" % max_r)
-	_check(max_r > 0.85 * 90.0 * 1.5, "anelli piu' larghi del vecchio raggio")
+	var spin := cell_node.get_node("Spin") as Node3D
+	_check(spin.get_child_count() == 1 and spin.get_child(0).name == "Spiral", "termica: una sola mesh Spiral")
+	var mi := spin.get_child(0) as MeshInstance3D
+	var aabb := mi.mesh.get_aabb()
+	var r_max := maxf(aabb.size.x, aabb.size.z) * 0.5
+	_check(r_max > 0.75 * 180.0 and r_max <= 0.9 * 180.0, "spirale scalata sul raggio 180 m (%.1f)" % r_max)
+	_check(aabb.size.y >= float(cell_node.get_meta("height")) * 0.99, "spirale alta quanto la colonna")
+	var sink := visuals.find_child("WeatherCell_UndercloudsSink", true, false) as Node3D
+	_check(sink != null and sink.get_node("Spin").get_child(0).name == "Spiral", "discendente: spirale")
+	var vortex := visuals.find_child("WeatherCell_KrakenMaelstrom", true, false) as Node3D
+	_check(vortex != null and vortex.get_node("Spin").get_child(0).name.begins_with("Ring_"), "vortici: restano gli anelli a imbuto")
+	# La rotazione per frame segue la velocita' della corrente (10.5 m/s in salita).
+	var before := spin.rotation.y
+	visuals.call("_update_weather_cells", 0.1)
+	var expected := wrapf(before + V.spiral_spin_rate(10.5, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
+	_approx(wrapf(spin.rotation.y, -PI, PI), expected, 0.0001, "termica nord ruota alla velocita' della corrente")
 
 
 func _test_throttle_scene() -> void:
