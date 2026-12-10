@@ -6,8 +6,9 @@ extends Node3D
 ##
 ## Il nodo vive nel suo riferimento verticale (+Y in alto, origine all'aggancio sopra il pilota):
 ## chi lo usa ne imposta la trasformazione, il gonfiaggio (0..1) e, a ogni frame, i punti
-## d'imbragatura e dello zaino nel riferimento locale del pallone. Tiranti e tubo sono cilindri
-## d'altezza 1 orientati e allungati tra i loro estremi (asse Y locale).
+## d'imbragatura e dello zaino nel riferimento locale del pallone.
+## Tre mesh in tutto (limite di oggetti in scena): involucro; rete + anello della bocca (una mesh
+## condivisa, due superfici); sartiame (tiranti + tubo) ricostruito a ogni aggiornamento.
 
 const ENVELOPE_RADIUS: float = 2.4
 const ENVELOPE_HEIGHT: float = 3.4
@@ -22,7 +23,7 @@ const MIN_ENVELOPE_SCALE: float = 0.08
 ## Prima parte del gonfiaggio: il tubo si allunga dallo zaino alla bocca.
 const HOSE_PHASE: float = 0.15
 const HOSE_SEGMENTS: int = 6
-const HOSE_RADIUS: float = 0.045
+const HOSE_RADIUS: float = 0.06
 const HOSE_SAG: float = 0.6
 const TIE_LINE_COUNT: int = 6
 const TIE_LINE_RADIUS: float = 0.022
@@ -39,16 +40,18 @@ const NET_RING_STEPS: int = 36
 const ENVELOPE_COLOR: Color = Color(1.0, 0.45, 0.12)
 const ROPE_COLOR: Color = Color(0.2, 0.15, 0.1)
 const BRASS_COLOR: Color = Color(0.78, 0.58, 0.26)
-const HOSE_COLOR: Color = Color(0.32, 0.2, 0.13)
+const HOSE_COLOR: Color = Color(0.72, 0.38, 0.2)
 
 static var _net_mesh: ArrayMesh
 static var _materials: Dictionary = {}
 
 var envelope: MeshInstance3D
 var net: MeshInstance3D
-var ring: MeshInstance3D
-var tie_lines: Array = []
-var hose_segments: Array = []
+var rigging: MeshInstance3D
+## Ultima geometria del sartiame (riferimento del pallone): [imbragatura, anello] per tirante e punti del tubo.
+var tie_line_ends: Array = []
+var hose_points: PackedVector3Array = PackedVector3Array()
+var _imesh: ImmediateMesh
 var inflation: float = 0.0
 var _scale: float = MIN_ENVELOPE_SCALE
 var _hose_k: float = 0.0
@@ -62,22 +65,11 @@ func _init() -> void:
 	env_mesh.radius = ENVELOPE_RADIUS
 	env_mesh.height = ENVELOPE_HEIGHT
 	envelope = _part("Envelope", env_mesh, _material("envelope"))
-	net = _part("Net", _shared_net_mesh(), _material("rope"))
+	net = _part("Net", _shared_net_mesh(), null)
 	net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var torus := TorusMesh.new()
-	torus.inner_radius = RING_RADIUS - 0.05
-	torus.outer_radius = RING_RADIUS + 0.05
-	ring = _part("MouthRing", torus, _material("brass"))
-	var line_mesh := _unit_cylinder(TIE_LINE_RADIUS, 4)
-	for i in range(TIE_LINE_COUNT):
-		var l := _part("TieLine%d" % i, line_mesh, _material("rope"))
-		l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tie_lines.append(l)
-	var hose_mesh := _unit_cylinder(HOSE_RADIUS, 6)
-	for i in range(HOSE_SEGMENTS):
-		var h := _part("Hose%d" % i, hose_mesh, _material("hose"))
-		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		hose_segments.append(h)
+	_imesh = ImmediateMesh.new()
+	rigging = _part("Rigging", _imesh, null)
+	rigging.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	set_inflation(0.0)
 
 
@@ -95,7 +87,6 @@ func set_inflation(k: float) -> void:
 	var s := Basis.from_scale(Vector3.ONE * _scale)
 	envelope.transform = Transform3D(s, center)
 	net.transform = Transform3D(s, center)
-	ring.transform = Transform3D(s, mouth_center())
 
 
 ## Centro della bocca (anello) nel riferimento del pallone.
@@ -109,42 +100,56 @@ func ring_point(i: int) -> Vector3:
 	return mouth_center() + Vector3(cos(a), 0.0, sin(a)) * RING_RADIUS * _scale
 
 
-## Vicino: tutto. Lontano: solo involucro, anello e tiranti.
+## Vicino: tutto. Lontano: solo involucro e tiranti (il tubo sparisce al prossimo update_rig).
 func set_detail(near: bool) -> void:
 	_near = near
 	net.visible = near
-	for h: Node3D in hose_segments:
-		h.visible = near
 
 
 ## Tiranti dall'imbragatura all'anello, tubo dallo zaino alla bocca (punti nel riferimento locale).
 func update_rig(harness_local: Vector3, backpack_local: Vector3) -> void:
 	var harness := harness_local if harness_local.is_finite() else Vector3.ZERO
 	var pack := backpack_local if backpack_local.is_finite() else harness
-	for i in range(tie_lines.size()):
-		_stretch(tie_lines[i], harness, ring_point(i))
+	tie_line_ends.clear()
+	for i in range(TIE_LINE_COUNT):
+		tie_line_ends.append([harness, ring_point(i)])
 	var mouth := mouth_center()
 	var tip := pack.lerp(mouth, _hose_k)
 	var ctrl := (pack + tip) * 0.5 + Vector3(0.0, -HOSE_SAG * _hose_k, 0.0)
-	var prev := pack
-	for i in range(hose_segments.size()):
-		var t := float(i + 1) / float(hose_segments.size())
-		var p := pack.lerp(ctrl, t).lerp(ctrl.lerp(tip, t), t)
-		_stretch(hose_segments[i], prev, p)
-		prev = p
+	hose_points = PackedVector3Array([pack])
+	for i in range(HOSE_SEGMENTS):
+		var t := float(i + 1) / float(HOSE_SEGMENTS)
+		hose_points.append(pack.lerp(ctrl, t).lerp(ctrl.lerp(tip, t), t))
+	_imesh.clear_surfaces()
+	_imesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _material("rope"))
+	for seg: Array in tie_line_ends:
+		_imm_tube(_imesh, [seg[0], seg[1]], TIE_LINE_RADIUS, 4)
+	_imesh.surface_end()
+	if _near:
+		_imesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _material("hose"))
+		_imm_tube(_imesh, hose_points, HOSE_RADIUS, 6)
+		_imesh.surface_end()
 
 
-## Cilindro d'altezza 1 da a a b: asse Y lungo il segmento, X e Z unitari.
-static func _stretch(n: Node3D, a: Vector3, b: Vector3) -> void:
-	var d := b - a
-	var length := d.length()
-	if length < 0.0001:
-		n.transform = Transform3D(Basis.from_scale(Vector3(1.0, 0.0001, 1.0)), a)
-		return
-	var y := d / length
-	var x := y.cross(Vector3.FORWARD if absf(y.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
-	var z := x.cross(y).normalized()
-	n.transform = Transform3D(Basis(x, y * length, z), (a + b) * 0.5)
+## Tubo a sezione poligonale lungo una polilinea, con normali, dentro una superficie aperta.
+static func _imm_tube(im: ImmediateMesh, pts: Array, radius: float, sides: int) -> void:
+	for i in range(pts.size() - 1):
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[i + 1]
+		var d := b - a
+		if d.length_squared() < 1e-8:
+			continue
+		d = d.normalized()
+		var u := d.cross(Vector3.UP if absf(d.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT).normalized()
+		var v := d.cross(u).normalized()
+		for k in range(sides):
+			var a0 := TAU * float(k) / float(sides)
+			var a1 := TAU * float(k + 1) / float(sides)
+			var n0 := u * cos(a0) + v * sin(a0)
+			var n1 := u * cos(a1) + v * sin(a1)
+			for q: Array in [[a, n0], [b, n0], [b, n1], [a, n0], [b, n1], [a, n1]]:
+				im.surface_set_normal(q[1])
+				im.surface_add_vertex((q[0] as Vector3) + (q[1] as Vector3) * radius)
 
 
 func _part(part_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
@@ -154,18 +159,6 @@ func _part(part_name: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	mi.material_override = mat
 	add_child(mi)
 	return mi
-
-
-static func _unit_cylinder(radius: float, sides: int) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = radius
-	c.bottom_radius = radius
-	c.height = 1.0
-	c.radial_segments = sides
-	c.rings = 1
-	c.cap_top = false
-	c.cap_bottom = false
-	return c
 
 
 static func _material(kind: String) -> StandardMaterial3D:
@@ -184,7 +177,9 @@ static func _material(kind: String) -> StandardMaterial3D:
 			m.metallic = 0.8
 		"hose":
 			m.albedo_color = HOSE_COLOR
-			m.roughness = 0.7
+			m.roughness = 0.5
+			m.metallic = 0.5
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_:
 			m.albedo_color = ROPE_COLOR
 			m.roughness = 0.9
@@ -222,6 +217,20 @@ static func _shared_net_mesh() -> ArrayMesh:
 		_add_rope(st, pts)
 	st.generate_normals()
 	_net_mesh = st.commit()
+	_net_mesh.surface_set_material(0, _material("rope"))
+	# Anello d'ottone della bocca: seconda superficie, nello stesso riferimento della rete.
+	var torus := TorusMesh.new()
+	torus.inner_radius = RING_RADIUS - 0.05
+	torus.outer_radius = RING_RADIUS + 0.05
+	torus.rings = 24
+	torus.ring_segments = 8
+	var arrays := torus.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in range(verts.size()):
+		verts[i] += Vector3(0.0, mouth_y, 0.0)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	_net_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_net_mesh.surface_set_material(1, _material("brass"))
 	return _net_mesh
 
 

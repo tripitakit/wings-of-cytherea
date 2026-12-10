@@ -81,6 +81,7 @@ func _initialize() -> void:
 	_run("dock_speed_limit_by_altitude", _test_dock_limit_by_altitude)
 	_run("dock_reachable_by_flare", _test_dock_reachable_flare)
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
+	_run("aviator_npc_balloon", _test_aviator_npc_balloon)
 	_run("attitude_step_shared", _test_attitude_step_shared)
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
@@ -3295,6 +3296,58 @@ func _test_aviator_dodge() -> void:
 	_approx(T.STAGGER_S, 2.0, 0.0001, "barcollamento di 2 s")
 
 
+func _test_aviator_npc_balloon() -> void:
+	var rec := {"index": 5, "group": "deep", "kind": AviatorModelScript.KIND_STEAMPUNK, "palette_index": 1, "speed": 20.0}
+	var npc: Node3D = AviatorNpcScript.new()
+	npc.call("setup", rec)
+	_check(npc.get_node_or_null("Balloon") == null, "nessun pallone costruito prima dell'uso")
+	var att := _pilot_attitude(30.0, 20.0, 40.0)
+	var step := func() -> void:
+		npc.call("apply_flight", Vector3(5, 300, -8), Vector3(0, 2, -10), att, 0.1, false, Vector3.FORWARD, 0.0)
+	step.call()
+	_check(npc.get_node_or_null("Balloon") == null, "ancora niente pallone senza modalita' pallone")
+	npc.call("set_balloon_active", true)
+	for i in range(12):
+		step.call()
+	var b := npc.get_node_or_null("Balloon") as Node3D
+	_check(b is BalloonModelScript, "pallone BalloonModel sull'NPC")
+	if b == null:
+		npc.free()
+		return
+	_check(b.visible and float(b.get("inflation")) >= 0.999, "pallone gonfio dopo 1.2 s")
+	var env: MeshInstance3D = b.get("envelope")
+	var world_b: Basis = npc.basis * b.basis
+	_check(world_b.y.normalized().dot(Vector3.UP) > 0.9999, "pallone dell'NPC verticale")
+	var e: Vector3 = npc.transform * (b.transform * env.position)
+	_check(absf(e.x - 5.0) < 0.05 and absf(e.z + 8.0) < 0.05 and e.y > 303.5, "involucro sopra l'NPC (%s)" % e)
+	var tl: Array = b.get("tie_line_ends")
+	var harness_w: Vector3 = npc.transform * PlayerControllerScript.BALLOON_HARNESS_LOCAL
+	var low: Vector3 = npc.transform * (b.transform * (tl[0][0] as Vector3))
+	_check(low.distance_to(harness_w) < 0.02, "tiranti all'imbragatura dell'NPC (%.3f)" % low.distance_to(harness_w))
+	npc.call("set_lod", false)
+	_check(not (b.get("net") as Node3D).visible and b.visible, "NPC lontano: pallone senza rete")
+	npc.call("set_lod", true)
+	_check((b.get("net") as Node3D).visible, "NPC vicino: rete visibile")
+	npc.call("set_balloon_active", false)
+	for i in range(12):
+		step.call()
+	_check(not b.visible, "pallone sgonfiato e nascosto")
+	# Traffico: pallone solo in volo in modalita' pallone.
+	var T := AviatorTrafficScript
+	var pilot := NpcPilotScript.new(null, null)
+	pilot.balloon = true
+	pilot.mode = NpcPilotScript.Mode.BALLOON
+	_check(T.npc_balloon_on(pilot), "pilota in modalita' pallone: pallone aperto")
+	pilot.mode = NpcPilotScript.Mode.RESTING
+	_check(not T.npc_balloon_on(pilot), "in sosta: pallone chiuso")
+	pilot.mode = NpcPilotScript.Mode.LOST
+	_check(not T.npc_balloon_on(pilot), "perso: pallone chiuso")
+	pilot.mode = NpcPilotScript.Mode.CRUISE
+	pilot.balloon = false
+	_check(not T.npc_balloon_on(pilot), "senza pallone: chiuso")
+	npc.free()
+
+
 func _test_aviator_npc_unit() -> void:
 	var rec := {"index": 3, "group": "high", "kind": AviatorModelScript.KIND_HITECH, "palette_index": 3, "speed": 20.0}
 	var npc: Node3D = AviatorNpcScript.new()
@@ -5020,12 +5073,13 @@ func _test_balloon_model_unit() -> void:
 	if env != null and env.mesh is SphereMesh:
 		_check(is_equal_approx((env.mesh as SphereMesh).radius, 2.4) and is_equal_approx((env.mesh as SphereMesh).height, 3.4), "forma dell'involucro invariata")
 	var net: MeshInstance3D = m.get("net")
-	_check(net != null and net.mesh is ArrayMesh and net.mesh.get_surface_count() == 1, "rete in una sola mesh")
-	_check(m.get("ring") is MeshInstance3D, "anello della bocca")
-	var lines: Array = m.get("tie_lines")
-	var hose: Array = m.get("hose_segments")
-	_check(lines.size() == B.TIE_LINE_COUNT and B.TIE_LINE_COUNT == 6, "6 tiranti")
-	_check(hose.size() >= 4, "tubo a segmenti (%d)" % hose.size())
+	_check(net != null and net.mesh is ArrayMesh, "rete in una sola mesh")
+	if net != null and net.mesh is ArrayMesh:
+		_check(net.mesh.get_surface_count() == 2, "rete + anello della bocca nella stessa mesh")
+	var rigging: MeshInstance3D = m.get("rigging")
+	_check(rigging != null and rigging.mesh is ImmediateMesh, "tiranti e tubo in una sola mesh dinamica")
+	_check(m.find_children("*", "MeshInstance3D", true, false).size() == 3, "3 mesh per pallone (involucro, rete, sartiame)")
+	_check(B.TIE_LINE_COUNT == 6, "6 tiranti")
 	var harness := Vector3(0.0, -0.1, 0.05)
 	var pack := Vector3(0.2, 0.05, 0.4)
 	# Chiuso: niente di visibile.
@@ -5038,47 +5092,39 @@ func _test_balloon_model_unit() -> void:
 	_check(m.visible, "gonfiaggio 1: visibile")
 	_approx(env.position.y, B.ENVELOPE_CENTER_Y, 0.001, "centro dell'involucro a quota piena")
 	_check(env.scale.is_equal_approx(Vector3.ONE), "involucro a grandezza piena")
+	var lines: Array = m.get("tie_line_ends")
+	var hose: PackedVector3Array = m.get("hose_points")
+	_check(lines.size() == 6 and hose.size() >= 5, "6 tiranti e tubo a punti (%d)" % hose.size())
+	_check((rigging.mesh as ImmediateMesh).get_surface_count() == 2, "sartiame: tiranti + tubo")
 	for i in range(lines.size()):
-		var seg := _segment_ends(lines[i])
+		var seg: Array = lines[i]
 		var top: Vector3 = m.call("ring_point", i)
 		_check(seg[1].distance_to(top) < 0.01 and seg[0].distance_to(harness) < 0.01,
 			"tirante %d: imbragatura -> anello (%s .. %s)" % [i, seg[0], seg[1]])
 	_check((m.call("ring_point", 0) as Vector3).y < env.position.y - 1.7, "anello sotto l'involucro")
-	var first := _segment_ends(hose[0])
-	var last := _segment_ends(hose[hose.size() - 1])
-	_check(first[0].distance_to(pack) < 0.01, "tubo parte dallo zaino")
-	_check(last[1].distance_to(m.call("mouth_center")) < 0.01, "tubo arriva alla bocca")
-	for i in range(hose.size() - 1):
-		_check(_segment_ends(hose[i])[1].distance_to(_segment_ends(hose[i + 1])[0]) < 0.01, "tubo continuo al giunto %d" % i)
+	_check(hose[0].distance_to(pack) < 0.01, "tubo parte dallo zaino")
+	_check(hose[hose.size() - 1].distance_to(m.call("mouth_center")) < 0.01, "tubo arriva alla bocca")
 	# Meta' gonfiaggio: involucro piu' piccolo e piu' basso, tiranti sempre agganciati.
 	m.call("set_inflation", 0.5)
 	m.call("update_rig", harness, pack)
 	_check(env.scale.x < 1.0 and env.position.y < B.ENVELOPE_CENTER_Y, "a meta' gonfiaggio piu' piccolo e piu' basso")
-	_check(_segment_ends(lines[0])[1].distance_to(m.call("ring_point", 0)) < 0.01, "tiranti agganciati anche a meta'")
+	_check(((m.get("tie_line_ends") as Array)[0][1] as Vector3).distance_to(m.call("ring_point", 0)) < 0.01, "tiranti agganciati anche a meta'")
 	# Dettaglio lontano: niente rete ne' tubo.
 	m.call("set_detail", false)
-	_check(not net.visible and not (hose[0] as Node3D).visible and (lines[0] as Node3D).visible, "lontano: solo involucro e tiranti")
+	m.call("update_rig", harness, pack)
+	_check(not net.visible and rigging.visible and (rigging.mesh as ImmediateMesh).get_surface_count() == 1, "lontano: involucro e tiranti, niente rete ne' tubo")
 	m.call("set_detail", true)
-	_check(net.visible and (hose[0] as Node3D).visible, "vicino: rete e tubo")
+	m.call("update_rig", harness, pack)
+	_check(net.visible and (rigging.mesh as ImmediateMesh).get_surface_count() == 2, "vicino: rete e tubo")
 	# Punti non validi: nessun NaN.
 	m.call("update_rig", Vector3(NAN, 0.0, 0.0), Vector3(INF, 0.0, 0.0))
 	var ok := true
-	for n: Node3D in lines + hose:
-		ok = ok and n.transform.basis.x.is_finite() and n.transform.basis.y.is_finite() and n.transform.origin.is_finite()
-	_check(ok, "punti non validi: trasformazioni finite")
+	for seg: Array in m.get("tie_line_ends"):
+		ok = ok and (seg[0] as Vector3).is_finite() and (seg[1] as Vector3).is_finite()
+	for q: Vector3 in m.get("hose_points"):
+		ok = ok and q.is_finite()
+	_check(ok, "punti non validi: geometria finita")
 	m.free()
-
-
-## Come _segment_ends, in coordinate globali.
-func _segment_ends_global(n: Node3D) -> Array:
-	var half := n.global_transform.basis.y * 0.5
-	return [n.global_position - half, n.global_position + half]
-
-
-## Estremi (inizio, fine) di un segmento cilindrico: asse Y locale, altezza 1 scalata.
-func _segment_ends(n: Node3D) -> Array:
-	var half := n.transform.basis.y * 0.5
-	return [n.transform.origin - half, n.transform.origin + half]
 
 
 func _test_balloon_upright_basis() -> void:
@@ -5151,11 +5197,11 @@ func _test_balloon_upright_scene() -> void:
 		# Tiranti all'imbragatura e tubo allo zaino, solidali al pilota anche quando si inclina.
 		var harness_w: Vector3 = player.global_transform * PlayerControllerScript.BALLOON_HARNESS_LOCAL
 		var pack_w: Vector3 = player.global_transform * PlayerControllerScript.BALLOON_BACKPACK_LOCAL
-		var tl: Array = balloon.get("tie_lines")
-		var hs: Array = balloon.get("hose_segments")
+		var tl: Array = balloon.get("tie_line_ends")
+		var hs: PackedVector3Array = balloon.get("hose_points")
 		if tl.size() > 0 and hs.size() > 0:
-			_check(_segment_ends_global(tl[0])[0].distance_to(harness_w) < 0.02, "%s: tirante all'imbragatura" % label)
-			_check(_segment_ends_global(hs[0])[0].distance_to(pack_w) < 0.02, "%s: tubo dallo zaino" % label)
+			_check((balloon.global_transform * (tl[0][0] as Vector3)).distance_to(harness_w) < 0.02, "%s: tirante all'imbragatura" % label)
+			_check((balloon.global_transform * hs[0]).distance_to(pack_w) < 0.02, "%s: tubo dallo zaino" % label)
 		# Il pilota ruota sotto il pallone: BodyRig resta solidale al Player.
 		var local_up: Vector3 = (player.global_transform.basis.inverse() * rig.global_transform.basis.y).normalized()
 		if rig_local_up == Vector3.ZERO:

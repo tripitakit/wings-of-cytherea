@@ -202,6 +202,12 @@ static func _flat_dir(v: Vector3, fallback: Vector3) -> Vector3:
 	return f.normalized()
 
 
+## Pallone visibile sull'NPC: solo in volo con il pilota automatico in modalita' pallone.
+static func npc_balloon_on(pilot: NpcPilotScript) -> bool:
+	return pilot != null and pilot.balloon and pilot.mode != NpcPilotScript.Mode.RESTING \
+		and pilot.mode != NpcPilotScript.Mode.LOST
+
+
 ## Rotta da start (direzione dir) al punto d'attracco dock: curva della tappa campionata; se la
 ## pendenza supera quella sostenibile, un'elica alla partenza sale (o scende) quasi tutta la quota.
 static func plan_route(atmo_model, start: Vector3, dir: Vector3, dock: Vector3, dock_fwd: Vector3, sway: float) -> PackedVector3Array:
@@ -348,6 +354,7 @@ func step(dt: float) -> void:
 				npc.call("set_lod", true)
 			var face_hab: Dictionary = r["_hab"] if resting else r["to"]
 			var face: Vector3 = face_hab.get("dock_fwd", Vector3.RIGHT)
+			npc.call("set_balloon_active", npc_balloon_on(pilot))
 			npc.call("apply_flight", pos, pilot.vel, pilot.basis, dt, resting, face, 0.0 if resting else pilot.throttle)
 			var was_active := (npc as CollisionObject3D).collision_layer != 0
 			var pad_d := pos.distance_to(pilot.live_pad_point()) if pilot.has_pad else INF

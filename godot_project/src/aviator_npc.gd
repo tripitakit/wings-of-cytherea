@@ -9,6 +9,7 @@ const AviatorModelScript := preload("res://src/aviator_model.gd")
 const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
 const PlayerControllerScript := preload("res://src/player_controller.gd")
 const PilotAnimatorScript := preload("res://src/pilot_animator.gd")
+const BalloonModelScript := preload("res://src/balloon_model.gd")
 
 const BODY_RADIUS: float = 1.2
 ## Barcollamento: rollio/beccheggio oscillanti proporzionali al tempo residuo.
@@ -64,6 +65,13 @@ var _wing_live: Dictionary = {}
 var _posed_resting: int = -1
 ## 0 = posa di volo, 1 = in piedi con ali ripiegate.
 var _stand_k: float = 0.0
+## Pallone (BalloonModel): costruito al primo uso, figlio diretto dell'NPC (resta visibile anche
+## col modello lontano, senza rete ne' tubo). Involucro a bassa risoluzione.
+const BALLOON_ENVELOPE_SEGMENTS: int = 24
+const BALLOON_ENVELOPE_RINGS: int = 12
+var _balloon: BalloonModelScript
+var _balloon_on: bool = false
+var _balloon_k: float = 0.0
 
 
 func setup(rec: Dictionary) -> void:
@@ -183,8 +191,39 @@ func set_lod(near: bool) -> void:
 		_visual.visible = near
 	if _far != null:
 		_far.visible = not near
+	if _balloon != null:
+		_balloon.set_detail(near)
 	if near:
 		_posed_resting = -1
+
+
+## Modalita' pallone del pilota automatico: il pallone si gonfia (o sgonfia) nei passi successivi.
+func set_balloon_active(on: bool) -> void:
+	_balloon_on = on
+	if on and _balloon == null:
+		_balloon = BalloonModelScript.new()
+		var env_mesh := _balloon.envelope.mesh as SphereMesh
+		env_mesh.radial_segments = BALLOON_ENVELOPE_SEGMENTS
+		env_mesh.rings = BALLOON_ENVELOPE_RINGS
+		_balloon.set_detail(is_near)
+		add_child(_balloon)
+
+
+## Pallone verticale sopra l'NPC (come per il giocatore); tiranti e tubo ai punti del pilota.
+func _pose_balloon(dt: float) -> void:
+	if _balloon == null:
+		return
+	_balloon_k = move_toward(_balloon_k, 1.0 if _balloon_on else 0.0, dt * PlayerControllerScript.BALLOON_INFLATE_RATE)
+	_balloon.set_inflation(_balloon_k)
+	if not _balloon.visible:
+		return
+	var up := PlayerControllerScript.upright_balloon_basis(basis)
+	var anchor := PlayerControllerScript.BALLOON_ANCHOR_LOCAL
+	var inv := basis.inverse()
+	_balloon.transform = Transform3D(inv * up, inv * anchor)
+	var to_local := up.inverse()
+	_balloon.update_rig(to_local * (basis * PlayerControllerScript.BALLOON_HARNESS_LOCAL - anchor),
+		to_local * (basis * PlayerControllerScript.BALLOON_BACKPACK_LOCAL - anchor))
 
 
 ## Primitive a bassa risoluzione per gli NPC (le predefinite di Godot arrivano a 64 segmenti):
@@ -421,6 +460,7 @@ func apply_flight(pos: Vector3, vel: Vector3, attitude: Basis, dt: float, restin
 		pitch_wobble = cos(_phase * TAU * STAGGER_WOBBLE_HZ * 0.7) * STAGGER_WOBBLE_RAD * 0.6 * k
 	basis = b * Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch_wobble)
 	_pose_rig(resting, step)
+	_pose_balloon(step)
 	if is_near:
 		_update_engine(0.0 if resting else (thrust if is_finite(thrust) else 0.0))
 		if not resting and _stand_k <= 0.0:
