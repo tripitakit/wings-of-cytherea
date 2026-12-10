@@ -3153,10 +3153,10 @@ func _test_impact_shake_flash_unit() -> void:
 
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
-const SNAPSHOT_MESH_COUNT: int = 136
-const SNAPSHOT_GEO: float = 524.414
+const SNAPSHOT_MESH_COUNT: int = 130
+const SNAPSHOT_GEO: float = 470.711
 const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
-const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800", "1.000,0.450,0.120"]
+const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
 
 ## Impronta del rig visivo del pilota: numero di mesh, nomi dei nodi e colori dei materiali.
@@ -3168,8 +3168,10 @@ static func model_fingerprint(visual: Node) -> Dictionary:
 	var stack: Array = [visual]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		for c in n.get_children():
-			stack.append(c)
+		# Il pallone (BalloonModel) ha i suoi test: lo snapshot copre solo il pilota.
+		if str(n.name) != "Balloon":
+			for c in n.get_children():
+				stack.append(c)
 		if not str(n.name).begins_with("@"):
 			names.append(str(n.name))
 		if n is MeshInstance3D:
@@ -5067,6 +5069,12 @@ func _test_balloon_model_unit() -> void:
 	m.free()
 
 
+## Come _segment_ends, in coordinate globali.
+func _segment_ends_global(n: Node3D) -> Array:
+	var half := n.global_transform.basis.y * 0.5
+	return [n.global_position - half, n.global_position + half]
+
+
 ## Estremi (inizio, fine) di un segmento cilindrico: asse Y locale, altezza 1 scalata.
 func _segment_ends(n: Node3D) -> Array:
 	var half := n.transform.basis.y * 0.5
@@ -5107,6 +5115,7 @@ func _test_balloon_upright_scene() -> void:
 		return
 	var balloon := _rig_node(player, "Balloon")
 	var rig := _rig_node(player, "BodyRig")
+	_check(balloon is BalloonModelScript, "pallone del giocatore = BalloonModel")
 	var visual := player.get_node_or_null("Visual")
 	_check(balloon != null and visual != null and balloon.get_parent() == visual, "Balloon resta figlio di Visual")
 	if balloon == null or rig == null:
@@ -5139,6 +5148,14 @@ func _test_balloon_upright_scene() -> void:
 		var p := player.global_position
 		_check(absf(e.x - p.x) < 0.05 and absf(e.z - p.z) < 0.05, "%s: involucro sulla verticale del pilota (%.3f, %.3f)" % [label, e.x - p.x, e.z - p.z])
 		_check(e.y > p.y + 3.5, "%s: involucro sopra il pilota (%.2f m)" % [label, e.y - p.y])
+		# Tiranti all'imbragatura e tubo allo zaino, solidali al pilota anche quando si inclina.
+		var harness_w: Vector3 = player.global_transform * PlayerControllerScript.BALLOON_HARNESS_LOCAL
+		var pack_w: Vector3 = player.global_transform * PlayerControllerScript.BALLOON_BACKPACK_LOCAL
+		var tl: Array = balloon.get("tie_lines")
+		var hs: Array = balloon.get("hose_segments")
+		if tl.size() > 0 and hs.size() > 0:
+			_check(_segment_ends_global(tl[0])[0].distance_to(harness_w) < 0.02, "%s: tirante all'imbragatura" % label)
+			_check(_segment_ends_global(hs[0])[0].distance_to(pack_w) < 0.02, "%s: tubo dallo zaino" % label)
 		# Il pilota ruota sotto il pallone: BodyRig resta solidale al Player.
 		var local_up: Vector3 = (player.global_transform.basis.inverse() * rig.global_transform.basis.y).normalized()
 		if rig_local_up == Vector3.ZERO:

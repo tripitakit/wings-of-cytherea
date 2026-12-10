@@ -10,6 +10,7 @@ const WeatherSystemScript := preload("res://src/weather_system.gd")
 const PilotAnimatorScript := preload("res://src/pilot_animator.gd")
 const AviatorModelScript := preload("res://src/aviator_model.gd")
 const FlightEffectsScript := preload("res://src/flight_effects.gd")
+const BalloonModelScript := preload("res://src/balloon_model.gd")
 
 enum FlightState { DOCKED, FLYING, DEAD }
 
@@ -118,7 +119,7 @@ var _engine_material: StandardMaterial3D
 var _engine_light: OmniLight3D
 ## Scia del motore (la stessa degli NPC).
 var _plume: MeshInstance3D
-var _balloon_root: Node3D
+var _balloon_root: BalloonModelScript
 var _balloon_scale: float = 0.0
 ## Ultima rotta orizzontale valida: serve quando il pilota punta il muso in verticale.
 var _balloon_flat_heading: Vector3 = Vector3.FORWARD
@@ -879,6 +880,12 @@ func set_first_person_view(enabled: bool) -> void:
 
 ## Aggancio del pallone all'imbragatura, vicino al baricentro del pilota.
 const BALLOON_ANCHOR_LOCAL: Vector3 = Vector3(0.0, 0.35, 0.0)
+## Punti sul pilota (riferimento del Player, ruotano con lui): imbragatura tra le spalle,
+## dove arrivano i tiranti, e attacco del tubo sul fianco dello zaino-motore.
+const BALLOON_HARNESS_LOCAL: Vector3 = Vector3(0.0, 0.45, -0.15)
+const BALLOON_BACKPACK_LOCAL: Vector3 = Vector3(0.3, 0.5, 0.6)
+## Gonfiaggio completo in 0.8 s (stesso tempo per sgonfiare).
+const BALLOON_INFLATE_RATE: float = 1.25
 
 
 ## Basis ortonormale sempre verticale (+Y == Vector3.UP), orientata lungo la proiezione
@@ -893,30 +900,12 @@ static func upright_balloon_basis(pilot_basis: Basis, fallback_flat: Vector3 = V
 	return Basis.looking_at(flat.normalized(), Vector3.UP)
 
 
-## Pallone di sicurezza (scalato da 0 a 1 quando attivo), con imbragatura d'ottone.
+## Pallone di sicurezza (BalloonModel): rete, tiranti e tubo, gonfiato da 0 a 1 quando attivo.
 ## Resta figlio di Visual, ma _update_visuals lo tiene sempre verticale sopra il pilota.
 func _build_balloon() -> void:
-	_balloon_root = Node3D.new()
-	_balloon_root.name = "Balloon"
+	_balloon_root = BalloonModelScript.new()
 	_balloon_root.position = BALLOON_ANCHOR_LOCAL
-	_balloon_root.scale = Vector3.ONE * 0.001
-	_balloon_root.visible = false
 	_visual_root.add_child(_balloon_root)
-	var envelope := SphereMesh.new()
-	envelope.radius = 2.4
-	envelope.height = 3.4
-	var balloon_mat := _mat(Color(1.0, 0.45, 0.12), 0.45)
-	balloon_mat.rim_enabled = true
-	balloon_mat.rim = 0.5
-	_add_mesh(_balloon_root, envelope, balloon_mat, Vector3(0.0, 4.6, 0.0))
-	var harness := TorusMesh.new()
-	harness.inner_radius = 2.0
-	harness.outer_radius = 2.12
-	_add_mesh(_balloon_root, harness, _brass_mat(), Vector3(0.0, 4.1, 0.0))
-	for i in range(4):
-		var a := TAU * float(i) / 4.0 + PI * 0.25
-		_add_mesh(_balloon_root, _cylinder(0.025, 3.3), _iron_mat(), Vector3(cos(a) * 0.5, 1.6, sin(a) * 0.5),
-			Vector3(sin(a) * 0.28, 0.0, -cos(a) * 0.28))
 
 
 func _update_visuals(delta: float) -> void:
@@ -953,8 +942,7 @@ func _update_visuals(delta: float) -> void:
 	_engine_light.light_energy = engine_t * 2.5
 
 	var target := 1.0 if balloon_active else 0.0
-	_balloon_scale = move_toward(_balloon_scale, target, delta * 1.6)
-	_balloon_root.visible = _balloon_scale > 0.01
+	_balloon_scale = move_toward(_balloon_scale, target, delta * BALLOON_INFLATE_RATE)
 	_update_balloon_pose()
 
 	# Visiera argentata: tinta rossa ed emissione solo al crescere del calore della tuta.
@@ -972,13 +960,19 @@ func _update_balloon_pose() -> void:
 	if flat.is_finite() and flat.length_squared() > 0.01:
 		_balloon_flat_heading = flat.normalized()
 	var upright := upright_balloon_basis(pilot_basis, _balloon_flat_heading)
-	var scaled := upright * Basis.from_scale(Vector3.ONE * maxf(_balloon_scale, 0.001))
+	_balloon_root.set_inflation(_balloon_scale)
+	if not _balloon_root.visible:
+		return
 	if _balloon_root.is_inside_tree():
 		# Origine esattamente sulla verticale del centro del pilota (scarto orizzontale nullo).
-		_balloon_root.global_transform = Transform3D(scaled, global_position + BALLOON_ANCHOR_LOCAL)
+		_balloon_root.global_transform = Transform3D(upright, global_position + BALLOON_ANCHOR_LOCAL)
 	else:
-		_balloon_root.basis = pilot_basis.inverse() * scaled
+		_balloon_root.basis = pilot_basis.inverse() * upright
 		_balloon_root.position = pilot_basis.inverse() * BALLOON_ANCHOR_LOCAL
+	# Tiranti e tubo: punti del pilota portati nel riferimento verticale del pallone.
+	var to_local := upright.inverse()
+	_balloon_root.update_rig(to_local * (pilot_basis * BALLOON_HARNESS_LOCAL - BALLOON_ANCHOR_LOCAL),
+		to_local * (pilot_basis * BALLOON_BACKPACK_LOCAL - BALLOON_ANCHOR_LOCAL))
 
 
 ## Applica la posa del PilotAnimator al rig: busto, casco, braccia, gambe e ali.
