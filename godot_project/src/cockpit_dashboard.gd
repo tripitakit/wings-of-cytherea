@@ -196,7 +196,7 @@ func flight_gauge_specs() -> Array:
 		{"id": "airspeed", "label": "AIR m/s", "kind": "arc", "center": _dial_center(0, 1), "radius": r,
 			"value_text": "%.0f" % airspeed, "ratio": gauge_ratio(airspeed, 0.0, AIRSPEED_MAX_MS), "color": TEXT, "zones": []},
 		{"id": "vertical", "label": "VERT m/s", "kind": "vsi", "center": _dial_center(1, 1), "radius": r,
-			"value_text": "%+.1f" % vertical_speed, "ratio": FlightInstrumentsScript.normalized_vario(vertical_speed),
+			"value_text": "%+.0f" % vertical_speed, "ratio": FlightInstrumentsScript.normalized_vario(vertical_speed),
 			"color": vs_col, "zones": []},
 		{"id": "thrust", "label": "THRUST %", "kind": "arc", "center": _dial_center(0, 2), "radius": r,
 			"value_text": "%.0f%%" % (thrust * 100.0), "ratio": clampf(thrust, 0.0, 1.0), "color": AMBER,
@@ -350,7 +350,7 @@ func _draw_vsi(font: Font, c: Vector2, radius: float, value_text: String, label:
 	draw_arc(c, radius + DIAL_BEZEL, 0.0, TAU, 64, BRASS, 2.5, true)
 	draw_arc(c, radius - 3.0, PI, PI + sweep, 32, Color(OK_GREEN.r, OK_GREEN.g, OK_GREEN.b, 0.55), 5.0, true)
 	draw_arc(c, radius - 3.0, PI - sweep, PI, 32, Color(ALERT_RED.r, ALERT_RED.g, ALERT_RED.b, 0.55), 5.0, true)
-	# Tacche ogni 2.5 m/s (lunghe ogni 5), numeri solo a 0 e +-10: il valore grande dice il resto.
+	# Tacche ogni 62.5 m/s (lunghe ogni 125), numeri solo a 0 e +-250: il valore grande dice il resto.
 	var step := FlightInstrumentsScript.VARIO_RANGE_MS / 6.0
 	for i in range(-6, 7):
 		var a := vsi_needle_angle(float(i) * step)

@@ -632,6 +632,12 @@ func on_pad_exited(station: Node3D, body: Node3D) -> void:
 
 # --- Telemetria -----------------------------------------------------------------
 
+## Velocita' verticale in m/s di quota reale. La scala verticale del mondo e' compressa
+## (WORLD_Y_PER_KM m di mondo per km), quindi 1 m/s di mondo vale 1000/WORLD_Y_PER_KM m/s di quota:
+## cosi' il variometro torna con la variazione dell'altimetro.
+static func vertical_speed_ms(world_vy: float) -> float:
+	return world_vy * 1000.0 / AtmosphereModelScript.WORLD_Y_PER_KM
+
 func _emit_telemetry() -> void:
 	var attitude := get_attitude_deg() if state == FlightState.FLYING else Vector2.ZERO
 	var fwd := -global_transform.basis.z
@@ -642,7 +648,7 @@ func _emit_telemetry() -> void:
 		"velocity": velocity,
 		"airspeed": float(last_flight.get("airspeed", velocity.length())),
 		"ground_speed": velocity.length(),
-		"vertical_speed": velocity.y,
+		"vertical_speed": vertical_speed_ms(velocity.y),
 		"heading_deg": heading,
 		"position": global_position,
 		"state": state,

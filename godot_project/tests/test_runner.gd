@@ -1296,9 +1296,16 @@ func _test_visor_state() -> void:
 
 func _test_flight_instruments_unit() -> void:
 	var I := FlightInstrumentsScript
-	_approx(I.normalized_vario(7.5), 0.5, 0.0001, "variometro +7.5 m/s")
-	_approx(I.normalized_vario(-40.0), -1.0, 0.0001, "variometro limitato in discesa")
-	_approx(I.normalized_vario(40.0), 1.0, 0.0001, "variometro limitato in salita")
+	_approx(I.normalized_vario(187.5), 0.5, 0.0001, "variometro +187.5 m/s a meta' scala")
+	_approx(I.normalized_vario(-1000.0), -1.0, 0.0001, "variometro limitato in discesa")
+	_approx(I.normalized_vario(1000.0), 1.0, 0.0001, "variometro limitato in salita")
+	# Variometro in m/s di quota reale: coerente con l'altimetro (scala verticale compressa).
+	var PC := PlayerControllerScript
+	_approx(PC.vertical_speed_ms(1.0), 25.0, 0.0001, "1 m/s di mondo = 25 m/s di quota")
+	_approx(PC.vertical_speed_ms(-2.0), -50.0, 0.0001, "discesa convertita")
+	var atmo_v := AtmosphereModelScript.new()
+	var dkm := atmo_v.world_y_to_altitude_km(500.0 + 3.0) - atmo_v.world_y_to_altitude_km(500.0)
+	_approx(PC.vertical_speed_ms(3.0), dkm * 1000.0, 0.0001, "vario uguale alla variazione dell'altimetro in 1 s")
 	_approx(I.normalized_vario(NAN), 0.0, 0.0001, "variometro NaN")
 	_approx(I.normalized_vario(INF), 0.0, 0.0001, "variometro INF")
 	_check(I.is_in_optimal_climb(8.0, 0.0) and I.is_in_optimal_climb(15.0, 19.4), "fascia ottimale +8..+15")
@@ -2666,9 +2673,13 @@ func _test_hud_phase1_layout() -> void:
 	_check(hint.get_combined_minimum_size().x <= hint.offset_right - hint.offset_left, "riga di aiuto dentro la sua area (%.0f px)" % hint.get_combined_minimum_size().x)
 	# Strumenti alimentati dalla telemetria reale.
 	var player := _scene.get_node_or_null("Player")
+	var saved_vel: Vector3 = player.get("velocity")
+	player.set("velocity", Vector3(4.0, 2.0, -1.0))
 	player.call("_emit_telemetry")
+	player.set("velocity", saved_vel)
 	var dash: Variant = hud.get("cockpit_dashboard")
 	var tele: Dictionary = player.get("last_telemetry")
+	_approx(float(tele["vertical_speed"]), 50.0, 0.0001, "telemetria: vario in m/s di quota reale")
 	hud.call("on_telemetry", tele)
 	_approx(float(dash.vertical_speed), float(tele["vertical_speed"]), 0.0001, "variometro dalla telemetria")
 	_approx(float(dash.alt_km), float(tele["alt_km"]), 0.0001, "altimetro dalla telemetria")
@@ -2963,9 +2974,9 @@ func _test_dashboard_vsi_and_stall() -> void:
 	var D := CockpitDashboardScript
 	var sweep := deg_to_rad(150.0)
 	_approx(D.vsi_needle_angle(0.0), PI, 0.0001, "variometro: zero a ore 9")
-	_approx(D.vsi_needle_angle(15.0), PI + sweep, 0.0001, "variometro: +15 m/s a fondo scala")
-	_approx(D.vsi_needle_angle(-15.0), PI - sweep, 0.0001, "variometro: -15 m/s a fondo scala")
-	_approx(D.vsi_needle_angle(100.0), D.vsi_needle_angle(15.0), 0.0001, "variometro limitato")
+	_approx(D.vsi_needle_angle(375.0), PI + sweep, 0.0001, "variometro: +375 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(-375.0), PI - sweep, 0.0001, "variometro: -375 m/s a fondo scala")
+	_approx(D.vsi_needle_angle(2000.0), D.vsi_needle_angle(375.0), 0.0001, "variometro limitato")
 	for bad: float in [NAN, INF, -INF]:
 		var a: float = D.vsi_needle_angle(bad)
 		_check(is_finite(a) and a >= PI - sweep - 0.0001 and a <= PI + sweep + 0.0001, "variometro con %s nel settore" % str(bad))

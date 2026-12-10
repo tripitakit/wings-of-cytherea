@@ -1,14 +1,15 @@
 class_name FlightInstruments
 extends Control
 ## Strumento di volo in ottone (200x160 px): orizzonte artificiale con fascia di cabrata
-## ottimale (+8..+15 gradi), variometro (+-15 m/s) e barra dell'angolo d'attacco con la
+## ottimale (+8..+15 gradi), variometro (+-375 m/s di quota reale) e barra dell'angolo d'attacco con la
 ## soglia di stallo (19.5 gradi).
 
 const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)
 const OPTIMAL_CLIMB_MIN_DEG: float = 8.0
 const OPTIMAL_CLIMB_MAX_DEG: float = 15.0
 const STALL_AOA_DEG: float = 19.5
-const VARIO_RANGE_MS: float = 15.0
+## Fondo scala in m/s di quota reale (15 m/s di mondo x 25).
+const VARIO_RANGE_MS: float = 375.0
 const AOA_SCALE_DEG: float = 25.0
 const HORIZON_RADIUS_PX: float = 58.0
 const PIXELS_PER_DEG: float = 1.9
