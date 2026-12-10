@@ -1,6 +1,6 @@
 # Balloon with net, tie-lines and hose — design
 
-Status: draft for approval (2026-12-10)
+Status: approved (2026-12-10)
 
 ## Intent
 The safety balloon today is a plain orange sphere, a brass ring and four straight iron cables
