@@ -3000,6 +3000,15 @@ func _test_dashboard_vsi_and_stall() -> void:
 	_check(dash.stall_alarm(), "stallo alla soglia 19.5 gradi")
 	dash.update_from_telemetry({"aoa_deg": 5.0, "is_stalled_aoa": true})
 	_check(dash.stall_alarm(), "stallo segnalato dalla fisica")
+	# Appeso al pallone (ali retratte) lo stallo aerodinamico non ha senso: nessun avviso.
+	dash.update_from_telemetry({"aoa_deg": -65.0, "is_stalled_aoa": true, "balloon_active": true})
+	_check(not dash.stall_alarm(), "col pallone niente allarme di stallo")
+	_check(not str(dash.aoa_segment_text(0.0)).contains("STALL"), "col pallone niente scritta STALL")
+	var P := PlayerControllerScript
+	_check(not P.telemetry_stall(true, true, true), "telemetria: stallo nascosto col pallone")
+	_check(P.telemetry_stall(true, true, false), "telemetria: stallo in volo senza pallone")
+	_check(not P.telemetry_stall(true, false, false), "telemetria: niente stallo fuori dal volo")
+	dash.update_from_telemetry({"aoa_deg": 5.0, "is_stalled_aoa": true})
 	var seg: Array = dash.info_line_segments()[1][0]
 	_check(seg[1] == D.ALERT_RED, "AoA rosso in stallo")
 	var texts := {}

@@ -633,6 +633,12 @@ func on_pad_exited(station: Node3D, body: Node3D) -> void:
 
 # --- Telemetria -----------------------------------------------------------------
 
+## Stallo da mostrare: solo in volo e senza pallone (appeso al pallone, ali retratte, lo stallo
+## aerodinamico non conta: step_attitude lo ignora gia').
+static func telemetry_stall(physics_stall: bool, flying: bool, balloon: bool) -> bool:
+	return physics_stall and flying and not balloon
+
+
 ## Velocita' verticale in m/s di quota reale. La scala verticale del mondo e' compressa
 ## (WORLD_Y_PER_KM m di mondo per km), quindi 1 m/s di mondo vale 1000/WORLD_Y_PER_KM m/s di quota:
 ## cosi' il variometro torna con la variazione dell'altimetro.
@@ -657,7 +663,7 @@ func _emit_telemetry() -> void:
 		"balloon_active": balloon_active,
 		"stalled": bool(last_flight.get("is_stalled_rarefaction", false)),
 		"aoa_deg": float(last_flight.get("aoa_deg", 0.0)) if state == FlightState.FLYING else 0.0,
-		"is_stalled_aoa": bool(last_flight.get("is_stalled_aoa", false)) and state == FlightState.FLYING,
+		"is_stalled_aoa": telemetry_stall(bool(last_flight.get("is_stalled_aoa", false)), state == FlightState.FLYING, balloon_active),
 		"lift_force": float(last_flight.get("lift_force", 0.0)),
 		"thrust_force": float(last_flight.get("thrust_force", 0.0)),
 		"thrust_mult": physics.thrust_power_multiplier,

@@ -176,6 +176,8 @@ static func stall_text_visible(time_s: float) -> bool:
 
 
 func stall_alarm() -> bool:
+	if balloon_active:
+		return false
 	return is_stalled_aoa or absf(aoa_deg) >= FlightInstrumentsScript.STALL_AOA_DEG
 
 
