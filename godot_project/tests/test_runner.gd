@@ -1832,7 +1832,7 @@ func _test_scene_weather_audio_radar() -> void:
 		var bounds := radar.get_viewport_rect()
 		_check(_rect_inside(radar.get_global_rect(), bounds), "radar dentro il viewport reale")
 		_check(_rect_inside(radar.get_global_rect(), (radar.get_parent() as Control).get_global_rect()), "radar dentro il pannello")
-		_check(radar.get_global_rect().size.x > 229.0, "radar ingrandito (%.0f px)" % radar.get_global_rect().size.x)
+		_check(radar.get_global_rect().size.x > 215.0, "radar ingrandito (%.0f px)" % radar.get_global_rect().size.x)
 		var panel := radar.get_parent() as Control
 		for vp in [Vector2(1600.0, 900.0), Vector2(1920.0, 1080.0)]:
 			var pr := _anchored_rect(panel, vp)
@@ -2665,7 +2665,7 @@ func _test_hud_phase1_layout() -> void:
 			for i in range(names.size()):
 				for j in range(i + 1, names.size()):
 					_check(not (rects[names[i]] as Rect2).intersects(rects[names[j]]), "%s e %s separati a %s" % [names[i], names[j], vp])
-		_check((rects.get("InstrumentPanel", Rect2()) as Rect2).size.is_equal_approx(Vector2(376.0, vp.y - 16.0)), "pannello 376 x tutta altezza a %s" % vp)
+		_check((rects.get("InstrumentPanel", Rect2()) as Rect2).size.is_equal_approx(Vector2(248.0, vp.y - 16.0)), "pannello 248 x tutta altezza a %s" % vp)
 	for gone in ["TelemetryPanel", "BarsPanel", "FlightInstruments"]:
 		_check(root_ctrl.get_node_or_null(gone) == null, "niente %s separato" % gone)
 	var hint := root_ctrl.get_node_or_null("HintLabel") as Label
@@ -2902,7 +2902,9 @@ func _test_audio_engine_alarm() -> void:
 
 func _test_cockpit_dashboard_unit() -> void:
 	var D := CockpitDashboardScript
-	_check(D.DASHBOARD_SIZE == Vector2(376.0, 600.0), "cruscotto 376x600")
+	_check(D.DASHBOARD_SIZE == Vector2(248.0, 492.0), "cruscotto 248x492")
+	_check(InstrumentPanelScript.PANEL_WIDTH == D.DASHBOARD_SIZE.x, "pannello largo quanto il cruscotto")
+	_check(D.PANEL_BG.a <= 0.5, "sfondo del pannello traslucido (alpha %.2f)" % D.PANEL_BG.a)
 	_approx(D.altitude_to_ratio(40.0), 0.0, 0.0001, "40 km in fondo alla scala")
 	_approx(D.altitude_to_ratio(70.0), 1.0, 0.0001, "70 km in cima alla scala")
 	_approx(D.altitude_to_ratio(55.0), 0.5, 0.0001, "55 km a meta'")
@@ -2955,18 +2957,18 @@ func _test_instrument_panel_unit() -> void:
 	_check(panel.get("dashboard") == dash and panel.get("radar") == radar, "riferimenti dashboard e radar")
 	_check(panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and dash.mouse_filter == Control.MOUSE_FILTER_IGNORE
 		and radar.mouse_filter == Control.MOUSE_FILTER_IGNORE, "pannello trasparente al mouse")
-	_check(radar.scale.is_equal_approx(Vector2(1.28, 1.28)), "radar ingrandito x1.28")
+	_check(radar.scale.is_equal_approx(Vector2(1.2, 1.2)), "radar ingrandito x1.2")
 	_check(dash.position == Vector2.ZERO and dash.size == CockpitDashboardScript.DASHBOARD_SIZE, "cruscotto in alto")
-	_check(P.radar_position(Vector2(376.0, 884.0)).is_equal_approx(Vector2(72.8, 637.6)), "radar in basso al centro (%s)" % P.radar_position(Vector2(376.0, 884.0)))
+	_check(P.radar_position(Vector2(248.0, 884.0)).is_equal_approx(Vector2(16.0, 652.0)), "radar in basso al centro (%s)" % P.radar_position(Vector2(248.0, 884.0)))
 	var side := RadarMinimapScript.RADAR_SIZE * P.RADAR_SCALE
 	for h: float in [884.0, 1064.0]:
-		var rr := Rect2(P.radar_position(Vector2(376.0, h)), side)
-		_check(Rect2(0.0, 0.0, 376.0, h).encloses(rr), "radar dentro il pannello alto %.0f" % h)
+		var rr := Rect2(P.radar_position(Vector2(248.0, h)), side)
+		_check(Rect2(0.0, 0.0, 248.0, h).encloses(rr), "radar dentro il pannello alto %.0f" % h)
 		_check(not rr.intersects(Rect2(Vector2.ZERO, CockpitDashboardScript.DASHBOARD_SIZE)), "radar sotto il cruscotto (alto %.0f)" % h)
-		_approx(rr.get_center().x, 188.0, 0.001, "radar centrato in orizzontale")
-	panel.size = Vector2(376.0, 1064.0)
+		_approx(rr.get_center().x, 124.0, 0.001, "radar centrato in orizzontale")
+	panel.size = Vector2(248.0, 1064.0)
 	panel.notification(Control.NOTIFICATION_RESIZED)
-	_check(radar.position.is_equal_approx(P.radar_position(Vector2(376.0, 1064.0))), "radar riposizionato al ridimensionamento")
+	_check(radar.position.is_equal_approx(P.radar_position(Vector2(248.0, 1064.0))), "radar riposizionato al ridimensionamento")
 	panel.free()
 
 
@@ -2995,7 +2997,7 @@ func _test_dashboard_vsi_and_stall() -> void:
 	_check(dash.stall_alarm(), "stallo alla soglia 19.5 gradi")
 	dash.update_from_telemetry({"aoa_deg": 5.0, "is_stalled_aoa": true})
 	_check(dash.stall_alarm(), "stallo segnalato dalla fisica")
-	var seg: Array = dash.info_line_segments()[0][2]
+	var seg: Array = dash.info_line_segments()[1][0]
 	_check(seg[1] == D.ALERT_RED, "AoA rosso in stallo")
 	var texts := {}
 	for t: float in [0.0, 0.1, 0.3, 0.6]:
@@ -5528,12 +5530,12 @@ func _test_flight_gauges_integrated() -> void:
 	_check(ids == ["attitude", "altitude", "airspeed", "vertical", "thrust", "temp"], "6 quadranti grandi in ordine")
 	_check(labels == ["ATTITUDE", "ALT km", "AIR m/s", "VERT m/s", "THRUST %", "TEMP °C"], "etichette dei quadranti")
 	_check(kinds == ["horizon", "arc", "arc", "vsi", "arc", "arc"], "tipi dei quadranti")
-	var centers := [Vector2(98, 72), Vector2(278, 72), Vector2(98, 212), Vector2(278, 212), Vector2(98, 352), Vector2(278, 352)]
+	var centers := [Vector2(62, 50), Vector2(186, 50), Vector2(62, 148), Vector2(186, 148), Vector2(62, 246), Vector2(186, 246)]
 	var panel := Rect2(Vector2.ZERO, D.DASHBOARD_SIZE)
 	var rects: Array[Rect2] = []
 	for i in range(6):
 		var sp: Dictionary = specs[i]
-		_check(sp["center"] == centers[i] and float(sp["radius"]) == 52.0, "%s: centro e raggio" % sp["id"])
+		_check(sp["center"] == centers[i] and float(sp["radius"]) == 36.0, "%s: centro e raggio" % sp["id"])
 		var c: Vector2 = sp["center"]
 		var outer := float(sp["radius"]) + 3.0
 		var r := Rect2(c - Vector2(outer, outer), Vector2(outer * 2.0, c.y + float(sp["radius"]) + 20.0 - (c.y - outer)))
@@ -5553,9 +5555,19 @@ func _test_flight_gauges_integrated() -> void:
 	_check((alt["zones"] as Array).size() == D.ZONE_BANDS.size(), "fasce di quota sul quadrante")
 	_approx(float((alt["zones"] as Array)[0][1]), D.altitude_to_ratio(float(D.ZONE_BANDS[0]["max_km"])), 0.0001, "prima fascia fino a 44 km")
 	var lines: Array = dash.info_line_segments()
-	_check(lines.size() == 2, "due righe di testo")
-	_check(lines[0] == [["WIND 70 m/s", D.TEXT], ["ACID 40%", D.ACID_YELLOW], ["AoA 12°", D.TEXT]], "riga vento/acido/AoA (%s)" % str(lines[0]))
-	_check(lines[1] == [["P 0.80 bar", D.TEXT], ["WINGS 42%", D.AMBER], ["ENGINE 100%", D.OK_GREEN]], "riga pressione/ali/motore (%s)" % str(lines[1]))
+	_check(lines.size() == 3, "tre righe di testo")
+	_check(lines[0] == [["WIND 70 m/s", D.TEXT], ["ACID 40%", D.ACID_YELLOW]], "riga vento/acido (%s)" % str(lines[0]))
+	_check(lines[1] == [["AoA 12°", D.TEXT], ["P 0.80 bar", D.TEXT]], "riga AoA/pressione (%s)" % str(lines[1]))
+	_check(lines[2] == [["WINGS 42%", D.AMBER], ["ENGINE 100%", D.OK_GREEN]], "riga ali/motore (%s)" % str(lines[2]))
+	# I testi piu' lunghi stanno nel cruscotto stretto (font di riserva, come in gioco).
+	dash.update_from_telemetry({"aoa_deg": 25.0, "is_stalled_aoa": true, "wing_integrity": 100.0, "atmo": {"wind_speed_ms": 115.0, "acid_intensity": 1.0, "pressure_bar": 3.55}})
+	var worst: Array = dash.info_line_segments()
+	worst[1][0][0] = "AoA 25° STALL"
+	for li in range(worst.size()):
+		var w: float = D.info_line_width(worst[li])
+		_check(w <= D.DASHBOARD_SIZE.x - 16.0, "riga %d larga %.0f px <= %.0f" % [li, w, D.DASHBOARD_SIZE.x - 16.0])
+	for tw: Dictionary in dash.text_fit_report():
+		_check(float(tw["width"]) <= float(tw["room"]), "%s: %.0f px <= %.0f" % [tw["id"], float(tw["width"]), float(tw["room"])])
 	dash.update_from_telemetry({"atmo": {"acid_intensity": 0.8}})
 	_check(dash.info_line_segments()[0][1][1] == D.ALERT_RED, "ACID oltre 70% rosso")
 	dash.update_from_telemetry({"atmo": {"acid_intensity": 0.1}})

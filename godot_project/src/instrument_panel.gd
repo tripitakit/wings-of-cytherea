@@ -7,8 +7,8 @@ extends Control
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const RadarMinimapScript := preload("res://src/radar_minimap.gd")
 
-const PANEL_WIDTH: float = 376.0
-const RADAR_SCALE: float = 1.28
+const PANEL_WIDTH: float = 248.0
+const RADAR_SCALE: float = 1.2
 const RADAR_BOTTOM_MARGIN: float = 16.0
 
 var dashboard: CockpitDashboardScript

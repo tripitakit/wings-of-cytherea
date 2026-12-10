@@ -591,7 +591,7 @@ func _build() -> void:
 	instrument_panel = InstrumentPanelScript.new()
 	instrument_panel.name = "InstrumentPanel"
 	_root.add_child(instrument_panel)
-	_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -384.0, 8.0, -8.0, -8.0)
+	_place(instrument_panel, Control.PRESET_RIGHT_WIDE, -(InstrumentPanelScript.PANEL_WIDTH + 8.0), 8.0, -8.0, -8.0)
 	cockpit_dashboard = instrument_panel.dashboard
 	radar_minimap = instrument_panel.radar
 
