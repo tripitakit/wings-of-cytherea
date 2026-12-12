@@ -19,12 +19,14 @@ const LEAP_BOOST_M: float = 0.45              # slancio verticale visivo del sal
 ## Posa in piedi (respiro escluso).
 const STANDING_LEG_BEND: float = 0.05
 const STANDING_LEG_SPREAD: float = 0.10
+## Caviglia piegata in piedi: la punta dello stivale (in volo distesa all'indietro) va avanti, pianta a terra.
+const STANDING_FOOT_FLEX: float = PI * 0.5
 const BREATH_AMPLITUDE_M: float = 0.025
 const BREATH_SPEED: float = 2.2
 ## Dissolvenza quando un'animazione ne interrompe un'altra a meta'.
 const BLEND_TIME_S: float = 0.12
 
-const CHANNELS: Array = ["body_pitch", "body_y_offset", "leg_bend", "leg_spread", "arm_pitch", "wing_fold", "wing_flare"]
+const CHANNELS: Array = ["body_pitch", "body_y_offset", "leg_bend", "leg_spread", "arm_pitch", "wing_fold", "wing_flare", "foot_flex"]
 
 ## Salto dal pad: carica (0..0.28), spinta (0.28..0.62), assestamento prono (0.62..1).
 ## body_y_offset: 0.75 -> 0.45 (0.75 - CROUCH_DIP_M) -> 1.20 (0.75 + LEAP_BOOST_M) -> 0.
@@ -36,6 +38,7 @@ const LAUNCH_KEYS: Dictionary = {
 	"arm_pitch": [[0.0, 0.0], [0.28, -0.7], [0.55, 1.0], [0.78, 0.3], [1.0, 0.0]],
 	"wing_fold": [[0.0, 1.0], [0.28, 0.65], [0.5, 0.05], [0.62, 0.05], [1.0, 0.0]],
 	"wing_flare": [[0.0, 0.0], [1.0, 0.0]],
+	"foot_flex": [[0.0, 1.5707963267948966], [0.28, 1.5707963267948966], [0.5, 0.3], [1.0, 0.0]],
 }
 
 ## Atterraggio: richiamata/flare (0..0.42), impatto e ammortizzazione (0.42..0.72),
@@ -48,6 +51,7 @@ const LANDING_KEYS: Dictionary = {
 	"arm_pitch": [[0.0, 0.0], [0.42, 0.4], [0.58, 0.9], [0.72, 0.6], [1.0, 0.0]],
 	"wing_fold": [[0.0, 0.0], [0.42, 0.1], [0.72, 0.8], [1.0, 1.0]],
 	"wing_flare": [[0.0, 0.0], [0.3, 0.85], [0.42, 0.8], [0.72, 0.0], [1.0, 0.0]],
+	"foot_flex": [[0.0, 0.0], [0.42, 0.6], [0.58, 1.5707963267948966], [1.0, 1.5707963267948966]],
 }
 
 var pose: int = Pose.STANDING
@@ -132,6 +136,7 @@ static func evaluate_pose(pose_value: int, p: float, t_idle: float = 0.0) -> Dic
 			out["arm_pitch"] = 0.0
 			out["wing_fold"] = 1.0
 			out["wing_flare"] = 0.0
+			out["foot_flex"] = STANDING_FOOT_FLEX
 	# Contro-rotazione del casco: la visiera argentata guarda sempre avanti (-Z).
 	out["helmet_pitch"] = -float(out["body_pitch"])
 	return out

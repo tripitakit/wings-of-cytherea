@@ -51,6 +51,8 @@ var _body_shape: CollisionShape3D
 var _wing_shape: CollisionShape3D
 var _rig: Node3D
 var _helmet: Node3D
+## Caviglie del modello: in sosta il piede si piega e poggia la pianta sul pad.
+var _ankles: Array = []
 var _wings: Array = []
 var _phase: float = 0.0
 ## Trasformate di volo (aperte) dei segmenti d'ala, ripristinate dopo la sosta.
@@ -93,6 +95,7 @@ func setup(rec: Dictionary) -> void:
 		model._engine_light.free()
 		model._engine_light = null
 	_helmet = model._helmet_root
+	_ankles = model._ankle_pivots
 	_wings = [model.wing_left, model.wing_right]
 	_engine_mat = model._engine_material
 	_reduce_segments(_rig)
@@ -501,6 +504,8 @@ func _set_pose_k(k: float) -> void:
 	_rig.position = Vector3(0.0, PilotAnimatorScript.STANDING_BODY_Y * k, 0.0)
 	if _helmet != null:
 		_helmet.rotation = Vector3(-PI * 0.5 * k, 0.0, 0.0)
+	for ankle in _ankles:
+		(ankle as Node3D).rotation = Vector3(PilotAnimatorScript.STANDING_FOOT_FLEX * k, 0.0, 0.0)
 	for wing in _wings:
 		if wing == null:
 			continue

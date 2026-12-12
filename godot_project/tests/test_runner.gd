@@ -141,6 +141,8 @@ func _initialize() -> void:
 	_run("collision_rebound", _test_collision_rebound)
 	_run("primary_feathers_orientation", _test_primary_feathers_unit)
 	_run("mesh_loft", _test_mesh_loft)
+	_run("npc_standing_boots_flat", _test_npc_standing_boots_flat)
+	_run("human_proportions", _test_human_proportions)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -2006,7 +2008,7 @@ func _test_steampunk_habitats() -> void:
 
 # --- Postura eretta e animazioni di salto / atterraggio -------------------------
 
-const POSE_CHANNELS: Array = ["body_pitch", "body_y_offset", "helmet_pitch", "leg_bend", "leg_spread", "arm_pitch", "wing_fold", "wing_flare"]
+const POSE_CHANNELS: Array = ["body_pitch", "body_y_offset", "helmet_pitch", "leg_bend", "leg_spread", "arm_pitch", "wing_fold", "wing_flare", "foot_flex"]
 
 
 func _pose_finite(pose: Dictionary) -> bool:
@@ -2038,6 +2040,7 @@ func _test_pilot_animator_poses() -> void:
 	_approx(std["leg_spread"], 0.10, 0.0001, "STANDING leggera divaricazione")
 	_approx(std["wing_fold"], 1.0, 0.0001, "STANDING ali ripiegate")
 	_approx(std["wing_flare"], 0.0, 0.0001, "STANDING niente flare")
+	_approx(float(std.get("foot_flex", -1.0)), PI * 0.5, 0.0001, "STANDING piede piegato a 90 gradi (pianta a terra)")
 	# Respiro: oscillazione di +-0.025 m attorno a 0.75.
 	var breath := A.evaluate_pose(A.Pose.STANDING, 1.0, PI / (2.0 * 2.2))
 	_approx(breath["body_y_offset"], A.STANDING_BODY_Y + 0.025, 0.0001, "respiro al picco")
@@ -2152,6 +2155,7 @@ func _test_pilot_animator_edge_cases() -> void:
 	var mid_landing := A.evaluate_pose(A.Pose.LANDING, 0.25 / A.LANDING_DURATION_S)
 	_approx(float(first["body_pitch"]), float(mid_landing["body_pitch"]), 0.0001, "nessuno scatto all'interruzione (busto)")
 	_approx(float(first["helmet_pitch"]), -float(first["body_pitch"]), 0.0001, "visiera coerente in dissolvenza")
+	_approx(float(first.get("foot_flex", -1.0)), float(mid_landing.get("foot_flex", -2.0)), 0.0001, "nessuno scatto all'interruzione (piedi)")
 	var finite_all := true
 	for i in range(10):
 		finite_all = finite_all and _pose_finite(an.step(0.1))
@@ -2168,6 +2172,50 @@ func _test_pilot_animator_edge_cases() -> void:
 
 func _rig_node(player: Node, node_name: String) -> Node3D:
 	return player.find_child(node_name, true, false) as Node3D
+
+
+## Piede in piano: la punta (+Z locale della caviglia) e' orizzontale e guarda avanti (fwd).
+func _check_foot_flat(ankle_basis: Basis, fwd: Vector3, label: String) -> void:
+	var toe := (ankle_basis * Vector3.BACK).normalized()
+	_check(absf(toe.y) < 0.15, "%s: piede in piano (punta y %.2f)" % [label, toe.y])
+	_check(toe.dot(fwd.normalized()) > 0.8, "%s: punta del piede in avanti (%.2f)" % [label, toe.dot(fwd.normalized())])
+
+
+## Trasformazione di node relativa a un suo antenato (senza albero di scena).
+func _xf_rel(node: Node3D, ancestor: Node) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var n: Node = node
+	while n != null and n != ancestor:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf
+
+
+func _test_npc_standing_boots_flat() -> void:
+	for kind in [AviatorModelScript.KIND_STEAMPUNK, AviatorModelScript.KIND_HITECH]:
+		var npc: Node3D = AviatorNpcScript.new()
+		npc.call("setup", {"index": 2, "group": "x", "kind": kind, "palette_index": 2, "speed": 20.0})
+		npc.call("apply_state", Vector3(0, 300, 0), Vector3.ZERO, 0.0, 0.1, true, Vector3.FORWARD)
+		for ankle_name in ["AnkleLeft", "AnkleRight"]:
+			var ankle := npc.find_child(ankle_name, true, false) as Node3D
+			if ankle == null:
+				_check(false, "NPC %s: %s presente" % [kind, ankle_name])
+				continue
+			var xf := npc.transform * _xf_rel(ankle, npc)
+			_check_foot_flat(xf.basis, -npc.transform.basis.z, "NPC %s in sosta: %s" % [kind, ankle_name])
+		npc.free()
+
+
+func _test_human_proportions() -> void:
+	var A := AviatorModelScript
+	var sole_z: float = A.HIP_Z + A.THIGH_LENGTH + A.SHIN_LENGTH + A.ANKLE_HEIGHT
+	_approx(sole_z, 2.13, 0.02, "suola in piedi alla stessa quota di oggi")
+	var height := sole_z - (-1.05 - 0.36)
+	var leg := sole_z - A.HIP_Z
+	_check(leg / height >= 0.47 and leg / height <= 0.55, "gambe circa meta' dell'altezza (%.2f)" % (leg / height))
+	_approx(A.SHOULDER_Z, -0.60, 0.0001, "spalle sotto il casco")
+	_approx(A.ENGINE_Z, -0.05, 0.0001, "motore sulla schiena, non sui fianchi")
 
 
 func _check_standing_rig(player: Node, label: String) -> void:
@@ -2197,9 +2245,10 @@ func _check_standing_rig(player: Node, label: String) -> void:
 			if ankle == null:
 				_check(false, "%s: %s presente" % [label, ankle_name])
 				continue
-			var sole := ankle.global_transform * Vector3(0.0, -0.02, 0.35)
+			var sole := ankle.global_transform * Vector3(0.0, AviatorModelScript.ANKLE_HEIGHT, 0.15)
 			var gap := sole.y - surface_y
-			_check(gap > -0.08 and gap < 0.3, "%s: suola %s sul pad (gap %.2f m)" % [label, ankle_name, gap])
+			_check(gap > -0.08 and gap < 0.15, "%s: suola %s sul pad (gap %.2f m)" % [label, ankle_name, gap])
+			_check_foot_flat(ankle.global_transform.basis, -(player as Node3D).global_transform.basis.z, "%s: %s" % [label, ankle_name])
 		# La testa sta sopra gli stivali.
 		_check(helmet.global_position.y > surface_y + 2.0, "%s: casco in alto (pilota eretto)" % label)
 
@@ -3181,7 +3230,7 @@ func _test_impact_shake_flash_unit() -> void:
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
 const SNAPSHOT_MESH_COUNT: int = 130
-const SNAPSHOT_GEO: float = 470.711
+const SNAPSHOT_GEO: float = 472.716
 const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 

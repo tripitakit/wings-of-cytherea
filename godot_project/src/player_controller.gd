@@ -989,6 +989,7 @@ func _apply_pose(pose: Dictionary) -> void:
 	var leg_bend := _finite(pose.get("leg_bend", 0.0))
 	var leg_spread := _finite(pose.get("leg_spread", 0.0))
 	var arm_pitch := _finite(pose.get("arm_pitch", 0.0))
+	var foot_flex := _finite(pose.get("foot_flex", 0.0))
 	# Piega effettiva: animator (pad/atterraggio) oppure ritrazione col pallone aperto.
 	var anim_fold := clampf(_finite(pose.get("wing_fold", 0.0)), 0.0, 1.0)
 	var fold := maxf(anim_fold, clampf(_balloon_retract, 0.0, 1.0))
@@ -1001,13 +1002,13 @@ func _apply_pose(pose: Dictionary) -> void:
 	for arm in _arm_pivots:
 		var side: float = signf((arm as Node3D).position.x)
 		(arm as Node3D).rotation = Vector3(arm_pitch, side * absf(arm_pitch) * 0.35, 0.0)
-	# Gambe: anca in avanti, ginocchio indietro (doppio), caviglia compensa: stivale in piano.
+	# Gambe: anca in avanti, ginocchio indietro (doppio), caviglia compensa; foot_flex appoggia la pianta in piedi.
 	for i in range(_leg_pivots.size()):
 		var hip := _leg_pivots[i] as Node3D
 		var side: float = signf(hip.position.x)
 		hip.rotation = Vector3(leg_bend, side * leg_spread, 0.0)
 		(_knee_pivots[i] as Node3D).rotation = Vector3(-2.0 * leg_bend, 0.0, 0.0)
-		(_ankle_pivots[i] as Node3D).rotation = Vector3(leg_bend, 0.0, 0.0)
+		(_ankle_pivots[i] as Node3D).rotation = Vector3(leg_bend + foot_flex, 0.0, 0.0)
 	_apply_wing_pose(_wing_left, _wing_flight_left, fold, flare)
 	_apply_wing_pose(_wing_right, _wing_flight_right, fold, flare)
 

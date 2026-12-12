@@ -46,7 +46,7 @@ func _initialize() -> void:
 			var model = AviatorModelScript.new(kind, palette)
 			model.build(rig)
 			_pose(model, rig, pose_def)
-			var target := Vector3(0.0, 1.5 if pose_def[1] == PilotAnimatorScript.Pose.STANDING else 0.0, 0.3)
+			var target := Vector3(0.0, 0.4 if pose_def[1] == PilotAnimatorScript.Pose.STANDING else 0.0, 0.3)
 			for view: Array in VIEWS:
 				var dir := (view[1] as Vector3).normalized()
 				cam.look_at_from_position(target - dir * float(view[2]), target, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)

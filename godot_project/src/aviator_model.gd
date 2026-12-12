@@ -23,10 +23,15 @@ const VISOR_SILVER: Color = Color(0.86, 0.90, 0.95)
 ## Modulo motore flatpack: larghezza (X), altezza (Y), lunghezza (Z).
 const FLATPACK_SIZE: Vector3 = Vector3(0.78, 0.24, 0.95)
 ## Gambe: anca -> ginocchio -> caviglia (lungo +Z nel riferimento prono del corpo).
-const HIP_Z: float = 0.82
-const THIGH_LENGTH: float = 0.56
-const SHIN_LENGTH: float = 0.4
-const SHOULDER_Z: float = -0.42
+## Proporzioni umane: dall'anca alla suola circa meta' dell'altezza in piedi (3,5 m).
+const HIP_Z: float = 0.30
+const THIGH_LENGTH: float = 0.82
+const SHIN_LENGTH: float = 0.87
+## Centro della caviglia sopra la suola piatta. Stivale: punta verso +Z, suola verso +Y locali.
+const ANKLE_HEIGHT: float = 0.14
+const SHOULDER_Z: float = -0.60
+## Motori sulla schiena, tra le scapole e la vita.
+const ENGINE_Z: float = -0.05
 
 ## Palette NPC d'alta quota: tuta chiara e liscia, un accento vivo (cyan, ambra, magenta, lime, cobalto, oro bianco).
 const HITECH_PALETTES: Array = [
@@ -208,7 +213,7 @@ func _build_leg(suit_root: Node3D, side: float, suit_mat: Material, brass: Mater
 	suit_root.add_child(hip)
 	var thigh := CapsuleMesh.new()
 	thigh.radius = 0.16
-	thigh.height = 0.66
+	thigh.height = THIGH_LENGTH + 0.1
 	_add_mesh(hip, thigh, suit_mat, Vector3(0.0, 0.0, THIGH_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
 	var knee := Node3D.new()
 	knee.name = "Knee" + suffix
@@ -217,7 +222,7 @@ func _build_leg(suit_root: Node3D, side: float, suit_mat: Material, brass: Mater
 	_add_mesh(knee, _sphere(0.15), _copper_mat(), Vector3.ZERO)
 	var shin := CapsuleMesh.new()
 	shin.radius = 0.14
-	shin.height = 0.52
+	shin.height = SHIN_LENGTH + 0.12
 	_add_mesh(knee, shin, suit_mat, Vector3(0.0, 0.0, SHIN_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
 	var ankle := Node3D.new()
 	ankle.name = "Ankle" + suffix
@@ -349,7 +354,7 @@ func _build_wing(side: float) -> Node3D:
 func _build_flatpack_engine() -> void:
 	var engine := Node3D.new()
 	engine.name = "FlatpackEngine"
-	engine.position = Vector3(0.0, 0.42 + FLATPACK_SIZE.y * 0.5 - 0.1, 0.35)
+	engine.position = Vector3(0.0, 0.42 + FLATPACK_SIZE.y * 0.5 - 0.1, ENGINE_Z)
 	_body_pivot.add_child(engine)
 	var body := _add_mesh(engine, _box(FLATPACK_SIZE), _iron_mat(), Vector3.ZERO)
 	body.name = "FlatpackBody"
@@ -446,7 +451,7 @@ func _build_limb_leg_hitech(suit_root: Node3D, side: float, suit_mat: Material, 
 	suit_root.add_child(hip)
 	var thigh := CapsuleMesh.new()
 	thigh.radius = 0.15
-	thigh.height = 0.66
+	thigh.height = THIGH_LENGTH + 0.1
 	_add_mesh(hip, thigh, suit_mat, Vector3(0.0, 0.0, THIGH_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
 	var knee := Node3D.new()
 	knee.name = "Knee" + suffix
@@ -455,7 +460,7 @@ func _build_limb_leg_hitech(suit_root: Node3D, side: float, suit_mat: Material, 
 	_add_mesh(knee, _sphere(0.13), graphite, Vector3.ZERO)
 	var shin := CapsuleMesh.new()
 	shin.radius = 0.13
-	shin.height = 0.52
+	shin.height = SHIN_LENGTH + 0.12
 	_add_mesh(knee, shin, suit_mat, Vector3(0.0, 0.0, SHIN_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
 	var ankle := Node3D.new()
 	ankle.name = "Ankle" + suffix
@@ -559,7 +564,7 @@ func _build_wing_hitech(side: float) -> Node3D:
 func _build_engine_hitech() -> void:
 	var engine := Node3D.new()
 	engine.name = "FlatpackEngine"
-	engine.position = Vector3(0.0, 0.42, 0.35)
+	engine.position = Vector3(0.0, 0.42, ENGINE_Z)
 	_body_pivot.add_child(engine)
 	var pod := CapsuleMesh.new()
 	pod.radius = 0.2

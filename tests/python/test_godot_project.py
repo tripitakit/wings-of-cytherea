@@ -1533,7 +1533,7 @@ def test_steampunk_habitat_source():
 # --------------------------------------------------------------------------------
 
 POSE_KEYS = ("body_pitch", "body_y_offset", "helmet_pitch", "leg_bend", "leg_spread",
-             "arm_pitch", "wing_fold", "wing_flare")
+             "arm_pitch", "wing_fold", "wing_flare", "foot_flex")
 POSE_STANDING, POSE_LAUNCHING, POSE_FLYING, POSE_LANDING = 0, 1, 2, 3
 
 
@@ -1552,6 +1552,7 @@ def anim():
     text = read("src/pilot_animator.gd")
     c = gd_constants("src/pilot_animator.gd")
     c["STANDING_BODY_PITCH"] = math.pi * 0.5
+    c["STANDING_FOOT_FLEX"] = math.pi * 0.5
     c["launch"] = _gd_key_table(text, "LAUNCH_KEYS")
     c["landing"] = _gd_key_table(text, "LANDING_KEYS")
     return c
@@ -1588,6 +1589,7 @@ def evaluate_pose(c, pose, p, t_idle=0.0):
             "body_y_offset": c["STANDING_BODY_Y"] + math.sin(t_idle * c["BREATH_SPEED"]) * c["BREATH_AMPLITUDE_M"],
             "leg_bend": c["STANDING_LEG_BEND"], "leg_spread": c["STANDING_LEG_SPREAD"],
             "arm_pitch": 0.0, "wing_fold": 1.0, "wing_flare": 0.0,
+            "foot_flex": c["STANDING_FOOT_FLEX"],
         })
     out["helmet_pitch"] = -out["body_pitch"]
     return out
@@ -1603,6 +1605,7 @@ def test_pilot_animator_source():
     assert re.search(r"enum\s+Pose\s*\{\s*STANDING\s*,\s*LAUNCHING\s*,\s*FLYING\s*,\s*LANDING\s*\}", text)
     for needle in ("const LAUNCH_DURATION_S: float = 0.65", "const LANDING_DURATION_S: float = 0.60",
                    "const STANDING_BODY_PITCH: float = PI * 0.5", "const STANDING_BODY_Y: float = 0.75",
+                   "const STANDING_FOOT_FLEX: float = PI * 0.5",
                    "const CROUCH_DIP_M: float = 0.30", "const LEAP_BOOST_M: float = 0.45",
                    "var pose: int = Pose.STANDING", "var progress: float = 1.0", "var idle_time: float = 0.0"):
         assert needle in text, needle
@@ -1629,6 +1632,7 @@ def test_standing_pose_upright(anim):
     assert s["helmet_pitch"] == pytest.approx(-math.pi / 2)
     assert s["body_y_offset"] == pytest.approx(0.75)
     assert (s["leg_bend"], s["leg_spread"], s["wing_fold"], s["wing_flare"]) == pytest.approx((0.05, 0.10, 1.0, 0.0))
+    assert s["foot_flex"] == pytest.approx(math.pi / 2)
     breath = [evaluate_pose(anim, POSE_STANDING, 1.0, t * 0.05)["body_y_offset"] for t in range(200)]
     assert min(breath) >= 0.75 - 0.0251 and max(breath) <= 0.75 + 0.0251 and max(breath) - min(breath) > 0.04
 
@@ -1637,7 +1641,9 @@ def test_standing_boots_rest_on_pad(anim):
     """Con il busto a +90 gradi il fondo dello stivale (z prono) scende a -DOCK_HEIGHT."""
     pc = gd_constants("src/aviator_model.gd")
     dock_h = gd_constants("src/habitat_station.gd")["DOCK_HEIGHT"]
-    sole_z = pc["HIP_Z"] + pc["THIGH_LENGTH"] + pc["SHIN_LENGTH"] + 0.17 + 0.18
+    sole_z = pc["HIP_Z"] + pc["THIGH_LENGTH"] + pc["SHIN_LENGTH"] + pc["ANKLE_HEIGHT"]
+    assert sole_z == pytest.approx(2.13, abs=0.02)
+    assert (pc["HIP_Z"], pc["SHOULDER_Z"], pc["ENGINE_Z"]) == pytest.approx((0.30, -0.60, -0.05))
     sole_y = anim["STANDING_BODY_Y"] - sole_z  # rotazione +90 attorno a X: z -> -y
     assert -dock_h - 0.05 <= sole_y <= -dock_h + 0.2, sole_y
 
