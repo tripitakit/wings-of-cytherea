@@ -261,6 +261,7 @@ func _process(_delta: float) -> bool:
 		_run("scene_performance_budget", _test_scene_performance_budget)
 		_run("habitat_lod_physics_and_animation", _test_habitat_lod)
 		_run("organism_lod_physics_and_animation", _test_organism_lod)
+		_run("organism_far_proxy", _test_organism_far_proxy)
 		_run("shared_materials_lights_and_detail_fade", _test_shared_materials_and_fade)
 		_run("market_habitats_in_scene", _test_market_habitats_scene)
 		_run("station_terminal_ui", _test_station_terminal_scene)
@@ -4807,6 +4808,8 @@ func _test_opaque_organisms_scene() -> void:
 	var n_harvest := 0
 	var seen_variants := {}
 	for org: Node3D in eco.get_children():
+		# Geometria a dettaglio pieno: gli organismi lontani mostrano il proxy (nodi top_level congelati).
+		org.call("_set_far_proxy", false)
 		var alpha := 0
 		for pair in _mesh_materials(org):
 			if (pair[1] as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
@@ -7021,7 +7024,11 @@ func _test_wing_damage_scene() -> void:
 
 # --- Ottimizzazione FPS: batching statico, materiali condivisi, luci e LOD ---------------
 
+## I proxy lontani degli organismi (FarBody, FarDetails) duplicano geometria che non e' mai
+## visibile insieme al dettaglio pieno: non sono carico aggiuntivo e restano fuori dal conteggio.
 func _count_render_load(node: Node, acc: Dictionary) -> void:
+	if node is MeshInstance3D and String(node.name) in ["FarBody", "FarDetails"]:
+		return
 	if node is MeshInstance3D:
 		acc["meshes"] = int(acc["meshes"]) + 1
 		var mo := (node as MeshInstance3D).material_override
@@ -7183,6 +7190,75 @@ func _test_organism_lod() -> void:
 	org.call("_process", 0.01)
 	_check(crown.collision_layer == 1, "target non valido: tutto attivo")
 	org.free()
+
+
+## Oltre ANIM_FAR_RADIUS_M l'organismo si riduce a due mesh fuse (FarBody + FarDetails): le parti
+## di dettaglio restano nell'albero ma nascoste e top_level, quindi fuori dalla propagazione delle
+## trasformazioni. Rientrando si ripristinano le trasformazioni locali esatte.
+func _test_organism_far_proxy() -> void:
+	for variant_case in [["wild_floater", "lantern"], ["harvester", "bathyscaphe"], ["harvester", "standard"]]:
+		var org := FloatingOrganismScript.new()
+		org.configure({"id": "proxy_" + str(variant_case[1]), "kind": variant_case[0], "variant": variant_case[1], "radius_m": 18.0})
+		root.add_child(org)
+		org.call("_process", 0.01)
+		var label := "%s/%s" % variant_case
+		var body := org.get_node_or_null("FarBody") as MeshInstance3D
+		var details := org.get_node_or_null("FarDetails") as MeshInstance3D
+		_check(body != null and details != null, "%s: FarBody e FarDetails costruiti" % label)
+		if body == null or details == null:
+			org.free()
+			continue
+		var dome := org.get_node("Dome") as MeshInstance3D
+		var dome_xf := dome.transform
+		var near_visible := _visible_meshes(org)
+		_check(not body.visible and not details.visible and dome.visible and not dome.top_level,
+			"%s: senza target il proxy e' spento e il dettaglio pieno" % label)
+		_check(body.get_aabb().grow(0.01).encloses(dome.get_aabb()), "%s: FarBody contiene la cupola" % label)
+		_check(details.visibility_range_end == FloatingOrganismScript.DETAIL_FADE_END_M
+			and details.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF,
+			"%s: FarDetails sfuma come i tentacoli" % label)
+		var target := _lod_target_at(org.position + Vector3(0.0, 0.0, 1500.0))
+		org.lod_target = target
+		org.call("_process", 0.01)
+		var far_visible := _visible_meshes(org)
+		_check(far_visible == 2 and body.visible and details.visible, "%s: lontano solo 2 mesh visibili (vicino %d)" % [label, near_visible])
+		_check(_propagating_nodes(org) == 2, "%s: lontano solo i 2 proxy seguono la deriva (%d)" % [label, _propagating_nodes(org)])
+		_check(dome.top_level and not dome.visible, "%s: cupola nascosta e top_level" % label)
+		for i in range(20):
+			org.call("_process", 0.1)
+			target.global_position = org.position + Vector3(0.0, 0.0, 1500.0)
+		# Isteresi: a 1050 m il proxy resta acceso.
+		target.global_position = org.position + Vector3(0.0, 0.0, 1050.0)
+		org.call("_process", 0.01)
+		_check(body.visible and dome.top_level, "%s: isteresi, a 1050 m resta il proxy" % label)
+		target.global_position = org.position + Vector3(0.0, 0.0, 900.0)
+		org.call("_process", 0.01)
+		_check(not body.visible and not details.visible and dome.visible and not dome.top_level,
+			"%s: a 900 m torna il dettaglio pieno" % label)
+		_check(dome.transform.is_equal_approx(dome_xf) and dome.global_position.is_equal_approx(org.to_global(dome_xf.origin)),
+			"%s: cupola alla posizione locale esatta dopo la deriva" % label)
+		_check(_visible_meshes(org) == near_visible, "%s: tutte le mesh di dettaglio tornano visibili" % label)
+		target.free()
+		org.free()
+
+
+func _visible_meshes(n: Node) -> int:
+	var count := 0
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).is_visible_in_tree():
+			count += 1
+	return count
+
+
+## Nodi raggiunti dalla propagazione delle trasformazioni (i rami top_level ne sono esclusi).
+func _propagating_nodes(n: Node) -> int:
+	var count := 0
+	for c in n.get_children():
+		var c3 := c as Node3D
+		if c3 != null and c3.top_level:
+			continue
+		count += 1 + _propagating_nodes(c)
+	return count
 
 
 func _test_shared_materials_and_fade() -> void:

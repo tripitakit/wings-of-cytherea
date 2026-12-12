@@ -67,6 +67,10 @@ const LIGHT_FADE_LENGTH_M: float = 120.0
 ## Tentacoli e reti sfumano nella foschia (VISIBILITY_RANGE_FADE_SELF): scafi e cupole mai.
 const DETAIL_FADE_END_M: float = 1500.0
 const DETAIL_FADE_MARGIN_M: float = 250.0
+## Oltre ANIM_FAR_RADIUS_M l'organismo si riduce a due mesh fuse (FarBody, FarDetails): le parti
+## di dettaglio restano nell'albero, nascoste e top_level, fuori dalla propagazione delle
+## trasformazioni. Si torna al dettaglio pieno sotto ANIM_FAR_RADIUS_M - FAR_PROXY_HYSTERESIS_M.
+const FAR_PROXY_HYSTERESIS_M: float = 100.0
 const LOD_NEAR: int = 0
 const LOD_MID: int = 1
 const LOD_FAR: int = 2
@@ -112,6 +116,12 @@ var _lod_level: int = LOD_NEAR
 var _physics_sleeping: bool = false
 var _anim_accum: float = 0.0
 var _flow_accum: float = 0.0
+var _far_body: MeshInstance3D
+var _far_details: MeshInstance3D
+## Figli visivi diretti sostituiti dal proxy, con la trasformazione locale da ripristinare.
+var _proxied: Array[Node3D] = []
+var _proxied_xf: Array[Transform3D] = []
+var _far_proxy_on: bool = false
 ## Materiali condivisi tra tutti gli organismi (stessi parametri -> stessa istanza).
 static var _material_cache: Dictionary = {}
 
@@ -165,6 +175,8 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 	_lod_level = _compute_lod_level()
+	# Prima della deriva: i corpi fisici tornano al loro posto prima di _sync_physics_bodies.
+	_set_far_proxy(_wants_far_proxy())
 	_update_motion(delta)
 	if _lod_level == LOD_FAR:
 		return
@@ -211,6 +223,39 @@ func _compute_lod_level() -> int:
 	if dist_sq > ANIM_NEAR_RADIUS_M * ANIM_NEAR_RADIUS_M:
 		return LOD_MID
 	return LOD_NEAR
+
+
+## Proxy acceso in LOD_FAR (fisica gia' spenta: PHYSICS_ACTIVE_RADIUS_M e' molto piu' corto); resta acceso finche' il pilota non scende sotto la soglia d'isteresi.
+func _wants_far_proxy() -> bool:
+	if _lod_level == LOD_FAR:
+		return true
+	if not _far_proxy_on or has_docked_pilot or lod_target == null or not is_instance_valid(lod_target):
+		return false
+	var back := ANIM_FAR_RADIUS_M - FAR_PROXY_HYSTERESIS_M
+	return global_position.distance_squared_to(lod_target.global_position) > back * back
+
+
+## Scambia dettaglio pieno e proxy. Nascosti e top_level, i nodi di dettaglio non ricevono piu'
+## le trasformazioni della deriva; al rientro riprendono la trasformazione locale salvata.
+func _set_far_proxy(on: bool) -> void:
+	if on == _far_proxy_on or _far_body == null:
+		return
+	_far_proxy_on = on
+	for i in range(_proxied.size()):
+		var n := _proxied[i]
+		if on:
+			_proxied_xf[i] = n.transform
+			n.visible = false
+			n.top_level = true
+		else:
+			n.top_level = false
+			n.transform = _proxied_xf[i]
+			n.visible = true
+	for proxy in [_far_body, _far_details]:
+		proxy.top_level = not on
+		if on:
+			proxy.transform = Transform3D.IDENTITY
+		proxy.visible = on
 
 
 ## True se i corpi statici devono stare nel PhysicsServer (entro 280 m, pilota posato o senza target).
@@ -315,6 +360,7 @@ func _build() -> void:
 	_bake_anonymous_static_details()
 	_merge_tentacle_parts()
 	_apply_detail_fade()
+	_build_far_proxy()
 
 
 ## Calotta emisferica opaca con la sommita' esattamente a crown_top_y (base a y = 0).
@@ -1206,3 +1252,81 @@ func _merge_tentacle_parts() -> void:
 		for mi in members:
 			host.remove_child(mi)
 			mi.free()
+
+
+# --- Proxy lontano --------------------------------------------------------------
+
+## Fonde tutte le mesh visive (posa dei tentacoli trascinata dalla deriva) in due mesh a piu'
+## superfici, una per materiale: FarBody (scafi, cupole: sempre visibili) e FarDetails (tentacoli
+## e reti, che sfumano nella foschia come gli originali).
+func _build_far_proxy() -> void:
+	var posed: Array[Node3D] = []
+	posed.append_array(_tentacles)
+	posed.append_array(_tentacle_knees)
+	posed.append_array(_sacs)
+	var rest: Array[Transform3D] = []
+	for n in posed:
+		rest.append(n.transform)
+	_animate_secondary()
+	var body_groups: Dictionary = {}
+	var detail_groups: Dictionary = {}
+	for child in get_children():
+		var c3 := child as Node3D
+		if c3 == null:
+			continue
+		# Anche corpi fisici e faro: lontano sono gia' spenti e non devono seguire la deriva.
+		_proxied.append(c3)
+		_proxied_xf.append(c3.transform)
+		if c3 is CollisionObject3D:
+			continue
+		var meshes: Array[Node] = c3.find_children("*", "MeshInstance3D", true, false)
+		if c3 is MeshInstance3D:
+			meshes.append(c3)
+		for node in meshes:
+			var mi := node as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			var groups := detail_groups if mi.visibility_range_end > 0.0 else body_groups
+			var xf := _transform_to_self(mi)
+			for surf in range(mi.mesh.get_surface_count()):
+				var mat := mi.material_override
+				if mat == null:
+					mat = mi.get_surface_override_material(surf)
+				if mat == null:
+					mat = mi.mesh.surface_get_material(surf)
+				if not groups.has(mat):
+					groups[mat] = SurfaceTool.new()
+					(groups[mat] as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
+				(groups[mat] as SurfaceTool).append_from(mi.mesh, surf, xf)
+	for i in range(posed.size()):
+		posed[i].transform = rest[i]
+	_far_body = _proxy_instance("FarBody", body_groups)
+	_far_details = _proxy_instance("FarDetails", detail_groups)
+	_far_details.visibility_range_end = DETAIL_FADE_END_M
+	_far_details.visibility_range_end_margin = DETAIL_FADE_MARGIN_M
+	_far_details.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+
+
+func _transform_to_self(node: Node3D) -> Transform3D:
+	var xf := node.transform
+	var parent := node.get_parent() as Node3D
+	while parent != null and parent != self:
+		xf = parent.transform * xf
+		parent = parent.get_parent() as Node3D
+	return xf
+
+
+## Proxy spento: nascosto e top_level, fuori dalla propagazione finche' non serve.
+func _proxy_instance(node_name: String, groups: Dictionary) -> MeshInstance3D:
+	var merged := ArrayMesh.new()
+	for mat: Variant in groups.keys():
+		(groups[mat] as SurfaceTool).commit(merged)
+		if mat != null:
+			merged.surface_set_material(merged.get_surface_count() - 1, mat as Material)
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = merged
+	mi.visible = false
+	add_child(mi)
+	mi.top_level = true
+	return mi
