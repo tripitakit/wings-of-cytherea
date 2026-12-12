@@ -53,6 +53,8 @@ var _done: bool = false
 func _initialize() -> void:
 	print("== Wings of Cytherea test runner ==")
 	_run("atmosphere_reference_values", _test_atmosphere_reference_values)
+	_run("storm_funnel_geometry", _test_storm_funnel_geometry)
+	_run("storm_haze_factor", _test_storm_haze_factor)
 	_run("atmosphere_clamping_and_nan", _test_atmosphere_clamping)
 	_run("atmosphere_world_y_conversion", _test_world_y_conversion)
 	_run("atmosphere_zones", _test_zones)
@@ -6120,6 +6122,61 @@ func _test_flight_gauges_integrated() -> void:
 	_approx(float(dash.flight_gauge_specs()[4]["ratio"]), 1.0, 0.0, "THRUST limitato a 100%")
 	_check(dash.info_line_segments()[0][1][0] == "ACID 0%", "ACID NaN -> 0")
 	dash.free()
+
+
+func _test_storm_funnel_geometry() -> void:
+	var V := AtmosphereVisualsScript
+	_approx(V.storm_funnel_radius(0.0), 0.25, 0.0001, "imbuto stretto in basso (0.25 R)")
+	_approx(V.storm_funnel_radius(1.0), 1.8, 0.0001, "cappello largo in cima (1.8 R)")
+	var prev := -1.0
+	var rising := true
+	for i in range(101):
+		var r: float = V.storm_funnel_radius(float(i) / 100.0)
+		rising = rising and r >= prev - 0.00001
+		prev = r
+	_check(rising, "raggio dell'imbuto non decresce salendo")
+	_approx(V.storm_funnel_radius(NAN), 0.25, 0.0001, "NaN: raggio di base")
+	var mesh: ArrayMesh = V.storm_funnel_mesh(100.0, 200.0)
+	if mesh.get_surface_count() == 0:
+		_check(false, "imbuto: mesh non vuota")
+		return
+	var arr := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	_check(verts.size() == (V.STORM_FUNNEL_RINGS + 1) * (V.STORM_FUNNEL_SEGMENTS + 1), "imbuto: %d vertici" % verts.size())
+	_check(V.STORM_FUNNEL_RINGS == 24 and V.STORM_FUNNEL_SEGMENTS == 48, "imbuto 48 x 24")
+	var bottom_ok := true
+	var top_ok := true
+	for i in range(verts.size()):
+		if uvs[i].y < 0.001:
+			bottom_ok = bottom_ok and absf(verts[i].y + 100.0) < 0.01
+		if uvs[i].y > 0.999:
+			top_ok = top_ok and absf(verts[i].y - 100.0) < 0.01
+	_check(bottom_ok and top_ok, "UV v: 0 in fondo, 1 in cima")
+	var aabb := mesh.get_aabb()
+	_approx(aabb.size.y, 200.0, 0.01, "imbuto alto quanto la colonna")
+	_approx(maxf(aabb.size.x, aabb.size.z) * 0.5, 180.0, 0.5, "cappello largo 1.8 R")
+	_check(V.storm_funnel_mesh(NAN, 200.0).get_surface_count() == 0, "raggio NaN: mesh vuota")
+	_check(V.storm_funnel_mesh(100.0, 0.0).get_surface_count() == 0, "altezza nulla: mesh vuota")
+
+
+func _test_storm_haze_factor() -> void:
+	var V := AtmosphereVisualsScript
+	var W := WeatherSystemScript
+	var storm := {"kind": "storm_vortex", "pos_xz": Vector2(100.0, -200.0), "alt_km": 46.5, "radius_m": 150.0, "height_km": 6.0}
+	var up := {"kind": "updraft", "pos_xz": Vector2(0.0, 0.0), "alt_km": 46.5, "radius_m": 150.0, "height_km": 6.0}
+	var c := W.cell_world_center(storm)
+	var cells := [storm, up]
+	_approx(V.storm_haze_factor(c, cells), 1.0, 0.0001, "foschia piena al centro del vortice")
+	_approx(V.storm_haze_factor(c + Vector3(149.0, 0.0, 0.0), cells), 1.0, 0.0001, "foschia piena entro il raggio")
+	_approx(V.storm_haze_factor(c + Vector3(450.0, 0.0, 0.0), cells), 0.0, 0.0001, "nessuna foschia a 3 R")
+	var mid: float = V.storm_haze_factor(c + Vector3(300.0, 0.0, 0.0), cells)
+	_check(mid > 0.0 and mid < 1.0, "foschia graduale tra R e 3 R (%.2f)" % mid)
+	var half_h := 6.0 * W.WORLD_Y_PER_KM * 0.5
+	_approx(V.storm_haze_factor(c + Vector3(0.0, half_h * 2.0, 0.0), cells), 0.0, 0.0001, "nessuna foschia sopra il vortice")
+	_approx(V.storm_haze_factor(W.cell_world_center(up), [up]), 0.0, 0.0001, "le correnti non fanno foschia")
+	_approx(V.storm_haze_factor(Vector3(NAN, 0.0, 0.0), cells), 0.0, 0.0, "NaN: niente foschia")
+	_approx(V.storm_haze_factor(c, []), 0.0, 0.0, "nessuna cella: niente foschia")
 
 
 func _test_drafts_scene() -> void:

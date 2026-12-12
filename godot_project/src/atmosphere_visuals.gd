@@ -37,6 +37,11 @@ const SPIRAL_FADE_NEAR_M: float = 15.0
 const SPIRAL_FADE_FAR_M: float = 60.0
 ## Salita calda (rosso corallo), discesa fredda (blu ardesia): saturi quanto basta per non
 ## sparire nella nebbia dorata. Opacita' 0.5 al centro del nastro, sfumata a 0 sui bordi.
+## Vortici di tempesta: imbuto a gusci concentrici animati da shader (rumore sulla GPU).
+const STORM_FUNNEL_RINGS: int = 24
+const STORM_FUNNEL_SEGMENTS: int = 48
+## Foschia attorno ai vortici: piena entro il raggio, nulla oltre STORM_HAZE_REACH raggi.
+const STORM_HAZE_REACH: float = 3.0
 const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
 const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 
@@ -433,6 +438,64 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		mi.rotation = Vector3(0.08 * sin(float(i)), 0.0, 0.08 * cos(float(i)))
 		spin.add_child(mi)
 	return root
+
+
+## Raggio dell'imbuto (in raggi della cella) all'altezza t (0 fondo, 1 cima): stretto in basso
+## (0.25), si allarga salendo e si apre in un cappello largo 1.8 nell'ultimo 20%.
+static func storm_funnel_radius(t: float) -> float:
+	if is_nan(t):
+		t = 0.0
+	t = clampf(t, 0.0, 1.0)
+	return 0.25 + 0.55 * pow(t, 1.5) + smoothstep(0.8, 1.0, t)
+
+
+## Mesh dell'imbuto: STORM_FUNNEL_RINGS anelli in altezza x STORM_FUNNEL_SEGMENTS in giro
+## (colonna di cucitura duplicata per le UV). UV: u = giro, v = 0 fondo -> 1 cima.
+static func storm_funnel_mesh(radius: float, height: float) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for x in [radius, height]:
+		if is_nan(x) or is_inf(x) or not (x > 0.0):
+			return mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := STORM_FUNNEL_SEGMENTS + 1
+	for i in range(STORM_FUNNEL_RINGS + 1):
+		var v := float(i) / float(STORM_FUNNEL_RINGS)
+		var r := radius * storm_funnel_radius(v)
+		var y := -height * 0.5 + height * v
+		for j in range(cols):
+			var u := float(j) / float(STORM_FUNNEL_SEGMENTS)
+			var a := TAU * u
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			st.set_uv(Vector2(u, v))
+			st.set_normal(dir)
+			st.add_vertex(dir * r + Vector3(0.0, y, 0.0))
+	for i in range(STORM_FUNNEL_RINGS):
+		for j in range(STORM_FUNNEL_SEGMENTS):
+			var a0 := i * cols + j
+			var b0 := a0 + cols
+			for k in [a0, b0, b0 + 1, a0, b0 + 1, a0 + 1]:
+				st.add_index(k)
+	return st.commit(mesh)
+
+
+## Foschia di tempesta in pos (0..1): massima tra i vortici; piena entro il raggio, nulla oltre
+## STORM_HAZE_REACH raggi in orizzontale e oltre 1.5 mezze altezze in verticale.
+static func storm_haze_factor(pos: Vector3, cells: Array) -> float:
+	if not _finite_vec(pos):
+		return 0.0
+	var best := 0.0
+	for cell in cells:
+		if not (cell is Dictionary) or str(cell.get("kind", "")) != WeatherSystemScript.KIND_STORM_VORTEX:
+			continue
+		var c := WeatherSystemScript.cell_world_center(cell)
+		var r := float(cell.get("radius_m", 100.0))
+		var half := float(cell.get("height_km", 4.0)) * WeatherSystemScript.WORLD_Y_PER_KM * 0.5
+		var d := Vector2(pos.x - c.x, pos.z - c.z).length()
+		var horizontal := 1.0 - smoothstep(r, r * STORM_HAZE_REACH, d)
+		var vertical := 1.0 - smoothstep(half, half * 1.5, absf(pos.y - c.y))
+		best = maxf(best, horizontal * vertical)
+	return best
 
 
 ## Velocita' angolare (rad/s, attorno a Y) che fa scorrere la spirale in verticale a
