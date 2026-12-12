@@ -143,6 +143,7 @@ func _initialize() -> void:
 	_run("mesh_loft", _test_mesh_loft)
 	_run("npc_standing_boots_flat", _test_npc_standing_boots_flat)
 	_run("human_proportions", _test_human_proportions)
+	_run("aviator_base_body", _test_aviator_base_body)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -2207,6 +2208,73 @@ func _test_npc_standing_boots_flat() -> void:
 		npc.free()
 
 
+## AABB delle mesh sotto root, nel riferimento di root (salta i sottoalberi con nome in skip).
+func _rig_bounds(root: Node3D, skip: Array = []) -> AABB:
+	var out := AABB()
+	var first := true
+	var stack: Array = [[root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		for c in (it[0] as Node).get_children():
+			var n := c as Node3D
+			if n == null or str(n.name) in skip:
+				continue
+			var xf: Transform3D = it[1] * n.transform
+			if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+				var bb: AABB = xf * (n as MeshInstance3D).mesh.get_aabb()
+				out = bb if first else out.merge(bb)
+				first = false
+			stack.append([n, xf])
+	return out
+
+
+func _test_aviator_base_body() -> void:
+	var A := AviatorModelScript
+	# Busto: spalle larghe, vita stretta.
+	var widest := Vector4.ZERO
+	var waist := INF
+	for sec: Vector4 in A.TORSO_SECTIONS:
+		if sec.y > widest.y:
+			widest = sec
+		if absf(sec.x) <= 0.1:
+			waist = minf(waist, sec.y)
+	_check(widest.x >= -0.65 and widest.x <= -0.3, "busto piu' largo alle spalle/petto (z %.2f)" % widest.x)
+	_check(widest.y >= 1.25 * waist, "spalle almeno 25%% piu' larghe della vita (%.2f / %.2f)" % [widest.y, waist])
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var pivot := Node3D.new()
+		var model := A.new(kind, A.PLAYER_PALETTE if kind == A.KIND_STEAMPUNK else A.palette_for(kind, 0))
+		model.build(pivot)
+		var suit := pivot.get_node_or_null("PressureSuit") as Node3D
+		var torso := suit.get_node_or_null("Torso") as MeshInstance3D if suit != null else null
+		_check(torso != null and torso.mesh is ArrayMesh, "%s: busto in un pezzo unico (Torso)" % kind)
+		if suit != null:
+			var sb := suit.transform * _rig_bounds(suit)
+			_check(sb.position.x >= -0.75 and sb.end.x <= 0.75, "%s: tuta entro x +-0.75 (%s)" % [kind, sb])
+		var body := _rig_bounds(pivot, ["WingLeft", "WingRight"])
+		_check(body.size.z >= 3.7 and body.size.z <= 4.0, "%s: lunghezza da prono 3.7-4.0 m (%.2f)" % [kind, body.size.z])
+		for ankle: Node3D in model._ankle_pivots:
+			var boot := ankle.get_node_or_null("Boot") as MeshInstance3D
+			_check(boot != null and boot.mesh is ArrayMesh, "%s: stivale modellato (Boot)" % kind)
+			if boot != null:
+				var bb := boot.transform * boot.mesh.get_aabb()
+				_check(bb.end.z >= 0.35, "%s: punta dello stivale oltre la caviglia (%.2f)" % [kind, bb.end.z])
+				_check(bb.size.y <= 0.32, "%s: stivale snello (%.2f)" % [kind, bb.size.y])
+				_approx(bb.end.y, A.ANKLE_HEIGHT, 0.01, "%s: suola piatta a ANKLE_HEIGHT" % kind)
+		var helmet := pivot.get_node_or_null("Helmet") as Node3D
+		var shell := helmet.get_node_or_null("HelmetShell") as MeshInstance3D if helmet != null else null
+		var visor_name := "SilverVisor" if kind == A.KIND_STEAMPUNK else "DarkVisor"
+		var visor := helmet.get_node_or_null(visor_name) as MeshInstance3D if helmet != null else null
+		_check(shell != null and visor != null, "%s: guscio e visiera del casco" % kind)
+		if shell != null and visor != null:
+			var hb := shell.transform * shell.mesh.get_aabb()
+			var vb := visor.transform * visor.mesh.get_aabb()
+			_check(hb.grow(0.03).encloses(vb), "%s: visiera a filo del guscio (%s in %s)" % [kind, vb, hb])
+			_check(vb.get_center().z < 0.0, "%s: visiera sul lato del viso (-Z)" % kind)
+			_check(hb.size.z > hb.size.x, "%s: casco a goccia (%.2f > %.2f)" % [kind, hb.size.z, hb.size.x])
+			_check(visor.material_override == model._visor_material, "%s: visiera con il materiale runtime" % kind)
+		pivot.free()
+
+
 func _test_human_proportions() -> void:
 	var A := AviatorModelScript
 	var sole_z: float = A.HIP_Z + A.THIGH_LENGTH + A.SHIN_LENGTH + A.ANKLE_HEIGHT
@@ -3229,9 +3297,9 @@ func _test_impact_shake_flash_unit() -> void:
 
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
-const SNAPSHOT_MESH_COUNT: int = 130
-const SNAPSHOT_GEO: float = 472.716
-const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Helmet", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "SilverVisor", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_MESH_COUNT: int = 120
+const SNAPSHOT_GEO: float = 422.286
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
 
@@ -4441,6 +4509,28 @@ func _test_mesh_loft() -> void:
 	_check(MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0)]).get_surface_count() == 0, "loft: 1 sezione -> vuota")
 	_check(MeshLoftScript.loft([Vector4(0, NAN, 0.1, 0), Vector4(1, 0.2, 0.1, 0)]).get_surface_count() == 0, "loft: NaN -> vuota")
 	_check(MeshLoftScript.loft([Vector4(0, 0, 0, 0), Vector4(1, 0, 0, 0)]).get_surface_count() == 0, "loft: raggi nulli -> vuota")
+	# Sezioni intermedie morbide: passano per gli originali, raggi mai negativi.
+	var base := [Vector4(0, 0.02, 0.02, 0), Vector4(0.3, 0.3, 0.25, 0.01), Vector4(0.6, 0.02, 0.02, 0)]
+	var smooth: Array = MeshLoftScript.smooth_sections(base, 3)
+	_check(smooth.size() == 3 + 2 * 3, "sezioni morbide: %d" % smooth.size())
+	_check(smooth[0] == base[0] and smooth[4] == base[1] and smooth[8] == base[2], "sezioni morbide: passano per gli originali")
+	var ok_r := true
+	var ok_z := true
+	for i in range(smooth.size()):
+		var sec: Vector4 = smooth[i]
+		ok_r = ok_r and sec.y >= 0.0 and sec.z >= 0.0
+		if i > 0:
+			ok_z = ok_z and sec.x > (smooth[i - 1] as Vector4).x
+	_check(ok_r and ok_z, "sezioni morbide: raggi >= 0 e z crescente")
+	_check(MeshLoftScript.smooth_sections(base, 0) == base, "sezioni morbide: 0 passi = invariato")
+	# Fascia aperta su un arco: solo meta' superiore (angoli 0..PI), nessun tappo.
+	var patch: ArrayMesh = MeshLoftScript.loft_patch([Vector4(0, 0.3, 0.2, 0), Vector4(1, 0.3, 0.2, 0)], 16, 2.0, 0.0, PI)
+	_check(patch.get_surface_count() == 1, "fascia: una superficie")
+	_check(patch.get_aabb().position.y >= -0.001, "fascia: solo l'arco richiesto (y min %.3f)" % patch.get_aabb().position.y)
+	_approx(patch.get_aabb().end.y, 0.2, 0.001, "fascia: arriva alla semi-altezza")
+	_approx(patch.get_aabb().size.x, 0.6, 0.001, "fascia: estremi dell'arco inclusi")
+	_check(_normals_outward(patch, Vector3(0, 0, 0.5)), "fascia: normali verso l'esterno")
+	_check(MeshLoftScript.loft_patch([Vector4(0, 0.3, 0.2, 0), Vector4(1, 0.3, 0.2, 0)], 16, 2.0, 1.0, 1.0).get_surface_count() == 0, "fascia: arco nullo -> vuota")
 
 
 func _test_mesh_membrane() -> void:

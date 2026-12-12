@@ -4,6 +4,7 @@ extends RefCounted
 ## Costruttore del rig visivo di un aviatore (pilota o NPC): tuta, casco, ali e motore.
 ## Pilota prono, testa verso -Z. Il giocatore usa la variante steampunk con PLAYER_PALETTE.
 
+const MeshLoftScript := preload("res://src/mesh_loft.gd")
 const KIND_STEAMPUNK: String = "steampunk"
 const KIND_HITECH: String = "hitech"
 ## Palette del giocatore: identica alle costanti steampunk storiche.
@@ -138,26 +139,153 @@ func build(body_pivot: Node3D) -> void:
 	_build_flatpack_engine()
 
 
-## Tuta pressurizzata: corpetto segmentato, collare d'ottone, spallacci, bombole O2,
-## avambracci e stivali rinforzati. Pilota prono, testa verso -Z.
-func _build_suit() -> void:
+## Corpo umano comune alle due varianti (tuta, braccia, gambe, stivali) come mesh lisce.
+## Sezioni Vector4(z, semi_larghezza, semi_altezza, y) nel riferimento prono: testa -Z, schiena +Y.
+const TORSO_SECTIONS: Array = [
+	Vector4(-0.80, 0.15, 0.14, 0.04), Vector4(-0.70, 0.22, 0.18, 0.04), Vector4(-0.64, 0.35, 0.23, 0.03),
+	Vector4(-0.56, 0.45, 0.28, 0.02), Vector4(-0.42, 0.47, 0.32, 0.0), Vector4(-0.22, 0.44, 0.31, -0.01), Vector4(0.02, 0.36, 0.27, 0.0),
+	Vector4(0.20, 0.40, 0.28, -0.02), Vector4(0.36, 0.35, 0.25, -0.03), Vector4(0.47, 0.20, 0.17, -0.04),
+]
+## Braccio dalla spalla (+Z lungo il fianco in volo), con gomito e avambraccio.
+const ARM_SECTIONS: Array = [
+	Vector4(-0.17, 0.04, 0.04, 0.02), Vector4(-0.12, 0.11, 0.11, 0.01), Vector4(-0.04, 0.15, 0.145, 0.0),
+	Vector4(0.06, 0.16, 0.15, 0.0), Vector4(0.30, 0.13, 0.125, 0.0),
+	Vector4(0.56, 0.105, 0.10, 0.0), Vector4(0.80, 0.12, 0.11, 0.0), Vector4(1.10, 0.085, 0.075, 0.0),
+]
+## Guanto: mano piatta con il palmo verso il fianco (sottile su X).
+const GLOVE_SECTIONS: Array = [
+	Vector4(1.06, 0.085, 0.095, 0.0), Vector4(1.18, 0.06, 0.11, 0.0), Vector4(1.32, 0.04, 0.09, 0.0), Vector4(1.38, 0.025, 0.05, 0.0),
+]
+const THIGH_SECTIONS: Array = [
+	Vector4(-0.06, 0.18, 0.18, 0.0), Vector4(0.08, 0.20, 0.19, 0.0), Vector4(0.45, 0.165, 0.155, 0.0), Vector4(THIGH_LENGTH, 0.13, 0.13, 0.0),
+]
+## Stinco con polpaccio (dietro la gamba = +Y da prono).
+const SHIN_SECTIONS: Array = [
+	Vector4(-0.04, 0.13, 0.13, 0.0), Vector4(0.12, 0.135, 0.14, 0.01), Vector4(0.32, 0.13, 0.15, 0.03),
+	Vector4(0.62, 0.10, 0.10, 0.0), Vector4(SHIN_LENGTH, 0.085, 0.085, -0.01),
+]
+## Gambale dello stivale sullo stinco.
+const BOOT_CUFF_SECTIONS: Array = [
+	Vector4(SHIN_LENGTH - 0.32, 0.115, 0.12, 0.01), Vector4(SHIN_LENGTH - 0.05, 0.11, 0.11, -0.01), Vector4(SHIN_LENGTH + 0.04, 0.10, 0.10, -0.02),
+]
+## Piede dalla caviglia: tallone verso -Z, punta verso +Z, suola piatta a y = ANKLE_HEIGHT.
+const BOOT_SECTIONS: Array = [
+	Vector4(-0.12, 0.08, 0.05, ANKLE_HEIGHT - 0.05), Vector4(-0.04, 0.11, 0.13, ANKLE_HEIGHT - 0.13),
+	Vector4(0.15, 0.12, 0.11, ANKLE_HEIGHT - 0.11), Vector4(0.32, 0.12, 0.07, ANKLE_HEIGHT - 0.07),
+	Vector4(0.45, 0.075, 0.04, ANKLE_HEIGHT - 0.04),
+]
+## Casco aerodinamico: guscio a uovo allungato all'indietro, costruito per fette orizzontali.
+## Vector4(altezza y, semi_larghezza x, semi_lunghezza z, spostamento verso il viso): la mesh e'
+## ruotata di -90 gradi su X, quindi l'asse del loft va in alto (+Y) e il suo +Y verso il viso (-Z).
+const HELMET_SECTIONS: Array = [
+	Vector4(-0.33, 0.04, 0.05, -0.06), Vector4(-0.28, 0.22, 0.30, -0.07), Vector4(-0.16, 0.32, 0.42, -0.08),
+	Vector4(-0.02, 0.35, 0.45, -0.08), Vector4(0.12, 0.34, 0.43, -0.06), Vector4(0.24, 0.28, 0.34, -0.03),
+	Vector4(0.32, 0.18, 0.21, -0.01), Vector4(0.37, 0.05, 0.06, 0.0),
+]
+const HELMET_LOFT_ROTATION: Vector3 = Vector3(-PI * 0.5, 0.0, 0.0)
+## Visiera: fascia del guscio dal mento alla fronte, da guancia a guancia, appena fuori dal guscio.
+const VISOR_OFFSET: float = 0.012
+const VISOR_BOTTOM: float = -0.20
+const VISOR_TOP: float = 0.10
+const VISOR_ROWS: int = 13
+const VISOR_HALF_ARC: float = 1.15
+## Posizione del nodo visiera nel casco (centro del viso): la visiera "guarda" avanti.
+const VISOR_ANCHOR: Vector3 = Vector3(0.0, -0.05, -0.30)
+const ARM_SHOULDER_X: float = 0.52
+const HIP_X: float = 0.2
+const TORSO_POWER: float = 2.4
+## Sezioni intermedie morbide inserite tra quelle scritte a mano (MeshLoft.smooth_sections).
+const LOFT_SMOOTH_STEPS: int = 2
+const HELMET_SMOOTH_STEPS: int = 3
+const BOOT_POWER: float = 3.0
+
+
+## Tuta, braccia (ArmX), gambe (LegX -> KneeX -> AnkleX) e stivali sotto un nuovo PressureSuit.
+func _build_base_body(suit_mat: Material, glove_mat: Material, boot_mat: Material) -> Node3D:
 	var suit_root := Node3D.new()
 	suit_root.name = "PressureSuit"
 	_body_pivot.add_child(suit_root)
+	var torso := _add_mesh(suit_root, MeshLoftScript.loft(MeshLoftScript.smooth_sections(TORSO_SECTIONS, LOFT_SMOOTH_STEPS), 24, TORSO_POWER), suit_mat, Vector3.ZERO)
+	torso.name = "Torso"
+	for side in [-1.0, 1.0]:
+		var suffix := "Right" if side > 0.0 else "Left"
+		var shoulder := Node3D.new()
+		shoulder.name = "Arm" + suffix
+		shoulder.position = Vector3(side * ARM_SHOULDER_X, -0.05, SHOULDER_Z)
+		suit_root.add_child(shoulder)
+		_add_mesh(shoulder, MeshLoftScript.loft(MeshLoftScript.smooth_sections(ARM_SECTIONS, LOFT_SMOOTH_STEPS), 14), suit_mat, Vector3.ZERO).name = "Arm"
+		_add_mesh(shoulder, MeshLoftScript.loft(MeshLoftScript.smooth_sections(GLOVE_SECTIONS, LOFT_SMOOTH_STEPS), 12), glove_mat, Vector3.ZERO).name = "Glove"
+		_arm_pivots.append(shoulder)
+		var hip := Node3D.new()
+		hip.name = "Leg" + suffix
+		hip.position = Vector3(side * HIP_X, -0.05, HIP_Z)
+		suit_root.add_child(hip)
+		_add_mesh(hip, MeshLoftScript.loft(MeshLoftScript.smooth_sections(THIGH_SECTIONS, LOFT_SMOOTH_STEPS), 16), suit_mat, Vector3.ZERO).name = "Thigh"
+		var knee := Node3D.new()
+		knee.name = "Knee" + suffix
+		knee.position = Vector3(0.0, 0.0, THIGH_LENGTH)
+		hip.add_child(knee)
+		_add_mesh(knee, _sphere(0.13), suit_mat, Vector3.ZERO)
+		_add_mesh(knee, MeshLoftScript.loft(MeshLoftScript.smooth_sections(SHIN_SECTIONS, LOFT_SMOOTH_STEPS), 16), suit_mat, Vector3.ZERO).name = "Shin"
+		_add_mesh(knee, MeshLoftScript.loft(MeshLoftScript.smooth_sections(BOOT_CUFF_SECTIONS, LOFT_SMOOTH_STEPS), 16), boot_mat, Vector3.ZERO).name = "BootCuff"
+		var ankle := Node3D.new()
+		ankle.name = "Ankle" + suffix
+		ankle.position = Vector3(0.0, -0.03, SHIN_LENGTH)
+		knee.add_child(ankle)
+		_add_mesh(ankle, MeshLoftScript.loft(MeshLoftScript.smooth_sections(BOOT_SECTIONS, LOFT_SMOOTH_STEPS), 16, BOOT_POWER), boot_mat, Vector3.ZERO).name = "Boot"
+		_leg_pivots.append(hip)
+		_knee_pivots.append(knee)
+		_ankle_pivots.append(ankle)
+	return suit_root
+
+
+## Casco a goccia (Helmet) con visiera a filo: la visiera usa visor_mat, che diventa _visor_material.
+func _build_base_helmet(shell_mat: Material, visor_mat: StandardMaterial3D, visor_name: String) -> Node3D:
+	var helmet_root := Node3D.new()
+	helmet_root.name = "Helmet"
+	helmet_root.position = Vector3(0.0, 0.1, -1.05)
+	_body_pivot.add_child(helmet_root)
+	_helmet_root = helmet_root
+	_add_mesh(helmet_root, MeshLoftScript.loft(_helmet_shell_sections(), 28), shell_mat, Vector3.ZERO, HELMET_LOFT_ROTATION).name = "HelmetShell"
+	# Fette della visiera interpolate sul guscio, spostate nel riferimento di VISOR_ANCHOR.
+	var visor_sections: Array = []
+	for r in range(VISOR_ROWS):
+		var h := lerpf(VISOR_BOTTOM, VISOR_TOP, float(r) / float(VISOR_ROWS - 1))
+		var sec := _helmet_section_at(h)
+		visor_sections.append(Vector4(h - VISOR_ANCHOR.y, sec.y + VISOR_OFFSET, sec.z + VISOR_OFFSET, sec.w + VISOR_ANCHOR.z))
+	_visor_material = visor_mat
+	var visor_mesh := MeshLoftScript.loft_patch(visor_sections, 18, 2.0, PI * 0.5 - VISOR_HALF_ARC, PI * 0.5 + VISOR_HALF_ARC)
+	var visor := _add_mesh(helmet_root, visor_mesh, visor_mat, VISOR_ANCHOR, HELMET_LOFT_ROTATION)
+	visor.name = visor_name
+	return helmet_root
+
+
+## Sezioni del guscio del casco dopo l'ammorbidimento (quelle usate davvero dalla mesh).
+static func _helmet_shell_sections() -> Array:
+	return MeshLoftScript.smooth_sections(HELMET_SECTIONS, HELMET_SMOOTH_STEPS)
+
+
+## Fetta del guscio del casco all'altezza h (interpolazione lineare, come la superficie del loft).
+static func _helmet_section_at(h: float) -> Vector4:
+	var secs := _helmet_shell_sections()
+	for i in range(secs.size() - 1):
+		var a: Vector4 = secs[i]
+		var b: Vector4 = secs[i + 1]
+		if h <= b.x:
+			return a.lerp(b, clampf((h - a.x) / (b.x - a.x), 0.0, 1.0))
+	return secs[secs.size() - 1]
+
+
+## Tuta pressurizzata steampunk: corpo comune, collare d'ottone, fasce, spallacci, bombole O2.
+func _build_suit() -> void:
 	var suit_color := _pal("suit", SUIT_COLOR)
 	var suit_mat := _mat(suit_color, _suit_roughness(0.7))
 	var plate_mat := _mat(suit_color.darkened(0.25), _suit_roughness(0.45), 0.35)
 	var brass := _brass_mat()
 	var copper := _copper_mat()
-
-	# Corpetto a segmenti (busto corazzato).
+	var suit_root := _build_base_body(suit_mat, _iron_mat(), _iron_mat())
+	# Fasce d'ottone.
 	for i in range(4):
-		var seg := CylinderMesh.new()
-		seg.top_radius = 0.42 - i * 0.03
-		seg.bottom_radius = 0.44 - i * 0.03
-		seg.height = 0.36
-		seg.radial_segments = 16
-		_add_mesh(suit_root, seg, plate_mat if i % 2 == 0 else suit_mat, Vector3(0.0, 0.0, -0.45 + i * 0.37), Vector3(PI * 0.5, 0.0, 0.0))
 		var band := TorusMesh.new()
 		band.inner_radius = 0.40 - i * 0.03
 		band.outer_radius = 0.46 - i * 0.03
@@ -179,92 +307,20 @@ func _build_suit() -> void:
 		_add_mesh(suit_root, tank, copper, Vector3(side * 0.3, 0.3, 0.75), Vector3(PI * 0.5, 0.0, 0.0))
 		_add_mesh(suit_root, _sphere(0.1), copper, Vector3(side * 0.3, 0.3, 0.44))
 		_add_mesh(suit_root, _cylinder(0.035, 0.08), brass, Vector3(side * 0.3, 0.3, 1.08), Vector3(PI * 0.5, 0.0, 0.0))
-	for side in [-1.0, 1.0]:
-		_build_arm(suit_root, side, suit_mat, copper, brass)
-		_build_leg(suit_root, side, suit_mat, brass)
 
 
-## Braccio articolato alla spalla: braccio, avambraccio rinforzato in rame e guanto.
-func _build_arm(suit_root: Node3D, side: float, suit_mat: Material, copper: Material, brass: Material) -> void:
-	var shoulder := Node3D.new()
-	shoulder.name = "ArmRight" if side > 0.0 else "ArmLeft"
-	shoulder.position = Vector3(side * 0.52, -0.05, SHOULDER_Z)
-	suit_root.add_child(shoulder)
-	var arm := CapsuleMesh.new()
-	arm.radius = 0.11
-	arm.height = 0.8
-	_add_mesh(shoulder, arm, suit_mat, Vector3(0.0, 0.0, 0.37), Vector3(PI * 0.5, 0.0, 0.0))
-	var bracer := CylinderMesh.new()
-	bracer.top_radius = 0.13
-	bracer.bottom_radius = 0.14
-	bracer.height = 0.3
-	_add_mesh(shoulder, bracer, copper, Vector3(0.0, 0.0, 0.62), Vector3(PI * 0.5, 0.0, 0.0))
-	_add_mesh(shoulder, _sphere(0.12), brass, Vector3(0.0, 0.0, 0.0))
-	_add_mesh(shoulder, _sphere(0.1), _iron_mat(), Vector3(0.0, 0.0, 0.8))
-	_arm_pivots.append(shoulder)
-
-
-## Gamba articolata: anca (LegX) -> coscia -> ginocchio (KneeX) -> stinco -> caviglia -> stivale.
-func _build_leg(suit_root: Node3D, side: float, suit_mat: Material, brass: Material) -> void:
-	var suffix := "Right" if side > 0.0 else "Left"
-	var hip := Node3D.new()
-	hip.name = "Leg" + suffix
-	hip.position = Vector3(side * 0.2, -0.05, HIP_Z)
-	suit_root.add_child(hip)
-	var thigh := CapsuleMesh.new()
-	thigh.radius = 0.16
-	thigh.height = THIGH_LENGTH + 0.1
-	_add_mesh(hip, thigh, suit_mat, Vector3(0.0, 0.0, THIGH_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
-	var knee := Node3D.new()
-	knee.name = "Knee" + suffix
-	knee.position = Vector3(0.0, 0.0, THIGH_LENGTH)
-	hip.add_child(knee)
-	_add_mesh(knee, _sphere(0.15), _copper_mat(), Vector3.ZERO)
-	var shin := CapsuleMesh.new()
-	shin.radius = 0.14
-	shin.height = SHIN_LENGTH + 0.12
-	_add_mesh(knee, shin, suit_mat, Vector3(0.0, 0.0, SHIN_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
-	var ankle := Node3D.new()
-	ankle.name = "Ankle" + suffix
-	ankle.position = Vector3(0.0, -0.03, SHIN_LENGTH)
-	knee.add_child(ankle)
-	# Stivale rinforzato: suola in fondo (+Z), cinghia d'ottone sul collo del piede.
-	_add_mesh(ankle, _box(Vector3(0.24, 0.26, 0.36)), _iron_mat(), Vector3(0.0, -0.02, 0.17))
-	_add_mesh(ankle, _box(Vector3(0.26, 0.05, 0.2)), brass, Vector3(0.0, 0.13, 0.02))
-	_leg_pivots.append(hip)
-	_knee_pivots.append(knee)
-	_ankle_pivots.append(ankle)
-
-
-
-
-## Casco pressurizzato con anello d'ottone e visiera argentata altamente riflettente.
+## Casco steampunk: guscio color tela, visiera argentata altamente riflettente.
 func _build_helmet() -> void:
-	var helmet_root := Node3D.new()
-	helmet_root.name = "Helmet"
-	helmet_root.position = Vector3(0.0, 0.1, -1.05)
-	_body_pivot.add_child(helmet_root)
-	_helmet_root = helmet_root
-	_add_mesh(helmet_root, _sphere(0.36), _mat(_pal("suit", SUIT_COLOR).lightened(0.1), _suit_roughness(0.5), 0.2), Vector3.ZERO)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.3
-	ring.outer_radius = 0.37
-	_add_mesh(helmet_root, ring, _brass_mat(), Vector3(0.0, -0.02, -0.15), Vector3(PI * 0.5, 0.0, 0.0))
-	for side in [-1.0, 1.0]:
-		_add_mesh(helmet_root, _cylinder(0.05, 0.08), _brass_mat(), Vector3(side * 0.34, 0.0, 0.0), Vector3(0.0, 0.0, PI * 0.5))
-	_visor_material = StandardMaterial3D.new()
-	_visor_material.albedo_color = VISOR_SILVER
-	_visor_material.metallic = 0.95
-	_visor_material.roughness = 0.08
-	_visor_material.metallic_specular = 1.0
-	_visor_material.emission_enabled = true
-	_visor_material.emission = Color(1.0, 0.15, 0.08)
-	_visor_material.emission_energy_multiplier = 0.0
-	var visor_mesh := SphereMesh.new()
-	visor_mesh.radius = 0.27
-	visor_mesh.height = 0.34
-	var visor := _add_mesh(helmet_root, visor_mesh, _visor_material, Vector3(0.0, -0.02, -0.24))
-	visor.name = "SilverVisor"
+	var visor_mat := StandardMaterial3D.new()
+	visor_mat.albedo_color = VISOR_SILVER
+	visor_mat.metallic = 0.95
+	visor_mat.roughness = 0.08
+	visor_mat.metallic_specular = 1.0
+	visor_mat.emission_enabled = true
+	visor_mat.emission = Color(1.0, 0.15, 0.08)
+	visor_mat.emission_energy_multiplier = 0.0
+	var shell_mat := _mat(_pal("suit", SUIT_COLOR).lightened(0.1), _suit_roughness(0.5), 0.2)
+	_build_base_helmet(shell_mat, visor_mat, "SilverVisor")
 
 
 ## Ala steampunk a falco: braccio (spalla), ala media e punta con primarie appuntite.
@@ -403,18 +459,12 @@ func _accent_glow_mat(energy: float) -> StandardMaterial3D:
 	return m
 
 
-## Tuta liscia e chiara: guscio unico del busto, strisce d'accento, giunti in grafite.
+## Tuta liscia e chiara: corpo comune, strisce d'accento, collare in grafite, zaino integrato.
 func _build_suit_hitech() -> void:
-	var suit_root := Node3D.new()
-	suit_root.name = "PressureSuit"
-	_body_pivot.add_child(suit_root)
 	var suit_mat := _mat(_pal("suit", Color.WHITE), 0.35, 0.1)
 	var graphite := _mat(GRAPHITE_COLOR, 0.3, 0.4)
 	var accent := _mat(_pal("accent", Color.WHITE), 0.3, 0.2)
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.4
-	torso.height = 1.6
-	_add_mesh(suit_root, torso, suit_mat, Vector3(0.0, 0.0, 0.1), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.0, 0.85, 1.0))
+	var suit_root := _build_base_body(suit_mat, graphite, graphite)
 	for side in [-1.0, 1.0]:
 		_add_mesh(suit_root, _box(Vector3(0.05, 0.04, 1.1)), accent, Vector3(side * 0.3, 0.27, 0.1))
 	var collar := TorusMesh.new()
@@ -423,83 +473,19 @@ func _build_suit_hitech() -> void:
 	_add_mesh(suit_root, collar, graphite, Vector3(0.0, 0.03, -0.7), Vector3(PI * 0.5, 0.0, 0.0))
 	# Zaino di supporto vitale integrato (al posto delle bombole di rame).
 	_add_mesh(suit_root, _box(Vector3(0.5, 0.12, 0.7)), suit_mat, Vector3(0.0, 0.32, 0.45))
-	for side in [-1.0, 1.0]:
-		_build_limb_arm_hitech(suit_root, side, suit_mat, graphite, accent)
-		_build_limb_leg_hitech(suit_root, side, suit_mat, graphite)
 
 
-func _build_limb_arm_hitech(suit_root: Node3D, side: float, suit_mat: Material, graphite: Material, accent: Material) -> void:
-	var shoulder := Node3D.new()
-	shoulder.name = "ArmRight" if side > 0.0 else "ArmLeft"
-	shoulder.position = Vector3(side * 0.5, -0.05, SHOULDER_Z)
-	suit_root.add_child(shoulder)
-	var arm := CapsuleMesh.new()
-	arm.radius = 0.1
-	arm.height = 0.8
-	_add_mesh(shoulder, arm, suit_mat, Vector3(0.0, 0.0, 0.37), Vector3(PI * 0.5, 0.0, 0.0))
-	_add_mesh(shoulder, _cylinder(0.115, 0.06), accent, Vector3(0.0, 0.0, 0.55), Vector3(PI * 0.5, 0.0, 0.0))
-	_add_mesh(shoulder, _sphere(0.11), graphite, Vector3.ZERO)
-	_add_mesh(shoulder, _sphere(0.09), graphite, Vector3(0.0, 0.0, 0.8))
-	_arm_pivots.append(shoulder)
-
-
-func _build_limb_leg_hitech(suit_root: Node3D, side: float, suit_mat: Material, graphite: Material) -> void:
-	var suffix := "Right" if side > 0.0 else "Left"
-	var hip := Node3D.new()
-	hip.name = "Leg" + suffix
-	hip.position = Vector3(side * 0.2, -0.05, HIP_Z)
-	suit_root.add_child(hip)
-	var thigh := CapsuleMesh.new()
-	thigh.radius = 0.15
-	thigh.height = THIGH_LENGTH + 0.1
-	_add_mesh(hip, thigh, suit_mat, Vector3(0.0, 0.0, THIGH_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
-	var knee := Node3D.new()
-	knee.name = "Knee" + suffix
-	knee.position = Vector3(0.0, 0.0, THIGH_LENGTH)
-	hip.add_child(knee)
-	_add_mesh(knee, _sphere(0.13), graphite, Vector3.ZERO)
-	var shin := CapsuleMesh.new()
-	shin.radius = 0.13
-	shin.height = SHIN_LENGTH + 0.12
-	_add_mesh(knee, shin, suit_mat, Vector3(0.0, 0.0, SHIN_LENGTH * 0.5), Vector3(PI * 0.5, 0.0, 0.0))
-	var ankle := Node3D.new()
-	ankle.name = "Ankle" + suffix
-	ankle.position = Vector3(0.0, -0.03, SHIN_LENGTH)
-	knee.add_child(ankle)
-	var boot := CapsuleMesh.new()
-	boot.radius = 0.12
-	boot.height = 0.38
-	_add_mesh(ankle, boot, graphite, Vector3(0.0, -0.02, 0.17), Vector3(PI * 0.5, 0.0, 0.0))
-	_leg_pivots.append(hip)
-	_knee_pivots.append(knee)
-	_ankle_pivots.append(ankle)
-
-
-## Casco liscio con visiera scura a specchio e anello d'accento.
+## Casco liscio con visiera scura a specchio.
 func _build_helmet_hitech() -> void:
-	var helmet_root := Node3D.new()
-	helmet_root.name = "Helmet"
-	helmet_root.position = Vector3(0.0, 0.1, -1.05)
-	_body_pivot.add_child(helmet_root)
-	_helmet_root = helmet_root
-	_add_mesh(helmet_root, _sphere(0.35), _mat(_pal("suit", Color.WHITE), 0.3, 0.1), Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 1.0, 1.1))
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.3
-	ring.outer_radius = 0.34
-	_add_mesh(helmet_root, ring, _accent_glow_mat(0.6), Vector3(0.0, -0.02, -0.12), Vector3(PI * 0.5, 0.0, 0.0))
-	_visor_material = StandardMaterial3D.new()
-	_visor_material.albedo_color = Color(0.05, 0.06, 0.08)
-	_visor_material.metallic = 0.9
-	_visor_material.roughness = 0.05
-	_visor_material.metallic_specular = 1.0
-	_visor_material.emission_enabled = true
-	_visor_material.emission = Color(1.0, 0.15, 0.08)
-	_visor_material.emission_energy_multiplier = 0.0
-	var visor_mesh := SphereMesh.new()
-	visor_mesh.radius = 0.28
-	visor_mesh.height = 0.36
-	var visor := _add_mesh(helmet_root, visor_mesh, _visor_material, Vector3(0.0, -0.02, -0.23))
-	visor.name = "DarkVisor"
+	var visor_mat := StandardMaterial3D.new()
+	visor_mat.albedo_color = Color(0.05, 0.06, 0.08)
+	visor_mat.metallic = 0.9
+	visor_mat.roughness = 0.05
+	visor_mat.metallic_specular = 1.0
+	visor_mat.emission_enabled = true
+	visor_mat.emission = Color(1.0, 0.15, 0.08)
+	visor_mat.emission_energy_multiplier = 0.0
+	_build_base_helmet(_mat(_pal("suit", Color.WHITE), 0.3, 0.1), visor_mat, "DarkVisor")
 
 
 ## Ala d'alta quota: alto allungamento, membrana sottile scura, longherone in grafite e

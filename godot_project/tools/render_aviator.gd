@@ -15,12 +15,14 @@ const POSES: Array = [
 	["folded", PilotAnimatorScript.Pose.FLYING, 1.0, 0.0],
 	["dive", PilotAnimatorScript.Pose.FLYING, 0.0, 1.0],
 ]
-## [nome vista, direzione da cui guarda la camera (verso il bersaglio), distanza]
+## [nome vista, direzione da cui guarda la camera (verso il bersaglio), distanza, rialzo del bersaglio]
 const VIEWS: Array = [
-	["threequarter", Vector3(-0.8, -0.55, 0.9), 9.0],
-	["side", Vector3(-1.0, 0.0, 0.0), 8.0],
-	["top", Vector3(0.0, -1.0, 0.001), 11.0],
-	["front", Vector3(0.0, -0.15, 1.0), 8.0],
+	["threequarter", Vector3(-0.8, -0.55, 0.9), 9.0, 0.0],
+	["side", Vector3(-1.0, 0.0, 0.0), 8.0, 0.0],
+	["top", Vector3(0.0, -1.0, 0.001), 11.0, 0.0],
+	["front", Vector3(0.0, -0.15, 1.0), 8.0, 0.0],
+	["close", Vector3(-0.55, -0.2, 0.8), 3.6, 0.0],
+	["closeback", Vector3(0.6, -0.35, -0.75), 3.6, 0.0],
 ]
 
 
@@ -29,6 +31,7 @@ func _initialize() -> void:
 	var out_dir := args[0] if args.size() > 0 else "user://aviator_renders"
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	root.size = IMAGE_SIZE
+	DisplayServer.window_set_size(IMAGE_SIZE)
 	_setup_world()
 	var cam := Camera3D.new()
 	cam.fov = 40.0
@@ -49,7 +52,10 @@ func _initialize() -> void:
 			var target := Vector3(0.0, 0.4 if pose_def[1] == PilotAnimatorScript.Pose.STANDING else 0.0, 0.3)
 			for view: Array in VIEWS:
 				var dir := (view[1] as Vector3).normalized()
-				cam.look_at_from_position(target - dir * float(view[2]), target, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
+				var aim := target + Vector3(0.0, float(view[3]), 0.0)
+				if str(view[0]).begins_with("close"):
+					aim = Vector3(0.0, 1.3, 0.0) if pose_def[1] == PilotAnimatorScript.Pose.STANDING else Vector3(0.0, 0.0, -0.3)
+				cam.look_at_from_position(aim - dir * float(view[2]), aim, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 				await process_frame
 				await process_frame
 				var path := "%s/%s_%s_%s.png" % [out_dir, kind, pose_def[0], view[0]]

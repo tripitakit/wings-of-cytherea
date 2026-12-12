@@ -1446,9 +1446,13 @@ def test_steampunk_pilot_source():
     assert m
     w, h, l = (float(x) for x in m.groups())
     assert h <= 0.28 and w >= 0.7 and l >= 0.85
-    assert 'engine.name = "FlatpackEngine"' in text and 'visor.name = "SilverVisor"' in text
-    metallic = float(re.search(r"_visor_material\.metallic = ([0-9.]+)", text).group(1))
-    roughness = float(re.search(r"_visor_material\.roughness = ([0-9.]+)", text).group(1))
+    assert 'engine.name = "FlatpackEngine"' in text and '"SilverVisor"' in func_body(text, "_build_helmet")
+    assert "MeshLoftScript.loft(" in func_body(text, "_build_base_body") and "MeshLoftScript.loft(" in func_body(text, "_build_base_helmet")
+    for helmet in ("_build_helmet", "_build_helmet_hitech"):
+        assert "_build_base_helmet(" in func_body(text, helmet), helmet
+    helmet = func_body(text, "_build_helmet")
+    metallic = float(re.search(r"visor_mat\.metallic = ([0-9.]+)", helmet).group(1))
+    roughness = float(re.search(r"visor_mat\.roughness = ([0-9.]+)", helmet).group(1))
     assert metallic >= 0.9 and roughness <= 0.12
     assert "const VISOR_SILVER: Color = Color(0.86, 0.90, 0.95)" in text
     wing = func_body(text, "_build_wing")
@@ -1724,7 +1728,7 @@ def test_player_rig_source():
     assert "func dock_at(station: Node3D, instant: bool = false) -> void:" in text
     rig = read("src/aviator_model.gd")
     assert '"BodyRig"' in text
-    for name in ('"Leg" + suffix', '"Knee" + suffix', '"ArmRight" if side > 0.0 else "ArmLeft"'):
+    for name in ('"Leg" + suffix', '"Knee" + suffix', '"Arm" + suffix', '"Ankle" + suffix'):
         assert name in rig, name
     dock = func_body(text, "dock_at")
     assert "animator.reset_standing()" in dock and "animator.start_landing()" in dock
@@ -5021,12 +5025,12 @@ def test_no_third_party_setting_names():
 def test_aviator_hitech_source():
     text = read("src/aviator_model.gd")
     assert "static func palette_for(model_kind: String, index: int) -> Dictionary" in text
-    for fn in ("_build_suit_hitech", "_build_limb_arm_hitech", "_build_limb_leg_hitech", "_build_helmet_hitech",
+    for fn in ("_build_suit_hitech", "_build_helmet_hitech",
                "_build_wing_hitech", "_build_engine_hitech"):
         body = func_body(text, fn).split("\nstatic func")[0]
         for metal in ("_brass_mat()", "_copper_mat()", "_iron_mat()"):
             assert metal not in body, (fn, metal)
-    assert 'visor.name = "DarkVisor"' in func_body(text, "_build_helmet_hitech")
+    assert '"DarkVisor"' in func_body(text, "_build_helmet_hitech")
 
 
 def test_aviator_wiring_source():

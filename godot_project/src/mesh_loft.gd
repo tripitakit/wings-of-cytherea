@@ -15,28 +15,12 @@ const FLAT_SMOOTH_GROUP: int = 0xFFFFFFFF
 ## power: esponente della superellisse (2 = ellisse, ~3-4 = scatola arrotondata).
 static func loft(sections: Array, ring_segments: int = 16, power: float = 2.0) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	if sections.size() < 2 or ring_segments < 3 or not is_finite(power) or power <= 0.0:
-		return mesh
-	var any_radius := false
-	for s: Variant in sections:
-		if not (s is Vector4):
-			return mesh
-		var v: Vector4 = s
-		if not (is_finite(v.x) and is_finite(v.y) and is_finite(v.z) and is_finite(v.w)):
-			return mesh
-		if v.y < 0.0 or v.z < 0.0:
-			return mesh
-		if v.y > 0.0 or v.z > 0.0:
-			any_radius = true
-	if not any_radius:
+	if not _sections_valid(sections, ring_segments, power):
 		return mesh
 	var e := 2.0 / power
 	var ring_dirs: Array = []
 	for j in range(ring_segments):
-		var t := TAU * float(j) / float(ring_segments)
-		var c := cos(t)
-		var sn := sin(t)
-		ring_dirs.append(Vector2(signf(c) * pow(absf(c), e), signf(sn) * pow(absf(sn), e)))
+		ring_dirs.append(_ring_dir(TAU * float(j) / float(ring_segments), e))
 	var rings: Array = []
 	for s: Vector4 in sections:
 		var ring := PackedVector3Array()
@@ -68,6 +52,83 @@ static func loft(sections: Array, ring_segments: int = 16, power: float = 2.0) -
 	st.generate_normals()
 	st.commit(mesh)
 	return mesh
+
+
+## Inserisce steps sezioni tra ogni coppia (spline di Catmull-Rom): profili morbidi con poche
+## sezioni scritte a mano. Passa per gli originali; raggi limitati a >= 0.
+static func smooth_sections(sections: Array, steps: int) -> Array:
+	if steps <= 0 or sections.size() < 2:
+		return sections.duplicate()
+	var out: Array = []
+	var n := sections.size()
+	for i in range(n - 1):
+		var p0: Vector4 = sections[maxi(i - 1, 0)]
+		var p1: Vector4 = sections[i]
+		var p2: Vector4 = sections[i + 1]
+		var p3: Vector4 = sections[mini(i + 2, n - 1)]
+		out.append(p1)
+		for k in range(1, steps + 1):
+			var t := float(k) / float(steps + 1)
+			var v := 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t
+				+ (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t)
+			# z lineare: niente inversioni lungo l'asse.
+			v.x = lerpf(p1.x, p2.x, t)
+			v.y = maxf(v.y, 0.0)
+			v.z = maxf(v.z, 0.0)
+			out.append(v)
+	out.append(sections[n - 1])
+	return out
+
+
+## Fascia aperta della superficie di loft() sull'arco [arc_from, arc_to] (rad; 0 = +X, PI/2 = +Y),
+## senza tappi: per visiere e pannelli a filo di un guscio. ring_segments suddivide l'arco.
+static func loft_patch(sections: Array, ring_segments: int, power: float, arc_from: float, arc_to: float) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if not (is_finite(arc_from) and is_finite(arc_to)) or arc_to - arc_from <= 0.0001 or not _sections_valid(sections, ring_segments, power):
+		return mesh
+	var e := 2.0 / power
+	var rows: Array = []
+	for s: Vector4 in sections:
+		var row := PackedVector3Array()
+		for j in range(ring_segments + 1):
+			var t := lerpf(arc_from, arc_to, float(j) / float(ring_segments))
+			var d := _ring_dir(t, e)
+			row.append(Vector3(d.x * s.y, d.y * s.z + s.w, s.x))
+		rows.append(row)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	for i in range(rows.size() - 1):
+		var a: PackedVector3Array = rows[i]
+		var b: PackedVector3Array = rows[i + 1]
+		for j in range(ring_segments):
+			_tri(st, a[j], b[j], b[j + 1])
+			_tri(st, a[j], b[j + 1], a[j + 1])
+	st.index()
+	st.generate_normals()
+	st.commit(mesh)
+	return mesh
+
+
+static func _ring_dir(t: float, e: float) -> Vector2:
+	var c := cos(t)
+	var sn := sin(t)
+	return Vector2(signf(c) * pow(absf(c), e), signf(sn) * pow(absf(sn), e))
+
+
+static func _sections_valid(sections: Array, ring_segments: int, power: float) -> bool:
+	if sections.size() < 2 or ring_segments < 3 or not is_finite(power) or power <= 0.0:
+		return false
+	var any_radius := false
+	for s: Variant in sections:
+		if not (s is Vector4):
+			return false
+		var v: Vector4 = s
+		if not (is_finite(v.x) and is_finite(v.y) and is_finite(v.z) and is_finite(v.w)) or v.y < 0.0 or v.z < 0.0:
+			return false
+		if v.y > 0.0 or v.z > 0.0:
+			any_radius = true
+	return any_radius
 
 
 ## outline: contorno semplice (non intrecciato) nel piano XZ: Vector2.x -> X, Vector2.y -> Z.
