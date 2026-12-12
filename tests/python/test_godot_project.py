@@ -1738,8 +1738,9 @@ def test_player_rig_source():
     assert "dock_at(station, true)" in func_body(text, "respawn")
     assert "last_pose = animator.step(delta)" in func_body(text, "_physics_process")
     assert '"pose_state": animator.pose' in text and '"pose_progress": animator.progress' in text
-    for build in ("_build_suit", "_build_helmet", "_build_wing", "_build_flatpack_engine"):
+    for build in ("_build_base_body", "_build_base_helmet", "_build_wing", "_build_flatpack_engine"):
         assert "_body_pivot.add_child(" in func_body(rig, build), build
+    assert "_build_base_body(" in func_body(rig, "_build_suit") and "_build_base_helmet(" in func_body(rig, "_build_helmet")
     assert "_visual_root.add_child(_balloon_root)" in func_body(text, "_build_balloon")
     apply_pose = func_body(text, "_apply_pose")
     assert "_body_pivot.rotation = Vector3(body_pitch, 0.0, 0.0)" in apply_pose
