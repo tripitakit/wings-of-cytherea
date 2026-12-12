@@ -216,6 +216,14 @@ func _physics_process(delta: float) -> void:
 			_process_dead(delta)
 
 	_update_visuals(delta)
+
+
+## Telemetria ed effetti di volo una volta per frame disegnato, dopo tutti i passi di fisica:
+## HUD, radar, cruscotto, cielo e audio si aggiornano con lo stato piu' recente. A ogni passo
+## di fisica, con frame lenti, i ridisegni si moltiplicavano e rallentavano ancora il frame.
+func _process(delta: float) -> void:
+	if atmosphere == null:
+		return
 	_emit_telemetry()
 	if flight_effects != null:
 		flight_effects.update_effects(delta, last_telemetry)

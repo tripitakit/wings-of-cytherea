@@ -49,6 +49,9 @@ const THUNDER_NEAR_CUTOFF_HZ: float = 165.0
 const THUNDER_CRACK_LOW_HZ: float = 260.0
 const THUNDER_CRACK_HIGH_HZ: float = 1800.0
 const MAX_FRAMES_PER_FILL: int = 4096
+## Coefficienti dei filtri ricalcolati ogni SVF_CONTROL_STEP campioni (0.7 ms a 22 kHz): le
+## frequenze cambiano lente, e tan() a ogni campione era il costo maggiore della sintesi.
+const SVF_CONTROL_STEP: int = 16
 
 ## Urto strutturale: colpo sordo nel casco (90 -> 42 Hz + rumore passa-basso <= 300 Hz).
 const IMPACT_DURATION_S: float = 0.22
@@ -93,13 +96,10 @@ var _wind_lp: float = 0.0
 var _wind_lp2: float = 0.0
 var _engine_phase: float = 0.0
 var _engine_smooth: float = 0.0
-## Stati dei filtri SVF ZDF: x = ic1eq, y = ic2eq (nessuna allocazione per campione).
-var _wind_wh1_svf: Vector2 = Vector2.ZERO
-var _wind_wh2_svf: Vector2 = Vector2.ZERO
+## Stati dei filtri SVF ZDF per slot 1..5 (sibili 1-2, getto, fischi 1-2): x = ic1eq, y = ic2eq.
+## Array indicizzato: niente match per campione.
+var _svf: PackedVector2Array = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 var _wind_gust_lp: float = 0.0
-var _engine_jet_svf: Vector2 = Vector2.ZERO
-var _engine_wh1_svf: Vector2 = Vector2.ZERO
-var _engine_wh2_svf: Vector2 = Vector2.ZERO
 var _alarm_phase: float = 0.0
 var _alarm_time: float = 0.0
 var _thunder_phase: float = 0.0
@@ -307,33 +307,47 @@ func synthesize_buffer(frame_count: int, synth_state: Dictionary, mix_rate: floa
 	var crack_alpha_hi := clampf(TAU * THUNDER_CRACK_HIGH_HZ * dt, 0.0, 1.0)
 	var crack_alpha_lo := clampf(TAU * THUNDER_CRACK_LOW_HZ * dt, 0.0, 1.0)
 	var impact_alpha := clampf(TAU * IMPACT_NOISE_CUTOFF_HZ * dt, 0.0, 1.0)
+	var c_w1 := Vector4.ZERO
+	var c_w2 := Vector4.ZERO
+	var c_jet := Vector4.ZERO
+	var c_wh1 := Vector4.ZERO
+	var c_wh2 := Vector4.ZERO
+	var wgain := 0.0
 
 	for i in range(frame_count):
 		var noise := _noise()
 		var sample := 0.0
+		var control := i % SVF_CONTROL_STEP == 0
 
 		_wind_lp += wind_alpha * (noise - _wind_lp)
 		_wind_lp2 += wind_alpha * (_wind_lp - _wind_lp2)
 		_wind_gust_lp += gust_alpha * (noise - _wind_gust_lp)
 		sample += _wind_lp2 * wind_amt * WIND_BODY_GAIN
 		if whistle_amt > 0.0001:
-			# Raffiche aperiodiche: il rumore lento sposta un poco i risonatori (niente sirena).
-			var g_mod := clampf(_wind_gust_lp * 18.0, -1.0, 1.0)
-			var wf1 := lerpf(WIND_WHISTLE1_MIN_HZ, WIND_WHISTLE1_MAX_HZ, speed_norm) * (1.0 + 0.05 * g_mod)
-			var wf2 := lerpf(WIND_WHISTLE2_MIN_HZ, WIND_WHISTLE2_MAX_HZ, speed_norm) * (1.0 - 0.04 * g_mod)
-			var bp1 := _svf_step(noise, svf_bp_coeffs(wf1, WIND_WHISTLE1_Q, rate), 1)
-			var bp2 := _svf_step(noise, svf_bp_coeffs(wf2, WIND_WHISTLE2_Q, rate), 2)
-			var wgain := WIND_WHISTLE_GAIN * whistle_amt * (0.85 + 0.25 * maxf(0.0, g_mod))
+			if control:
+				# Raffiche aperiodiche: il rumore lento sposta un poco i risonatori (niente sirena).
+				var g_mod := clampf(_wind_gust_lp * 18.0, -1.0, 1.0)
+				var wf1 := lerpf(WIND_WHISTLE1_MIN_HZ, WIND_WHISTLE1_MAX_HZ, speed_norm) * (1.0 + 0.05 * g_mod)
+				var wf2 := lerpf(WIND_WHISTLE2_MIN_HZ, WIND_WHISTLE2_MAX_HZ, speed_norm) * (1.0 - 0.04 * g_mod)
+				c_w1 = svf_bp_coeffs(wf1, WIND_WHISTLE1_Q, rate)
+				c_w2 = svf_bp_coeffs(wf2, WIND_WHISTLE2_Q, rate)
+				wgain = WIND_WHISTLE_GAIN * whistle_amt * (0.85 + 0.25 * maxf(0.0, g_mod))
+			var bp1 := _svf_step(noise, c_w1, 1)
+			var bp2 := _svf_step(noise, c_w2, 2)
 			sample += (bp1 * 0.65 + bp2 * 0.45) * wgain
 
 		_engine_smooth += (engine_target - _engine_smooth) * engine_alpha
 		if _engine_smooth > 0.001:
 			var load := clampf(_engine_smooth * density_k, 0.0, 1.0)
 			var freq := lerpf(ENGINE_FREQ_MIN, ENGINE_FREQ_MAX, load)
-			var jfreq := lerpf(ENGINE_JET_FREQ_MIN, ENGINE_JET_FREQ_MAX, load)
-			var jet := _svf_step(noise, svf_bp_coeffs(jfreq, ENGINE_JET_Q, rate), 3)
-			var wh1 := _svf_step(noise, svf_bp_coeffs(freq, ENGINE_WHINE_Q, rate), 4)
-			var wh2 := _svf_step(noise, svf_bp_coeffs(minf(freq * 1.6, minf(ENGINE_WHINE2_MAX_HZ, rate * SVF_MAX_FC_RATIO)), ENGINE_WHINE2_Q, rate), 5)
+			if control or c_jet == Vector4.ZERO:
+				var jfreq := lerpf(ENGINE_JET_FREQ_MIN, ENGINE_JET_FREQ_MAX, load)
+				c_jet = svf_bp_coeffs(jfreq, ENGINE_JET_Q, rate)
+				c_wh1 = svf_bp_coeffs(freq, ENGINE_WHINE_Q, rate)
+				c_wh2 = svf_bp_coeffs(minf(freq * 1.6, minf(ENGINE_WHINE2_MAX_HZ, rate * SVF_MAX_FC_RATIO)), ENGINE_WHINE2_Q, rate)
+			var jet := _svf_step(noise, c_jet, 3)
+			var wh1 := _svf_step(noise, c_wh1, 4)
+			var wh2 := _svf_step(noise, c_wh2, 5)
 			_engine_phase = fposmod(_engine_phase + freq * dt, 1.0)
 			var timbre := jet * 0.95 + wh1 * 0.90 + wh2 * 0.25 + sin(TAU * _engine_phase) * 0.06
 			sample += timbre * ENGINE_MAX_AMP * _engine_smooth * density_k
@@ -394,41 +408,12 @@ static func svf_bp_coeffs(fc_hz: float, q: float, rate: float) -> Vector4:
 
 ## Un campione del passa-banda ZDF sullo stato `slot` (1..5); aggiorna lo stato in place.
 func _svf_step(x: float, c: Vector4, slot: int) -> float:
-	var st := _svf_state(slot)
+	var st := _svf[slot]
 	var v3 := x - st.y
 	var v1 := c.x * st.x + c.y * v3
 	var v2 := st.y + c.y * st.x + c.z * v3
-	st.x = 2.0 * v1 - st.x
-	st.y = 2.0 * v2 - st.y
-	_svf_store(slot, st)
+	_svf[slot] = Vector2(2.0 * v1 - st.x, 2.0 * v2 - st.y)
 	return c.w * v1
-
-
-func _svf_state(slot: int) -> Vector2:
-	match slot:
-		1:
-			return _wind_wh1_svf
-		2:
-			return _wind_wh2_svf
-		3:
-			return _engine_jet_svf
-		4:
-			return _engine_wh1_svf
-	return _engine_wh2_svf
-
-
-func _svf_store(slot: int, st: Vector2) -> void:
-	match slot:
-		1:
-			_wind_wh1_svf = st
-		2:
-			_wind_wh2_svf = st
-		3:
-			_engine_jet_svf = st
-		4:
-			_engine_wh1_svf = st
-		_:
-			_engine_wh2_svf = st
 
 
 ## Inviluppo dell'allarme: sin^2 dentro la finestra (phase < ALARM_DUTY), 0 fuori.

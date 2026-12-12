@@ -223,6 +223,9 @@ func _process(_delta: float) -> bool:
 		_run("pause_menu_in_scene", _test_pause_menu_scene)
 		_run("title_and_help_in_scene", _test_title_and_help_scene)
 		_run("hud_discreet_markers", _test_hud_discreet_markers)
+		_run("hud_marker_text_throttled", _test_hud_marker_text_throttled)
+		_run("telemetry_once_per_frame", _test_telemetry_once_per_frame)
+		_run("radar_throttled", _test_radar_throttled)
 		_run("balloon_closed_loop_in_scene", _test_balloon_closed_loop_scene)
 		_run("balloon_upright_in_scene", _test_balloon_upright_scene)
 		_run("cloud_decks_3d_and_billows", _test_cloud_decks_scene)
@@ -5360,6 +5363,72 @@ func _test_marker_alpha_unit() -> void:
 	for bad: float in [NAN, INF, -INF]:
 		var a := H.compute_marker_alpha(bad, false, false)
 		_check(not is_nan(a) and a >= 0.0 and a <= 0.55, "distanza non finita gestita")
+
+
+## Prestazioni: il radar si aggiorna e ridisegna a 20 Hz dalla telemetria (costava ~10 ms a
+## frame); TAB e cambi di bersaglio lo aggiornano subito.
+func _test_radar_throttled() -> void:
+	var hud := _scene.get_node_or_null("HUD")
+	var player := _scene.get_node_or_null("Player")
+	if hud == null or player == null:
+		_check(false, "HUD e Player presenti")
+		return
+	_approx(HudControllerScript.RADAR_INTERVAL_S, 0.05, 0.0, "radar a 20 Hz")
+	var radar: Variant = hud.get("radar_minimap")
+	player.call("_emit_telemetry")
+	var base: Dictionary = (player.get("last_telemetry") as Dictionary).duplicate()
+	hud.set("_radar_next_us", 0)
+	base["heading_deg"] = 10.0
+	hud.call("on_telemetry", base)
+	_approx(float(radar.get("_heading_deg")), 10.0, 0.001, "primo aggiornamento del radar")
+	var d2 := base.duplicate()
+	d2["heading_deg"] = 50.0
+	hud.call("on_telemetry", d2)
+	_approx(float(radar.get("_heading_deg")), 10.0, 0.001, "subito dopo: radar invariato")
+	hud.set("_radar_next_us", 0)
+	hud.call("on_telemetry", d2)
+	_approx(float(radar.get("_heading_deg")), 50.0, 0.001, "dopo l'intervallo: radar aggiornato")
+
+
+## Prestazioni: la telemetria (HUD, radar, cruscotto, cielo, audio) parte una volta per frame
+## disegnato, non a ogni passo di fisica: con frame lenti i passi si accumulano e ogni ridisegno
+## in piu' rallentava ancora (spirale verso 15 FPS).
+func _test_telemetry_once_per_frame() -> void:
+	var player := _scene.get_node_or_null("Player")
+	if player == null:
+		_check(false, "Player presente")
+		return
+	var count := [0]
+	var cb := func(_d: Dictionary) -> void: count[0] += 1
+	player.connect("telemetry_updated", cb)
+	for i in 3:
+		player.call("_physics_process", 1.0 / 60.0)
+	_check(count[0] == 0, "nessuna telemetria dai passi di fisica (%d)" % count[0])
+	player.call("_process", 1.0 / 20.0)
+	_check(count[0] == 1, "una telemetria per frame (%d)" % count[0])
+	player.disconnect("telemetry_updated", cb)
+
+
+## Prestazioni: i testi dei marker (distanza, quota) si rifanno a MARKER_TEXT_INTERVAL_S, la
+## posizione a ogni frame. Riscrivere 20 testi a frame costava piu' di tutto il resto dell'HUD.
+func _test_hud_marker_text_throttled() -> void:
+	var hud := _scene.get_node_or_null("HUD")
+	var player := _scene.get_node_or_null("Player") as Node3D
+	if hud == null or player == null:
+		_check(false, "HUD e Player presenti")
+		return
+	_approx(HudControllerScript.MARKER_TEXT_INTERVAL_S, 0.1, 0.0, "testi dei marker a 10 Hz")
+	var start := player.global_transform
+	hud.call("_update_markers")
+	var m: Label = (hud.get("_markers") as Array)[0]
+	var text0 := m.text
+	player.global_position += Vector3(120.0, 0.0, 0.0)
+	hud.call("_process", 0.016)
+	_check(m.text == text0, "dopo un frame il testo non cambia")
+	hud.call("_process", 0.1)
+	_check(m.text != text0, "dopo 0.1 s il testo segue la distanza")
+	player.global_transform = start
+	hud.call("_update_markers")
 
 
 func _test_hud_discreet_markers() -> void:

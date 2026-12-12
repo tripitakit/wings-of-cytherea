@@ -24,6 +24,13 @@ const STATE_FLYING: int = 1
 const STATE_DEAD: int = 2
 const MARKER_SIZE: Vector2 = Vector2(180.0, 30.0)
 const MARKER_FONT_SIZE: int = 11
+## Testi dei marker (distanza, quota) rifatti a 10 Hz; la posizione segue ogni frame. Ogni testo
+## o override di tema cambiato rifa' l'impaginazione della Label: 20 marker a frame costavano
+## piu' di tutto il resto dell'HUD.
+const MARKER_TEXT_INTERVAL_S: float = 0.1
+## Radar aggiornato e ridisegnato a 20 Hz dalla telemetria (ricalcolo dei blip e _draw costavano
+## ~10 ms a frame); TAB e cambi di bersaglio lo aggiornano subito.
+const RADAR_INTERVAL_S: float = 0.05
 const MARKER_SELECTED_FONT_SIZE: int = 12
 const MARKER_OUTLINE_SIZE: int = 2
 const MARKER_OUTLINE_COLOR: Color = Color(0.0, 0.0, 0.0, 0.55)
@@ -77,6 +84,9 @@ var _message_label: Label
 var _hint_label: Label
 const HELP_HINT_TEXT: String = "[H] help"
 var _markers: Array[Label] = []
+var _marker_text_accum: float = 0.0
+## Prossimo aggiornamento del radar dalla telemetria (Time.get_ticks_usec()).
+var _radar_next_us: int = 0
 var _game_over: ColorRect
 var _game_over_label: Label
 var _message_time: float = 0.0
@@ -358,7 +368,13 @@ func on_telemetry(data: Dictionary) -> void:
 	if cockpit_dashboard != null:
 		cockpit_dashboard.update_from_telemetry(data)
 	_update_alarms(data)
-	_update_radar(data)
+	var now_us := Time.get_ticks_usec()
+	# Un potenziamento che cambia la portata aggiorna il radar subito.
+	if radar_minimap != null and not is_equal_approx(_radar_range_mult(), radar_minimap.range_multiplier):
+		_radar_next_us = 0
+	if now_us >= _radar_next_us:
+		_radar_next_us = now_us + int(RADAR_INTERVAL_S * 1e6)
+		_update_radar(data)
 	_update_target_label(data)
 	# Il terminale si chiude da solo appena il pilota decolla o muore.
 	if station_terminal != null and station_terminal.is_open() and int(data.get("state", STATE_FLYING)) != STATE_DOCKED:
@@ -430,7 +446,8 @@ func _process(delta: float) -> void:
 		_message_time -= delta
 		_message_label.modulate.a = clampf(_message_time / 0.8, 0.0, 1.0)
 	_alarm_label.modulate.a = 0.55 + 0.45 * absf(sin(_blink_time * 5.0))
-	_update_markers()
+	_marker_text_accum += delta
+	_update_markers(_marker_text_accum >= MARKER_TEXT_INTERVAL_S)
 
 
 # --- Aggiornamenti ------------------------------------------------------------------
@@ -512,9 +529,12 @@ func _update_alarms(data: Dictionary) -> void:
 	_alarm_label.text = "\n".join(alarms)
 
 
-func _update_markers() -> void:
+## refresh_text = false: solo posizione e opacita' (testi e stili restano quelli dell'ultimo giro).
+func _update_markers(refresh_text: bool = true) -> void:
 	if camera == null or player == null:
 		return
+	if refresh_text:
+		_marker_text_accum = 0.0
 	var target := get_selected_target()
 	for i in range(mini(_markers.size(), stations.size())):
 		var station: Node3D = stations[i]
@@ -524,18 +544,21 @@ func _update_markers() -> void:
 			continue
 		var selected := station == target
 		var base_color: Color = _marker_colors[i] if i < _marker_colors.size() else Color.WHITE
-		marker.add_theme_color_override("font_color", TARGET_COLOR if selected else base_color)
-		_place_world_marker(marker, station, TARGET_PREFIX if selected else "", selected)
+		var col: Color = TARGET_COLOR if selected else base_color
+		if marker.get_meta("font_color", Color(0, 0, 0, 0)) != col:
+			marker.set_meta("font_color", col)
+			marker.add_theme_color_override("font_color", col)
+		_place_world_marker(marker, station, TARGET_PREFIX if selected else "", selected, refresh_text)
 	# Marker dedicato solo se il bersaglio e' un organismo (harvester o wild floater).
 	if _target_marker != null:
 		var is_organism := target != null and not stations.has(target)
 		_target_marker.visible = is_organism
 		if is_organism:
-			_place_world_marker(_target_marker, target, TARGET_PREFIX, true)
+			_place_world_marker(_target_marker, target, TARGET_PREFIX, true, refresh_text)
 
 
 ## Testo, opacita' e posizione di un marker 3D->2D: dentro il viewport, lontano da radar e cruscotto.
-func _place_world_marker(marker: Label, node: Node3D, prefix: String, selected: bool = false) -> void:
+func _place_world_marker(marker: Label, node: Node3D, prefix: String, selected: bool = false, refresh_text: bool = true) -> void:
 	var viewport_size := _root.get_viewport_rect().size
 	var margin := 10.0
 	var half := MARKER_SIZE * 0.5
@@ -549,11 +572,19 @@ func _place_world_marker(marker: Label, node: Node3D, prefix: String, selected: 
 	elif st_alt - alt_now < -0.3:
 		arrow = "v"
 	var behind := camera.is_position_behind(world_pos)
-	if behind and not selected:
-		marker.text = "‹ %s %.0fm" % [_target_name(node), dist]
-	else:
-		marker.text = "%s%s\n%.0fm · %.1f km %s" % [prefix, _target_name(node), dist, st_alt, arrow]
-	marker.add_theme_font_size_override("font_size", MARKER_SELECTED_FONT_SIZE if selected else MARKER_FONT_SIZE)
+	if refresh_text or marker.get_meta("behind", not behind) != behind:
+		marker.set_meta("behind", behind)
+		var text: String
+		if behind and not selected:
+			text = "‹ %s %.0fm" % [_target_name(node), dist]
+		else:
+			text = "%s%s\n%.0fm · %.1f km %s" % [prefix, _target_name(node), dist, st_alt, arrow]
+		if marker.text != text:
+			marker.text = text
+	var font_size := MARKER_SELECTED_FONT_SIZE if selected else MARKER_FONT_SIZE
+	if marker.get_meta("font_size", 0) != font_size:
+		marker.set_meta("font_size", font_size)
+		marker.add_theme_font_size_override("font_size", font_size)
 	marker.modulate.a = compute_marker_alpha(dist, behind, selected)
 	marker.clip_text = true
 	marker.visible = true
@@ -562,7 +593,8 @@ func _place_world_marker(marker: Label, node: Node3D, prefix: String, selected: 
 		# Bersaglio alle spalle: marker sul bordo inferiore, dal lato opposto.
 		screen = viewport_size - screen
 		screen.y = viewport_size.y
-	marker.size = MARKER_SIZE
+	if marker.size != MARKER_SIZE:
+		marker.size = MARKER_SIZE
 	marker.position = clamp_marker_center(screen, viewport_size, margin) - half
 	# Il marker non deve coprire il pannello strumenti: se lo tocca, si sposta alla sua sinistra.
 	if instrument_panel != null:
@@ -599,14 +631,19 @@ static func clamp_marker_center(screen: Vector2, viewport_size: Vector2, margin:
 	return Vector2(clampf(screen.x, min_x, max_x), clampf(screen.y, min_y, max_y))
 
 
+## Moltiplicatore di portata del radar dai potenziamenti del pilota (1 senza).
+func _radar_range_mult() -> float:
+	var mods: Variant = player.get("upgrade_modifiers") if player != null else null
+	var radar_mult: Variant = (mods as Dictionary).get("radar_range_mult", 1.0) if mods is Dictionary else 1.0
+	return float(radar_mult) if (radar_mult is float or radar_mult is int) else 1.0
+
+
 func _update_radar(data: Dictionary) -> void:
 	if radar_minimap == null:
 		return
 	var atmo: Dictionary = data.get("atmo", {})
 	var pos: Variant = data.get("position", Vector3.ZERO)
-	var mods: Variant = player.get("upgrade_modifiers") if player != null else null
-	var radar_mult: Variant = (mods as Dictionary).get("radar_range_mult", 1.0) if mods is Dictionary else 1.0
-	radar_minimap.range_multiplier = float(radar_mult) if (radar_mult is float or radar_mult is int) else 1.0
+	radar_minimap.range_multiplier = _radar_range_mult()
 	radar_minimap.update_radar(pos if pos is Vector3 else Vector3.ZERO, float(data.get("heading_deg", 0.0)),
 		stations, weather_cells, float(atmo.get("wind_speed_ms", 0.0)), organisms, get_selected_target())
 
