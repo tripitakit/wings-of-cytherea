@@ -92,6 +92,18 @@ one shared human base body. The work stays procedural in Godot (no Blender, no `
 - **Review**: Godot renders of both variants (standing, gliding, wings folded, dive) are shown
   to the user before final values are fixed.
 
+- **Human proportions (user decision, 2026-12-12, option B).** Today the legs (hip to sole) are
+  ~36% of standing height; a person is ~50%. Same total height and span, new body pivots
+  (prone frame, metres; standing sole stays at z = 2.13 so `STANDING_BODY_Y` = 0.75 is unchanged):
+  `HIP_Z` 0.82 → 0.30, `THIGH_LENGTH` 0.56 → 0.82, `SHIN_LENGTH` 0.40 → 0.87,
+  new `ANKLE_HEIGHT` 0.14 (ankle centre above the flat sole), `SHOULDER_Z` −0.42 → −0.60.
+  Helmet centre (z −1.05) and wing pivots (z −0.4) unchanged. Engines (steampunk flatpack and
+  hitech pod) move up the back to centre z −0.05 so they no longer overhang the hips.
+  The prone length grows by ~0.2 m (toes stretched back). Accepted by the user.
+  This overrides "pivot nodes keep positions" above for these pivots only.
+- **Measured today (rest pose = flying, wings open)**: steampunk span 9.37 m, hitech 10.65 m;
+  prone length −1.56 … 2.13 m. Spans must stay within ±0.10 m.
+
 ## Left to the builder (my calls, open to correction)
 - Section counts and ring resolution of the lofts (smooth up close at chase distance 11 m,
   cheap for 19 NPCs; the far LOD already reduces cost).
