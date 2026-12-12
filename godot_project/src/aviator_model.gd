@@ -23,6 +23,8 @@ const SUIT_COLOR: Color = Color(0.62, 0.56, 0.46)
 const VISOR_SILVER: Color = Color(0.86, 0.90, 0.95)
 ## Modulo motore flatpack: larghezza (X), altezza (Y), lunghezza (Z).
 const FLATPACK_SIZE: Vector3 = Vector3(0.78, 0.24, 0.95)
+## Guscio del flatpack: scatola arrotondata (superellisse).
+const FLATPACK_POWER: float = 4.0
 ## Gambe: anca -> ginocchio -> caviglia (lungo +Z nel riferimento prono del corpo).
 ## Proporzioni umane: dall'anca alla suola circa meta' dell'altezza in piedi (3,5 m).
 const HIP_Z: float = 0.30
@@ -194,6 +196,8 @@ const VISOR_ANCHOR: Vector3 = Vector3(0.0, -0.05, -0.30)
 const ARM_SHOULDER_X: float = 0.52
 const HIP_X: float = 0.2
 const TORSO_POWER: float = 2.4
+## Quote delle fasce d'ottone steampunk sul busto (petto, vita, cintura).
+const BRASS_BAND_Z: Array = [-0.30, -0.02, 0.20]
 ## Sezioni intermedie morbide inserite tra quelle scritte a mano (MeshLoft.smooth_sections).
 const LOFT_SMOOTH_STEPS: int = 2
 const HELMET_SMOOTH_STEPS: int = 3
@@ -260,6 +264,47 @@ func _build_base_helmet(shell_mat: Material, visor_mat: StandardMaterial3D, viso
 	return helmet_root
 
 
+## Sezione del busto (ammorbidito) alla quota z.
+static func _torso_section_at(z: float) -> Vector4:
+	var secs := MeshLoftScript.smooth_sections(TORSO_SECTIONS, LOFT_SMOOTH_STEPS)
+	for i in range(secs.size() - 1):
+		var a: Vector4 = secs[i]
+		var b: Vector4 = secs[i + 1]
+		if z <= b.x:
+			return a.lerp(b, clampf((z - a.x) / (b.x - a.x), 0.0, 1.0))
+	return secs[secs.size() - 1]
+
+
+## Fascia chiusa attorno al busto alla quota z: larga width, sollevata di lift dalla superficie.
+static func _torso_band(z: float, width: float, lift: float) -> ArrayMesh:
+	var secs: Array = []
+	for k in range(3):
+		var zz := z + (float(k) - 1.0) * width * 0.5
+		var t := _torso_section_at(zz)
+		secs.append(Vector4(zz, t.y + lift, t.z + lift, t.w))
+	return MeshLoftScript.loft(secs, 24, TORSO_POWER)
+
+
+## Guscio sul braccio tra z0 e z1 (riferimento della spalla), staccato di lift, sull'arco dato.
+static func _arm_shell(z0: float, z1: float, lift: float, arc_from: float, arc_to: float) -> ArrayMesh:
+	var secs: Array = []
+	for sec: Vector4 in MeshLoftScript.smooth_sections(ARM_SECTIONS, LOFT_SMOOTH_STEPS):
+		if sec.x >= z0 and sec.x <= z1:
+			secs.append(Vector4(sec.x, sec.y + lift, sec.z + lift, sec.w))
+	if arc_to - arc_from >= TAU - 0.001:
+		return MeshLoftScript.loft(secs, 16)
+	return MeshLoftScript.loft_patch(secs, 16, 2.0, arc_from, arc_to)
+
+
+## Striscia sulla superficie del busto tra z0 e z1, centrata sull'angolo angle (0 = +X, PI/2 = +Y).
+static func _torso_stripe(z0: float, z1: float, angle: float, half_arc: float, lift: float) -> ArrayMesh:
+	var secs: Array = []
+	for sec: Vector4 in MeshLoftScript.smooth_sections(TORSO_SECTIONS, LOFT_SMOOTH_STEPS):
+		if sec.x >= z0 and sec.x <= z1:
+			secs.append(Vector4(sec.x, sec.y + lift, sec.z + lift, sec.w))
+	return MeshLoftScript.loft_patch(secs, 6, TORSO_POWER, angle - half_arc, angle + half_arc)
+
+
 ## Sezioni del guscio del casco dopo l'ammorbidimento (quelle usate davvero dalla mesh).
 static func _helmet_shell_sections() -> Array:
 	return MeshLoftScript.smooth_sections(HELMET_SECTIONS, HELMET_SMOOTH_STEPS)
@@ -284,32 +329,30 @@ func _build_suit() -> void:
 	var brass := _brass_mat()
 	var copper := _copper_mat()
 	var suit_root := _build_base_body(suit_mat, _iron_mat(), _iron_mat())
-	# Fasce d'ottone.
-	for i in range(4):
-		var band := TorusMesh.new()
-		band.inner_radius = 0.40 - i * 0.03
-		band.outer_radius = 0.46 - i * 0.03
-		_add_mesh(suit_root, band, brass, Vector3(0.0, 0.0, -0.27 + i * 0.37), Vector3(PI * 0.5, 0.0, 0.0))
-	# Collare d'ottone.
+	# Fasce d'ottone che seguono il busto (petto, vita, cintura).
+	for z: float in BRASS_BAND_Z:
+		_add_mesh(suit_root, _torso_band(z, 0.05, 0.015), brass, Vector3.ZERO)
+	# Collare d'ottone attorno al collo.
 	var collar := TorusMesh.new()
-	collar.inner_radius = 0.28
-	collar.outer_radius = 0.42
-	_add_mesh(suit_root, collar, brass, Vector3(0.0, 0.05, -0.72), Vector3(PI * 0.5, 0.0, 0.0))
-	# Spallacci.
+	collar.inner_radius = 0.19
+	collar.outer_radius = 0.30
+	_add_mesh(suit_root, collar, brass, Vector3(0.0, 0.05, -0.70), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.05, 1.0, 0.85))
+	# Bombole O2 in rame sulla parte bassa della schiena, sotto il motore.
 	for side in [-1.0, 1.0]:
-		_add_mesh(suit_root, _sphere(0.24), plate_mat, Vector3(side * 0.46, 0.1, -0.5), Vector3.ZERO, Vector3(1.0, 0.7, 1.3))
-		_add_mesh(suit_root, _box(Vector3(0.06, 0.06, 0.4)), brass, Vector3(side * 0.5, 0.26, -0.5))
-		# Bombole O2 in rame sui fianchi.
-		var tank := CylinderMesh.new()
-		tank.top_radius = 0.1
-		tank.bottom_radius = 0.1
-		tank.height = 0.62
-		_add_mesh(suit_root, tank, copper, Vector3(side * 0.3, 0.3, 0.75), Vector3(PI * 0.5, 0.0, 0.0))
-		_add_mesh(suit_root, _sphere(0.1), copper, Vector3(side * 0.3, 0.3, 0.44))
-		_add_mesh(suit_root, _cylinder(0.035, 0.08), brass, Vector3(side * 0.3, 0.3, 1.08), Vector3(PI * 0.5, 0.0, 0.0))
+		var tank := CapsuleMesh.new()
+		tank.radius = 0.09
+		tank.height = 0.46
+		_add_mesh(suit_root, tank, copper, Vector3(side * 0.17, 0.24, 0.24), Vector3(PI * 0.5, 0.0, 0.0))
+		_add_mesh(suit_root, _cylinder(0.03, 0.06), brass, Vector3(side * 0.17, 0.24, 0.49), Vector3(PI * 0.5, 0.0, 0.0))
+	# Spallacci a piastra e bracciali di rame sulle braccia.
+	for arm: Node3D in _arm_pivots:
+		var side := signf(arm.position.x)
+		var outer := 0.0 if side > 0.0 else PI
+		_add_mesh(arm, _arm_shell(-0.2, 0.14, 0.03, outer - 1.7, outer + 1.7), plate_mat, Vector3.ZERO).name = "Pauldron"
+		_add_mesh(arm, _arm_shell(0.70, 0.98, 0.02, 0.0, TAU), copper, Vector3.ZERO).name = "Bracer"
 
 
-## Casco steampunk: guscio color tela, visiera argentata altamente riflettente.
+## Casco steampunk: guscio color tela, visiera argentata altamente riflettente, bulloni d'ottone.
 func _build_helmet() -> void:
 	var visor_mat := StandardMaterial3D.new()
 	visor_mat.albedo_color = VISOR_SILVER
@@ -320,7 +363,10 @@ func _build_helmet() -> void:
 	visor_mat.emission = Color(1.0, 0.15, 0.08)
 	visor_mat.emission_energy_multiplier = 0.0
 	var shell_mat := _mat(_pal("suit", SUIT_COLOR).lightened(0.1), _suit_roughness(0.5), 0.2)
-	_build_base_helmet(shell_mat, visor_mat, "SilverVisor")
+	var helmet := _build_base_helmet(shell_mat, visor_mat, "SilverVisor")
+	for side in [-1.0, 1.0]:
+		var hw := _helmet_section_at(0.0).y
+		_add_mesh(helmet, _cylinder(0.05, 0.05), _brass_mat(), Vector3(side * (hw - 0.005), 0.0, 0.02), Vector3(0.0, 0.0, PI * 0.5))
 
 
 ## Ala steampunk a falco: braccio (spalla), ala media e punta con primarie appuntite.
@@ -412,7 +458,12 @@ func _build_flatpack_engine() -> void:
 	engine.name = "FlatpackEngine"
 	engine.position = Vector3(0.0, 0.42 + FLATPACK_SIZE.y * 0.5 - 0.1, ENGINE_Z)
 	_body_pivot.add_child(engine)
-	var body := _add_mesh(engine, _box(FLATPACK_SIZE), _iron_mat(), Vector3.ZERO)
+	var hx := FLATPACK_SIZE.x * 0.5
+	var hy := FLATPACK_SIZE.y * 0.5
+	var hz := FLATPACK_SIZE.z * 0.5
+	var shell := [Vector4(-hz, hx * 0.8, hy * 0.7, 0.0), Vector4(-hz + 0.07, hx, hy, 0.0),
+		Vector4(hz - 0.07, hx, hy, 0.0), Vector4(hz, hx * 0.85, hy * 0.75, 0.0)]
+	var body := _add_mesh(engine, MeshLoftScript.loft(shell, 24, FLATPACK_POWER), _iron_mat(), Vector3.ZERO)
 	body.name = "FlatpackBody"
 	# Piastra superiore e bordi d'ottone.
 	_add_mesh(engine, _box(Vector3(FLATPACK_SIZE.x * 0.9, 0.02, FLATPACK_SIZE.z * 0.85)), _brass_mat(), Vector3(0.0, FLATPACK_SIZE.y * 0.5 + 0.01, 0.0))
@@ -426,8 +477,8 @@ func _build_flatpack_engine() -> void:
 	_engine_material.emission_energy_multiplier = 0.2
 	for side in [-1.0, 1.0]:
 		var nozzle_x: float = side * FLATPACK_SIZE.x * 0.25
-		_add_mesh(engine, _box(Vector3(0.26, 0.13, 0.1)), _copper_mat(), Vector3(nozzle_x, -0.01, FLATPACK_SIZE.z * 0.5 + 0.04))
-		var glow := _add_mesh(engine, _box(Vector3(0.2, 0.08, 0.02)), _engine_material, Vector3(nozzle_x, -0.01, FLATPACK_SIZE.z * 0.5 + 0.1))
+		_add_mesh(engine, _cylinder(0.09, 0.12), _copper_mat(), Vector3(nozzle_x, -0.01, FLATPACK_SIZE.z * 0.5 + 0.03), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.3, 1.0, 0.8))
+		var glow := _add_mesh(engine, _cylinder(0.07, 0.02), _engine_material, Vector3(nozzle_x, -0.01, FLATPACK_SIZE.z * 0.5 + 0.09), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.3, 1.0, 0.8))
 		glow.name = "Nozzle_%s" % ("R" if side > 0.0 else "L")
 		# Tubi di rame laterali.
 		var pipe := _cylinder(0.035, FLATPACK_SIZE.z * 0.9)
@@ -465,14 +516,15 @@ func _build_suit_hitech() -> void:
 	var graphite := _mat(GRAPHITE_COLOR, 0.3, 0.4)
 	var accent := _mat(_pal("accent", Color.WHITE), 0.3, 0.2)
 	var suit_root := _build_base_body(suit_mat, graphite, graphite)
-	for side in [-1.0, 1.0]:
-		_add_mesh(suit_root, _box(Vector3(0.05, 0.04, 1.1)), accent, Vector3(side * 0.3, 0.27, 0.1))
+	# Strisce d'accento sui fianchi, dall'ascella all'anca, a filo della tuta.
+	for angle: float in [0.0, PI]:
+		_add_mesh(suit_root, _torso_stripe(-0.52, 0.34, angle, 0.09, 0.006), accent, Vector3.ZERO).name = "AccentStripe"
 	var collar := TorusMesh.new()
-	collar.inner_radius = 0.26
-	collar.outer_radius = 0.36
-	_add_mesh(suit_root, collar, graphite, Vector3(0.0, 0.03, -0.7), Vector3(PI * 0.5, 0.0, 0.0))
-	# Zaino di supporto vitale integrato (al posto delle bombole di rame).
-	_add_mesh(suit_root, _box(Vector3(0.5, 0.12, 0.7)), suit_mat, Vector3(0.0, 0.32, 0.45))
+	collar.inner_radius = 0.19
+	collar.outer_radius = 0.28
+	_add_mesh(suit_root, collar, graphite, Vector3(0.0, 0.04, -0.70), Vector3(PI * 0.5, 0.0, 0.0), Vector3(1.05, 1.0, 0.85))
+	# Zaino di supporto vitale integrato: placca dorsale che segue la schiena.
+	_add_mesh(suit_root, _torso_stripe(-0.50, 0.30, PI * 0.5, 0.75, 0.03), suit_mat, Vector3.ZERO).name = "LifePack"
 
 
 ## Casco liscio con visiera scura a specchio.

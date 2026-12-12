@@ -144,6 +144,7 @@ func _initialize() -> void:
 	_run("npc_standing_boots_flat", _test_npc_standing_boots_flat)
 	_run("human_proportions", _test_human_proportions)
 	_run("aviator_base_body", _test_aviator_base_body)
+	_run("aviator_variant_details", _test_aviator_variant_details)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -1937,7 +1938,7 @@ func _test_steampunk_pilot() -> void:
 	_check(engine != null, "nodo FlatpackEngine")
 	if engine != null:
 		var body := engine.get_node_or_null("FlatpackBody") as MeshInstance3D
-		var sz: Vector3 = (body.mesh as BoxMesh).size if body != null else Vector3.ZERO
+		var sz: Vector3 = body.mesh.get_aabb().size if body != null else Vector3.ZERO
 		_check(sz.y <= 0.28 and sz.x >= 0.7 and sz.z >= 0.85, "flatpack basso e largo (%s)" % sz)
 		_check(engine.find_child("Nozzle_L", true, false) != null and engine.find_child("Nozzle_R", true, false) != null, "doppi ugelli")
 	var visor := player.find_child("SilverVisor", true, false) as MeshInstance3D
@@ -2272,6 +2273,38 @@ func _test_aviator_base_body() -> void:
 			_check(vb.get_center().z < 0.0, "%s: visiera sul lato del viso (-Z)" % kind)
 			_check(hb.size.z > hb.size.x, "%s: casco a goccia (%.2f > %.2f)" % [kind, hb.size.z, hb.size.x])
 			_check(visor.material_override == model._visor_material, "%s: visiera con il materiale runtime" % kind)
+		pivot.free()
+
+
+func _test_aviator_variant_details() -> void:
+	var A := AviatorModelScript
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var pivot := Node3D.new()
+		var model := A.new(kind, A.palette_for(kind, 3))
+		model.build(pivot)
+		var suit := pivot.get_node("PressureSuit") as Node3D
+		var torso := suit.get_node("Torso") as MeshInstance3D
+		var tb := torso.mesh.get_aabb().grow(0.08)
+		var details := 0
+		for c in suit.get_children():
+			var mi := c as MeshInstance3D
+			if mi == null or mi == torso:
+				continue
+			details += 1
+			var centre := mi.transform * mi.mesh.get_aabb().get_center()
+			_check(tb.has_point(centre), "%s: dettaglio %s aderente al busto (%s)" % [kind, mi.name, centre])
+		_check(details >= 3, "%s: dettagli sul busto (%d)" % [kind, details])
+		var engine := pivot.get_node("FlatpackEngine") as Node3D
+		var body := engine.get_node_or_null("FlatpackBody") as MeshInstance3D
+		_check(body != null and not (body.mesh is BoxMesh), "%s: motore arrotondato, non una scatola" % kind)
+		if body != null:
+			var bb := body.transform * body.mesh.get_aabb()
+			var limit := AABB(-A.FLATPACK_SIZE * 0.5, A.FLATPACK_SIZE).grow(0.05)
+			if kind == A.KIND_STEAMPUNK:
+				_check(limit.encloses(bb), "%s: motore entro FLATPACK_SIZE (%s)" % [kind, bb])
+			for n in ["Nozzle_L", "Nozzle_R", "PlumeOrigin"]:
+				var node := engine.find_child(n, true, false) as Node3D
+				_check(node != null and node.position.z >= bb.end.z - 0.06, "%s: %s in coda al motore" % [kind, n])
 		pivot.free()
 
 
@@ -3297,9 +3330,9 @@ func _test_impact_shake_flash_unit() -> void:
 
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
-const SNAPSHOT_MESH_COUNT: int = 120
-const SNAPSHOT_GEO: float = 422.286
-const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_MESH_COUNT: int = 119
+const SNAPSHOT_GEO: float = 413.257
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
 
