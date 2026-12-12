@@ -8,6 +8,7 @@ extends Node3D
 
 const AtmosphereModelScript := preload("res://src/atmosphere_model.gd")
 const CLOUD_SHADER := preload("res://shaders/venus_cloud_layer.gdshader")
+const STORM_FUNNEL_SHADER := preload("res://shaders/storm_funnel.gdshader")
 const WeatherSystemScript := preload("res://src/weather_system.gd")
 
 ## Fulmini.
@@ -18,9 +19,6 @@ const FLASH_DECAY_RATE: float = 3.2
 const FLASH_SUN_BOOST: float = 3.0
 const FLASH_AMBIENT_BOOST: float = 2.2
 const LIGHTNING_LIGHT_ENERGY: float = 16.0
-## Celle meteo: anelli per imbuto/colonna e velocita' di salita/discesa degli anelli.
-const CELL_RING_COUNT: int = 7
-const CELL_RING_FLOW_SPEED: float = 0.12
 ## Correnti ascensionali/discensionali: nastri semitrasparenti a spirale che ruotano in modo da
 ## sembrare salire o scendere al 30% della velocita' della corrente (mai piu' veloci del pilota).
 const SPIRAL_STRANDS: int = 2
@@ -42,6 +40,19 @@ const STORM_FUNNEL_RINGS: int = 24
 const STORM_FUNNEL_SEGMENTS: int = 48
 ## Foschia attorno ai vortici: piena entro il raggio, nulla oltre STORM_HAZE_REACH raggi.
 const STORM_HAZE_REACH: float = 3.0
+## Gusci concentrici dell'imbuto: scala orizzontale (dal piu' esterno) e cupezza relativa.
+const STORM_FUNNEL_SHELLS: int = 4
+const STORM_SHELL_SCALES: Array[float] = [1.0, 0.8, 0.6, 0.4]
+const STORM_SHELL_DARKEN: Array[float] = [1.0, 0.85, 0.72, 0.6]
+const STORM_FUNNEL_COLOR: Color = Color(0.2, 0.15, 0.22)
+const STORM_FUNNEL_RIM: Color = Color(0.42, 0.36, 0.4)
+const STORM_FUNNEL_OPACITY: float = 0.5
+## Nel vortice la nebbia e' STORM_FOG_MULTIPLIER volte piu' fitta e tende a STORM_FOG_COLOR.
+const STORM_FOG_MULTIPLIER: float = 3.0
+const STORM_FOG_COLOR: Color = Color(0.3, 0.22, 0.28)
+const STORM_FOG_TINT: float = 0.5
+## L'imbuto ha una nebbia propria pari a questa frazione di quella della scena.
+const STORM_FUNNEL_FOG_REACH: float = 0.35
 const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
 const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 
@@ -120,9 +131,12 @@ var _base_sun_energy: float = 1.0
 var _base_ambient_energy: float = 0.7
 var _base_sky_top: Color = Color(0.86, 0.72, 0.45)
 var _weather_cells: Array = []
-var _cell_time: float = 0.0
 var _rain_material: StandardMaterial3D
 var _streak_material: StandardMaterial3D
+## Materiali degli imbuti di tempesta (ricevono il lampo dei fulmini).
+var _funnel_materials: Array[ShaderMaterial] = []
+## Foschia di tempesta attorno al pilota (0..1), dall'ultimo update_for_altitude.
+var last_storm_haze: float = 0.0
 var _built: bool = false
 
 
@@ -166,7 +180,7 @@ func _process(delta: float) -> void:
 
 
 ## Aggiorna cielo, nebbia, sole e particelle per la quota corrente.
-func update_for_altitude(alt_km: float, atmo: Dictionary, _target_position: Vector3) -> void:
+func update_for_altitude(alt_km: float, atmo: Dictionary, target_position: Vector3) -> void:
 	if environment == null:
 		return
 	var t := clampf((alt_km - AtmosphereModelScript.ALTITUDE_MIN_KM) /
@@ -176,9 +190,15 @@ func update_for_altitude(alt_km: float, atmo: Dictionary, _target_position: Vect
 
 	var calm := calm_band_factor(alt_km)
 	last_calm_factor = calm
-	environment.fog_light_color = fog_color
+	# Vicino a un vortice di tempesta l'aria si chiude: nebbia piu' fitta e piu' cupa.
+	var haze := storm_haze_factor(target_position, _weather_cells)
+	last_storm_haze = haze
+	environment.fog_light_color = fog_color.lerp(STORM_FOG_COLOR, STORM_FOG_TINT * haze)
 	# Nella fascia di quiete l'aria si apre: si vedono le creste sotto e la volta sopra.
-	environment.fog_density = fog_density * FOG_DENSITY_SCALE * lerpf(1.0, CALM_FOG_MULTIPLIER, calm)
+	environment.fog_density = fog_density * FOG_DENSITY_SCALE * lerpf(1.0, CALM_FOG_MULTIPLIER, calm) * lerpf(1.0, STORM_FOG_MULTIPLIER, haze)
+	for m in _funnel_materials:
+		m.set_shader_parameter("fog_color", environment.fog_light_color)
+		m.set_shader_parameter("fog_density", environment.fog_density)
 
 	# Nel canyon di quiete il cielo si stacca: zenit piu' chiaro, orizzonte avorio-dorato.
 	sky_material.sky_top_color = Color(0.45, 0.16, 0.05).lerp(Color(0.86, 0.88, 0.95), t).lerp(
@@ -315,6 +335,8 @@ func _apply_flash() -> void:
 	sun.light_energy = _base_sun_energy + flash_level * FLASH_SUN_BOOST
 	environment.ambient_light_energy = _base_ambient_energy + flash_level * FLASH_AMBIENT_BOOST
 	sky_material.sky_top_color = _base_sky_top.lerp(Color(0.92, 0.9, 1.0), clampf(flash_level * 0.7, 0.0, 0.7))
+	for m in _funnel_materials:
+		m.set_shader_parameter("flash", flash_level)
 
 
 func _build_lightning() -> void:
@@ -362,6 +384,7 @@ func setup_weather(cells: Array) -> void:
 	for n in weather_nodes:
 		n.queue_free()
 	weather_nodes.clear()
+	_funnel_materials.clear()
 	_weather_cells = cells.duplicate()
 	for cell in _weather_cells:
 		if not (cell is Dictionary):
@@ -382,10 +405,14 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	var radius := float(cell.get("radius_m", 100.0))
 	var height := float(cell.get("height_km", 4.0)) * AtmosphereModelScript.WORLD_Y_PER_KM
 	root.set_meta("height", height)
+	var spin := Node3D.new()
+	spin.name = "Spin"
+	root.add_child(spin)
+	if kind == WeatherSystemScript.KIND_STORM_VORTEX:
+		_build_storm_funnel(spin, cell, radius, height)
+		return root
 	var color := Color(0.35, 0.25, 0.4, 0.22)
 	match kind:
-		"storm_vortex":
-			color = Color(0.3, 0.22, 0.32, 0.26)
 		"updraft":
 			color = UPDRAFT_RIBBON_COLOR
 		"downdraft":
@@ -396,9 +423,6 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_color = color
 	mat.disable_receive_shadows = true
-	var spin := Node3D.new()
-	spin.name = "Spin"
-	root.add_child(spin)
 	if kind == "updraft" or kind == "downdraft":
 		var spiral_r := radius * SPIRAL_RADIUS_RATIO
 		var pitch := radius * SPIRAL_PITCH_RATIO
@@ -416,28 +440,49 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin.add_child(mi)
 		return root
-	for i in range(CELL_RING_COUNT):
-		var t := float(i) / float(CELL_RING_COUNT - 1)
-		var ring_r := radius
-		if kind == "storm_vortex":
-			# Imbuto: stretto in basso, largo in alto.
-			ring_r = radius * lerpf(0.3, 1.0, t)
-		else:
-			ring_r = radius * (0.75 + 0.1 * sin(t * PI * 2.0))
-		var torus := TorusMesh.new()
-		torus.inner_radius = ring_r * 0.9
-		torus.outer_radius = ring_r
-		torus.rings = 40
-		torus.ring_segments = 6
-		var mi := MeshInstance3D.new()
-		mi.name = "Ring_%d" % i
-		mi.mesh = torus
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = Vector3(0.0, (t - 0.5) * height, 0.0)
-		mi.rotation = Vector3(0.08 * sin(float(i)), 0.0, 0.08 * cos(float(i)))
-		spin.add_child(mi)
 	return root
+
+
+## Imbuto di tempesta: STORM_FUNNEL_SHELLS gusci concentrici sulla stessa mesh, ognuno con il
+## suo materiale shader. I gusci interni girano piu' veloci (velocita' angolare = v / r) e
+## sono piu' cupi; il rumore e il moto sono tutti sulla GPU.
+func _build_storm_funnel(spin: Node3D, cell: Dictionary, radius: float, height: float) -> void:
+	var mesh := storm_funnel_mesh(radius, height)
+	var swirl := absf(float(cell.get("swirl_ms", 0.0)))
+	var vertical := float(cell.get("vertical_ms", 0.0))
+	if is_nan(swirl) or is_inf(swirl):
+		swirl = 0.0
+	if is_nan(vertical) or is_inf(vertical):
+		vertical = 0.0
+	var seed := float(absi(hash(str(cell.get("id", "")))) % 1000) * 0.137
+	for i in range(STORM_FUNNEL_SHELLS):
+		var k := STORM_SHELL_SCALES[i]
+		var dark := STORM_SHELL_DARKEN[i]
+		var m := ShaderMaterial.new()
+		m.shader = STORM_FUNNEL_SHADER
+		m.set_shader_parameter("storm_color", STORM_FUNNEL_COLOR.darkened(1.0 - dark))
+		m.set_shader_parameter("rim_color", STORM_FUNNEL_RIM.darkened(1.0 - dark))
+		m.set_shader_parameter("opacity", STORM_FUNNEL_OPACITY)
+		m.set_shader_parameter("swirl_speed", (0.05 + swirl / maxf(radius, 1.0)) / k)
+		m.set_shader_parameter("rise_speed", vertical / maxf(height, 1.0))
+		m.set_shader_parameter("seed", seed + float(i) * 3.7)
+		m.set_shader_parameter("sway", radius * 0.12)
+		m.set_shader_parameter("shell_scale", k)
+		m.set_shader_parameter("flash", flash_level)
+		m.set_shader_parameter("fog_reach", STORM_FUNNEL_FOG_REACH)
+		if environment != null:
+			m.set_shader_parameter("fog_color", environment.fog_light_color)
+			m.set_shader_parameter("fog_density", environment.fog_density)
+		_funnel_materials.append(m)
+		var mi := MeshInstance3D.new()
+		mi.name = "Funnel_%d" % i
+		mi.mesh = mesh
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3(k, 1.0, k)
+		# Il rigonfiamento e l'ondeggiamento escono dalla AABB della mesh.
+		mi.extra_cull_margin = radius * 0.6
+		spin.add_child(mi)
 
 
 ## Raggio dell'imbuto (in raggi della cella) all'altezza t (0 fondo, 1 cima): stretto in basso
@@ -565,28 +610,14 @@ static func spiral_ribbon_mesh(r: float, h: float, pitch: float, width: float) -
 func _update_weather_cells(delta: float) -> void:
 	if weather_nodes.is_empty():
 		return
-	_cell_time += delta
 	for node in weather_nodes:
 		var spin := node.get_node_or_null("Spin") as Node3D
 		if spin == null:
 			continue
-		var swirl := float(node.get_meta("swirl_ms", 0.0))
-		var vertical := float(node.get_meta("vertical_ms", 0.0))
-		var height := float(node.get_meta("height", 100.0))
 		if node.has_meta("spiral_rate"):
-			# Spirale: la rotazione la fa scorrere in verticale alla velocita' della corrente.
+			# Spirale: la rotazione la fa scorrere in verticale al 30% della velocita' della corrente.
 			spin.rotate_y(delta * float(node.get_meta("spiral_rate")))
-			continue
-		spin.rotate_y(delta * (0.05 + swirl * 0.02))
-		# Gli anelli scorrono verso l'alto (updraft) o verso il basso (downdraft).
-		var n := spin.get_child_count()
-		for i in range(n):
-			var ring := spin.get_child(i) as Node3D
-			var base_t := float(i) / float(maxi(n - 1, 1))
-			var t := fposmod(base_t + _cell_time * CELL_RING_FLOW_SPEED * signf(vertical) * clampf(absf(vertical) / 10.0, 0.0, 1.5), 1.0)
-			if str(node.get_meta("kind", "")) == "storm_vortex":
-				t = base_t
-			ring.position.y = (t - 0.5) * height
+		# Vortici: tutto il moto e' nello shader.
 
 
 func _build_environment() -> void:

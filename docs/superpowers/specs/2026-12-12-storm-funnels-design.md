@@ -26,6 +26,10 @@ world when the pilot is inside it.
 - Haze: `storm_haze_factor(pos, cells)` is 1 inside a vortex radius, 0 beyond 3 R or outside its
   height band (smooth). Fog density × lerp(1, 3, f); fog colour pulled 50 % toward the dark storm
   tint at f = 1.
+- Added during build: in game renders the dense low-altitude fog erased the funnel beyond
+  ~600 m. The shader computes its own fog (`fog_disabled` render mode) at 35 % of the scene's
+  density, fed each frame from `update_for_altitude`, so the funnel reads from ~1.5 km.
+  Measured cost (GTX 1650 SUPER, 1600×900): within noise (< 0.5 ms) far, near and inside.
 - Rings removed from the code (drafts already use ribbons).
 
 **Left to the builder.** Noise details, exact colours within the brief, test names.

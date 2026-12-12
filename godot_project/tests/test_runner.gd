@@ -247,6 +247,7 @@ func _process(_delta: float) -> bool:
 		_run("wing_collider_lateral_contact", _test_wing_collider_scene)
 		_run("collided_feedback_wiring", _test_collided_wiring_scene)
 		_run("drafts_doubled_in_scene", _test_drafts_scene)
+		_run("storm_funnels_in_scene", _test_storm_funnels_scene)
 		_run("throttle_in_scene", _test_throttle_scene)
 		_run("launch_outward_from_habitats_in_scene", _test_launch_outward_scene)
 		_run("first_person_camera_in_scene", _test_first_person_scene)
@@ -6282,13 +6283,65 @@ func _test_drafts_scene() -> void:
 		var cd := down_mat.albedo_color
 		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
 		_check(cd.a <= 0.501, "discendente semitrasparente (%.2f)" % cd.a)
-	var vortex := visuals.find_child("WeatherCell_KrakenMaelstrom", true, false) as Node3D
-	_check(vortex != null and vortex.get_node("Spin").get_child(0).name.begins_with("Ring_"), "vortici: restano gli anelli a imbuto")
 	# La rotazione per frame segue la velocita' della corrente (10.5 m/s in salita).
 	var before := spin.rotation.y
 	visuals.call("_update_weather_cells", 0.1)
 	var expected := wrapf(before + V.spiral_spin_rate(10.5, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
 	_approx(wrapf(spin.rotation.y, -PI, PI), expected, 0.0001, "termica nord ruota alla velocita' della corrente")
+
+
+func _test_storm_funnels_scene() -> void:
+	var V := AtmosphereVisualsScript
+	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
+	var vortex := visuals.find_child("WeatherCell_KrakenMaelstrom", true, false) as Node3D if visuals != null else null
+	if vortex == null:
+		_check(false, "vortice Kraken presente")
+		return
+	var spin := vortex.get_node("Spin") as Node3D
+	_check(spin.get_child_count() == V.STORM_FUNNEL_SHELLS and V.STORM_FUNNEL_SHELLS == 4, "vortice: 4 gusci (%d)" % spin.get_child_count())
+	var prev_swirl := -INF
+	var inward := true
+	var shaders_ok := true
+	for i in range(spin.get_child_count()):
+		var mi := spin.get_child(i) as MeshInstance3D
+		_check(mi != null and mi.name == "Funnel_%d" % i, "guscio Funnel_%d" % i)
+		if mi == null:
+			return
+		var mat := mi.material_override as ShaderMaterial
+		shaders_ok = shaders_ok and mat != null and mat.shader != null and mat.shader.resource_path == "res://shaders/storm_funnel.gdshader"
+		if mat == null:
+			continue
+		var sw := float(mat.get_shader_parameter("swirl_speed"))
+		inward = inward and sw > prev_swirl
+		prev_swirl = sw
+	_check(shaders_ok, "gusci con lo shader dell'imbuto")
+	_check(inward, "i gusci interni girano piu' veloci")
+	_check(prev_swirl > 0.0, "il vortice gira")
+	# Foschia: vicino al vortice la nebbia e' STORM_FOG_MULTIPLIER volte piu' fitta, e piu' cupa.
+	var cell: Dictionary = {}
+	for c in visuals.get("_weather_cells"):
+		if str(c.get("id", "")) == "kraken_maelstrom":
+			cell = c
+	var center := WeatherSystemScript.cell_world_center(cell)
+	var env := visuals.get("environment") as Environment
+	var atmo := {"fog_density": 0.01, "fog_color": Color(0.8, 0.5, 0.2)}
+	visuals.call("update_for_altitude", 46.5, atmo, center + Vector3(3000.0, 0.0, 0.0))
+	var far_density := env.fog_density
+	var far_color := env.fog_light_color
+	visuals.call("update_for_altitude", 46.5, atmo, center)
+	_approx(env.fog_density / far_density, V.STORM_FOG_MULTIPLIER, 0.001, "foschia x%.1f dentro il vortice" % V.STORM_FOG_MULTIPLIER)
+	_check(V.STORM_FOG_MULTIPLIER == 3.0, "foschia tripla")
+	_check(env.fog_light_color.v < far_color.v, "foschia piu' cupa nel vortice")
+	# L'imbuto ha una nebbia propria, piu' leggera, che segue quella della scena.
+	var fm0 := (spin.get_child(0) as MeshInstance3D).material_override as ShaderMaterial
+	_approx(float(fm0.get_shader_parameter("fog_density")), env.fog_density, 0.000001, "nebbia dell'imbuto aggiornata")
+	_check((fm0.get_shader_parameter("fog_color") as Color).is_equal_approx(env.fog_light_color), "colore nebbia dell'imbuto aggiornato")
+	_approx(float(fm0.get_shader_parameter("fog_reach")), 0.35, 0.0001, "imbuto: nebbia al 35%")
+	# Il fulmine illumina l'imbuto.
+	visuals.call("trigger_lightning", center + Vector3(0.0, 80.0, 0.0), center, 1.0)
+	var fm := (spin.get_child(0) as MeshInstance3D).material_override as ShaderMaterial
+	_check(float(fm.get_shader_parameter("flash")) > 0.5, "lampo sull'imbuto")
+	visuals.call("update_for_altitude", 46.5, atmo, center + Vector3(3000.0, 0.0, 0.0))
 
 
 func _test_throttle_scene() -> void:
