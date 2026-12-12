@@ -909,7 +909,8 @@ const BALLOON_ANCHOR_LOCAL: Vector3 = Vector3(0.0, 0.35, 0.0)
 ## Punti sul pilota (riferimento del Player, ruotano con lui): imbragatura tra le spalle,
 ## dove arrivano i tiranti, e attacco del tubo sul fianco dello zaino-motore.
 const BALLOON_HARNESS_LOCAL: Vector3 = Vector3(0.0, 0.45, -0.15)
-const BALLOON_BACKPACK_LOCAL: Vector3 = Vector3(0.3, 0.5, 0.6)
+## Sul fianco del motore, tra la gondola hitech (larga 0.32) e lo zaino steampunk (0.39).
+const BALLOON_BACKPACK_LOCAL: Vector3 = Vector3(0.37, 0.5, 0.44)
 ## Gonfiaggio completo in 0.8 s (stesso tempo per sgonfiare).
 const BALLOON_INFLATE_RATE: float = 1.25
 

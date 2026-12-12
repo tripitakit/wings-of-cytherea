@@ -5617,6 +5617,13 @@ func _test_balloon_upright_scene() -> void:
 		if tl.size() > 0 and hs.size() > 0:
 			_check((balloon.global_transform * (tl[0][0] as Vector3)).distance_to(harness_w) < 0.02, "%s: tirante all'imbragatura" % label)
 			_check((balloon.global_transform * hs[0]).distance_to(pack_w) < 0.02, "%s: tubo dallo zaino" % label)
+		# L'attacco del tubo sta sul fianco dello zaino-motore (che il restyling ha spostato).
+		var engine := rig.find_child("FlatpackEngine", true, false) as Node3D
+		if engine != null:
+			var lp := engine.global_transform.affine_inverse() * pack_w
+			var half := AviatorModelScript.FLATPACK_SIZE * 0.5
+			_check(absf(lp.x) > half.x - 0.08 and absf(lp.x) < half.x + 0.05 and absf(lp.y) < half.y + 0.05 and absf(lp.z) < half.z + 0.05,
+				"%s: tubo attaccato al fianco dello zaino (%.2f, %.2f, %.2f)" % [label, lp.x, lp.y, lp.z])
 		# Il pilota ruota sotto il pallone: BodyRig resta solidale al Player.
 		var local_up: Vector3 = (player.global_transform.basis.inverse() * rig.global_transform.basis.y).normalized()
 		if rig_local_up == Vector3.ZERO:
