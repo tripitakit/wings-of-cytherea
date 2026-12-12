@@ -38,6 +38,7 @@ const UpgradeCardScript := preload("res://src/upgrade_card.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
 const NpcPilotScript := preload("res://src/npc_pilot.gd")
+const MeshLoftScript := preload("res://src/mesh_loft.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -139,6 +140,8 @@ func _initialize() -> void:
 	_run("suit_gauges_dashboard", _test_suit_gauges)
 	_run("collision_rebound", _test_collision_rebound)
 	_run("primary_feathers_orientation", _test_primary_feathers_unit)
+	_run("mesh_loft", _test_mesh_loft)
+	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
 	_run("expanded_world_data", _test_expanded_world_data)
@@ -262,7 +265,13 @@ func _finish() -> void:
 
 # --- Infrastruttura ---------------------------------------------------------------
 
+## TEST_FILTER (variabile d'ambiente): esegue solo i test il cui nome la contiene.
+var _filter: String = OS.get_environment("TEST_FILTER")
+
+
 func _run(test_name: String, fn: Callable) -> void:
+	if _filter != "" and not test_name.contains(_filter):
+		return
 	_current = test_name
 	var before := _failed
 	fn.call()
@@ -4341,6 +4350,61 @@ func _test_wing_balloon_retract_scene() -> void:
 	_approx((wr.get_node("WingSegment_0") as Node3D).rotation.y, -0.12, 0.01, "assetto di volo ripristinato")
 	player.set_physics_process(true)
 	player.call("respawn")
+
+
+## Tutti i vertici della prima superficie sono finiti.
+func _mesh_vertices_finite(m: ArrayMesh) -> bool:
+	if m.get_surface_count() == 0:
+		return false
+	for v: Vector3 in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if not (is_finite(v.x) and is_finite(v.y) and is_finite(v.z)):
+			return false
+	return true
+
+
+## Le normali della prima superficie puntano in media lontano da centre (mesh chiusa e convessa).
+func _normals_outward(m: ArrayMesh, centre: Vector3) -> bool:
+	if m.get_surface_count() == 0:
+		return false
+	var arr := m.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	if norms.size() != verts.size():
+		return false
+	var bad := 0
+	for i in range(verts.size()):
+		if norms[i].dot(verts[i] - centre) < 0.0:
+			bad += 1
+	return bad <= verts.size() / 20
+
+
+func _test_mesh_loft() -> void:
+	var m: ArrayMesh = MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0), Vector4(1, 0.4, 0.3, 0.05)], 12)
+	_check(m.get_surface_count() == 1, "loft: una superficie")
+	var bb := m.get_aabb()
+	_approx(bb.size.x, 0.8, 0.01, "loft: larghezza = 2 * raggio max")
+	_approx(bb.size.z, 1.0, 0.01, "loft: lunghezza = z1 - z0")
+	_approx(bb.end.y, 0.35, 0.01, "loft: y_offset + semi-altezza")
+	_check(_mesh_vertices_finite(m), "loft: vertici finiti")
+	_check(_normals_outward(m, Vector3(0, 0.05, 0.5)), "loft: normali verso l'esterno")
+	var boxy: ArrayMesh = MeshLoftScript.loft([Vector4(0, 0.2, 0.2, 0), Vector4(1, 0.2, 0.2, 0)], 16, 4.0)
+	_approx(boxy.get_aabb().size.x, 0.4, 0.01, "loft superellisse: stessa larghezza")
+	_check(MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0)]).get_surface_count() == 0, "loft: 1 sezione -> vuota")
+	_check(MeshLoftScript.loft([Vector4(0, NAN, 0.1, 0), Vector4(1, 0.2, 0.1, 0)]).get_surface_count() == 0, "loft: NaN -> vuota")
+	_check(MeshLoftScript.loft([Vector4(0, 0, 0, 0), Vector4(1, 0, 0, 0)]).get_surface_count() == 0, "loft: raggi nulli -> vuota")
+
+
+func _test_mesh_membrane() -> void:
+	var mem: ArrayMesh = MeshLoftScript.membrane(PackedVector2Array([Vector2(0, 0), Vector2(2, 0), Vector2(2, 1), Vector2(0, 1.5)]), 0.04)
+	_check(mem.get_surface_count() == 1, "membrana: una superficie")
+	_approx(mem.get_aabb().size.x, 2.0, 0.001, "membrana: apertura")
+	_approx(mem.get_aabb().size.y, 0.04, 0.001, "membrana: spessore")
+	_approx(mem.get_aabb().size.z, 1.5, 0.001, "membrana: corda")
+	_check(_mesh_vertices_finite(mem), "membrana: vertici finiti")
+	_check(_normals_outward(mem, Vector3(1, 0, 0.6)), "membrana: normali verso l'esterno")
+	var bow := PackedVector2Array([Vector2(0, 0), Vector2(1, 1), Vector2(1, 0), Vector2(0, 1)])
+	_check(MeshLoftScript.membrane(bow, 0.04).get_surface_count() == 0, "membrana a farfalla -> vuota")
+	_check(MeshLoftScript.membrane(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 0.04).get_surface_count() == 0, "membrana: 2 punti -> vuota")
 
 
 func _primary_dir(side: float, f: int) -> Vector3:
