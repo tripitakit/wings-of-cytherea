@@ -775,11 +775,11 @@ const WING_OPEN_TWIST: Array = [0.04, 0.0, -0.04]
 ## Picchiata o cabrata ripida: ali raccolte all'indietro come un falco.
 const WING_DIVE_SWEEPS: Array = [1.10, 1.32, 1.48]
 const WING_DIVE_ARCH: Array = [0.24, -0.08, -0.22]
-const WING_DIVE_TWIST: Array = [0.12, -0.06, -0.14]
+const WING_DIVE_TWIST: Array = [0.0, 0.0, 0.0]
 ## Piega anatomica compatta (pallone aperto / pad): gomito sollevato lungo il fianco.
-const WING_FOLD_SWEEPS: Array = [1.45, -1.32, 1.38]
-const WING_FOLD_ARCH: Array = [0.20, 0.44, -0.32]
-const WING_FOLD_TWIST: Array = [0.35, 0.55, -0.20]
+const WING_FOLD_SWEEPS: Array = [1.45, -1.25, 1.50]
+const WING_FOLD_ARCH: Array = [0.20, 0.44, -0.20]
+const WING_FOLD_TWIST: Array = [0.0, 0.0, 0.0]
 ## Chiusura col beccheggio: piena a -75 gradi (picchiata) e a +85 gradi (cabrata quasi verticale).
 const WING_PITCH_DIVE_FULL_DEG: float = -75.0
 const WING_PITCH_OPEN_HIGH_DEG: float = 45.0

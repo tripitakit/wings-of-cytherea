@@ -146,6 +146,7 @@ func _initialize() -> void:
 	_run("aviator_base_body", _test_aviator_base_body)
 	_run("aviator_variant_details", _test_aviator_variant_details)
 	_run("wing_membranes", _test_wing_membranes)
+	_run("wing_folds_without_twist", _test_wing_folds_without_twist)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -2307,6 +2308,15 @@ func _test_aviator_variant_details() -> void:
 				var node := engine.find_child(n, true, false) as Node3D
 				_check(node != null and node.position.z >= bb.end.z - 0.06, "%s: %s in coda al motore" % [kind, n])
 		pivot.free()
+
+
+## Piega e picchiata senza torsione dei segmenti attorno all'asse dell'ala (feedback 2026-12-10).
+func _test_wing_folds_without_twist() -> void:
+	var P := PlayerControllerScript
+	for v in P.WING_DIVE_TWIST:
+		_check(absf(float(v)) <= 0.05, "picchiata senza torsione (%.2f)" % float(v))
+	for v in P.WING_FOLD_TWIST:
+		_check(absf(float(v)) <= 0.05, "piega senza torsione (%.2f)" % float(v))
 
 
 func _test_human_proportions() -> void:

@@ -2673,10 +2673,11 @@ def test_wing_pose_constants():
     w = wing_consts()
     assert w["WING_OPEN_SWEEPS"] == [0.12, 0.26, 0.42] and w["WING_OPEN_ARCH"] == [0.14, 0.02, -0.07]
     assert w["WING_OPEN_TWIST"] == [0.04, 0.0, -0.04]
+    assert all(abs(v) <= 0.05 for v in w["WING_DIVE_TWIST"] + w["WING_FOLD_TWIST"]), "piega senza torsione"
     assert w["WING_DIVE_SWEEPS"] == [1.10, 1.32, 1.48] and w["WING_DIVE_ARCH"] == [0.24, -0.08, -0.22]
-    assert w["WING_DIVE_TWIST"] == [0.12, -0.06, -0.14]
-    assert w["WING_FOLD_SWEEPS"] == [1.45, -1.32, 1.38] and w["WING_FOLD_ARCH"] == [0.20, 0.44, -0.32]
-    assert w["WING_FOLD_TWIST"] == [0.35, 0.55, -0.20]
+    assert w["WING_DIVE_TWIST"] == [0.0, 0.0, 0.0]
+    assert w["WING_FOLD_SWEEPS"] == [1.45, -1.25, 1.50] and w["WING_FOLD_ARCH"] == [0.20, 0.44, -0.20]
+    assert w["WING_FOLD_TWIST"] == [0.0, 0.0, 0.0]
     c = gd_constants("src/player_controller.gd")
     assert (c["WING_PITCH_DIVE_FULL_DEG"], c["WING_PITCH_OPEN_HIGH_DEG"], c["WING_PITCH_CLIMB_FULL_DEG"]) == (-75.0, 45.0, 85.0)
     assert (c["BALLOON_WING_RETRACT_RATE"], c["PITCH_WING_CLOSURE_RATE"]) == (2.2, 5.0)
