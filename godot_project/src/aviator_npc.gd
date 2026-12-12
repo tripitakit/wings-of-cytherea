@@ -99,7 +99,7 @@ func setup(rec: Dictionary) -> void:
 	_wings = [model.wing_left, model.wing_right]
 	_engine_mat = model._engine_material
 	_reduce_segments(_rig)
-	# L'NPC non articola gli arti: il rig si fonde in 4 mesh (corpo, casco, due ali),
+	# L'NPC non articola gli arti: il rig si fonde in poche mesh (corpo, casco, stivali, ali per segmento),
 	# una superficie per materiale. Restano i pivot per la posa in volo e in sosta.
 	# Ali fuse per segmento: in sosta si ripiegano con la stessa posa del pilota.
 	for wing in _wings:
@@ -123,7 +123,10 @@ func setup(rec: Dictionary) -> void:
 		_wing_joints[wing] = joints
 		_wing_base[wing] = PlayerControllerScript.compute_wing_segment_rotations((wing as Node3D).get_meta("side", 1.0), 0.0, 0.0)
 	_merge_group(_helmet, [])
-	_merge_group(_rig, [_helmet] + _wings)
+	# Stivali fusi a parte sulle caviglie: in sosta il piede si piega e poggia sul pad.
+	for ankle in _ankles:
+		_merge_group(ankle as Node3D, [])
+	_merge_group(_rig, [_helmet] + _wings + _ankles)
 	_phase = float(int(rec.get("index", 0))) * 1.7
 	# Modello lontano: due pose cotte (in volo e in piedi) dal rig appena fuso.
 	_set_pose_k(0.0)
@@ -535,10 +538,4 @@ func _fold_wing(wing: Node3D) -> void:
 		seg.position = pos
 		seg.rotation = rots[i]
 		pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)
-	var tip := wing.get_node_or_null("Primaries") as Node3D
-	if tip != null and not rots.is_empty():
-		var last := rots.size() - 1
-		var last_rot: Vector3 = rots[last]
-		var sweep_delta := float(PlayerControllerScript.WING_FOLD_SWEEPS[last]) - float(PlayerControllerScript.WING_OPEN_SWEEPS[last])
-		tip.position = pos
-		tip.rotation = Vector3(last_rot.x * 0.7, -side * sweep_delta, last_rot.z * 0.7)
+	AviatorModelScript.pose_primaries(wing, pos)

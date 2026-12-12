@@ -279,8 +279,14 @@ func _build_base_helmet(shell_mat: Material, visor_mat: StandardMaterial3D, viso
 
 
 ## Sezione del busto (ammorbidito) alla quota z.
+static var _smooth_torso: Array = []
+static var _smooth_helmet: Array = []
+
+
 static func _torso_section_at(z: float) -> Vector4:
-	var secs := MeshLoftScript.smooth_sections(TORSO_SECTIONS, LOFT_SMOOTH_STEPS)
+	if _smooth_torso.is_empty():
+		_smooth_torso = MeshLoftScript.smooth_sections(TORSO_SECTIONS, LOFT_SMOOTH_STEPS)
+	var secs := _smooth_torso
 	for i in range(secs.size() - 1):
 		var a: Vector4 = secs[i]
 		var b: Vector4 = secs[i + 1]
@@ -321,7 +327,9 @@ static func _torso_stripe(z0: float, z1: float, angle: float, half_arc: float, l
 
 ## Sezioni del guscio del casco dopo l'ammorbidimento (quelle usate davvero dalla mesh).
 static func _helmet_shell_sections() -> Array:
-	return MeshLoftScript.smooth_sections(HELMET_SECTIONS, HELMET_SMOOTH_STEPS)
+	if _smooth_helmet.is_empty():
+		_smooth_helmet = MeshLoftScript.smooth_sections(HELMET_SECTIONS, HELMET_SMOOTH_STEPS)
+	return _smooth_helmet
 
 
 ## Fetta del guscio del casco all'altezza h (interpolazione lineare, come la superficie del loft).
@@ -387,6 +395,20 @@ func _build_helmet() -> void:
 ## Centine e puntoni in ottone, membrana scura rivettata.
 ## Rotazione Euler della penna f-esima: apice del PrismMesh (+Y locale) in fuori (side * X)
 ## e all'indietro (+Z, bordo d'uscita), come le remiganti di un falco.
+## Posa delle remiganti solidale con l'ultimo segmento: Primaries all'estremita' della catena,
+## ruotato come il segmento rispetto alla sua freccia a riposo (meta "sweeps" del modello).
+static func pose_primaries(wing: Node3D, chain_end: Vector3) -> void:
+	var tip := wing.get_node_or_null("Primaries") as Node3D
+	var sweeps: Array = wing.get_meta("sweeps", [])
+	if tip == null or sweeps.is_empty():
+		return
+	var seg := wing.get_node_or_null("WingSegment_%d" % (sweeps.size() - 1)) as Node3D
+	if seg == null:
+		return
+	var side: float = wing.get_meta("side", 1.0)
+	tip.transform = Transform3D(seg.basis * Basis(Vector3.UP, -side * float(sweeps[sweeps.size() - 1])).inverse(), chain_end)
+
+
 ## La mesh della penna e' disegnata lungo il proprio +X: la rotazione su Y la porta in fuori
 ## (side * X) e all'indietro (+Z) con l'angolo del ventaglio.
 static func primary_feather_rotation(side: float, f: int) -> Vector3:

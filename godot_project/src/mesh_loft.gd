@@ -5,6 +5,10 @@ extends RefCounted
 ## loft(): sezioni a superellisse fatte scorrere lungo +Z, chiuse alle estremita'.
 ## membrane(): sagoma piatta da un contorno 2D (piano XZ), con un piccolo spessore su Y.
 ## Input non valido -> ArrayMesh vuota (nessuna superficie), mai NaN.
+## Le mesh sono memorizzate per parametri e CONDIVISE tra chiamate: non modificarle
+## (i materiali vanno su material_override dell'istanza).
+
+static var _cache: Dictionary = {}
 
 ## Gruppo di smussatura dei tappi: non condivide le normali con il fianco.
 const CAP_SMOOTH_GROUP: int = 1
@@ -14,6 +18,13 @@ const FLAT_SMOOTH_GROUP: int = 0xFFFFFFFF
 ## sections: Array di Vector4(z, semi_larghezza, semi_altezza, y_offset), z crescente.
 ## power: esponente della superellisse (2 = ellisse, ~3-4 = scatola arrotondata).
 static func loft(sections: Array, ring_segments: int = 16, power: float = 2.0) -> ArrayMesh:
+	var key := "loft" + var_to_str([sections, ring_segments, power])
+	if not _cache.has(key):
+		_cache[key] = _build_loft(sections, ring_segments, power)
+	return _cache[key]
+
+
+static func _build_loft(sections: Array, ring_segments: int, power: float) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if not _sections_valid(sections, ring_segments, power):
 		return mesh
@@ -83,6 +94,13 @@ static func smooth_sections(sections: Array, steps: int) -> Array:
 ## Fascia aperta della superficie di loft() sull'arco [arc_from, arc_to] (rad; 0 = +X, PI/2 = +Y),
 ## senza tappi: per visiere e pannelli a filo di un guscio. ring_segments suddivide l'arco.
 static func loft_patch(sections: Array, ring_segments: int, power: float, arc_from: float, arc_to: float) -> ArrayMesh:
+	var key := "patch" + var_to_str([sections, ring_segments, power, arc_from, arc_to])
+	if not _cache.has(key):
+		_cache[key] = _build_loft_patch(sections, ring_segments, power, arc_from, arc_to)
+	return _cache[key]
+
+
+static func _build_loft_patch(sections: Array, ring_segments: int, power: float, arc_from: float, arc_to: float) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if not (is_finite(arc_from) and is_finite(arc_to)) or arc_to - arc_from <= 0.0001 or not _sections_valid(sections, ring_segments, power):
 		return mesh
@@ -133,6 +151,13 @@ static func _sections_valid(sections: Array, ring_segments: int, power: float) -
 
 ## outline: contorno semplice (non intrecciato) nel piano XZ: Vector2.x -> X, Vector2.y -> Z.
 static func membrane(outline: PackedVector2Array, thickness: float) -> ArrayMesh:
+	var key := "membrane" + var_to_str([outline, thickness])
+	if not _cache.has(key):
+		_cache[key] = _build_membrane(outline, thickness)
+	return _cache[key]
+
+
+static func _build_membrane(outline: PackedVector2Array, thickness: float) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	if outline.size() < 3 or not is_finite(thickness) or thickness <= 0.0:
 		return mesh

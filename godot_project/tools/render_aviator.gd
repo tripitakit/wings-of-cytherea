@@ -116,12 +116,4 @@ func _pose(model, rig: Node3D, pose_def: Array) -> void:
 			seg.position = pos
 			seg.rotation = rots[i]
 			pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)
-		var tip := wing.get_node_or_null("Primaries") as Node3D
-		if tip != null:
-			var last := rots.size() - 1
-			var P := PlayerControllerScript
-			var sy_delta := lerpf(lerpf(0.0, float(P.WING_DIVE_SWEEPS[last]) - float(P.WING_OPEN_SWEEPS[last]), closure),
-				float(P.WING_FOLD_SWEEPS[last]) - float(P.WING_OPEN_SWEEPS[last]), fold)
-			var last_rot: Vector3 = rots[last]
-			tip.position = pos
-			tip.rotation = Vector3(last_rot.x * 0.7, -side * sy_delta, last_rot.z * 0.7)
+		AviatorModelScript.pose_primaries(wing, pos)

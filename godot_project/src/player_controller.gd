@@ -1070,14 +1070,7 @@ func _apply_wing_pose(wing: Node3D, flight_rot: Vector3, fold: float, flare: flo
 		seg.position = pos
 		seg.rotation = seg_rots[i]
 		pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)
-	var tip := wing.get_node_or_null("Primaries") as Node3D
-	if tip != null:
-		tip.position = pos
-		var last := WING_SEGMENTS - 1
-		var tip_sy_delta := lerpf(lerpf(0.0, float(WING_DIVE_SWEEPS[last]) - float(WING_OPEN_SWEEPS[last]), _pitch_wing_closure),
-			float(WING_FOLD_SWEEPS[last]) - float(WING_OPEN_SWEEPS[last]), fold)
-		var last_rot: Vector3 = seg_rots[seg_rots.size() - 1]
-		tip.rotation = Vector3(last_rot.x * 0.7, -side * tip_sy_delta, last_rot.z * 0.7)
+	AviatorModelScript.pose_primaries(wing, pos)
 
 
 ## Preset motore da un tasto: 1..9 -> 0.1..0.9, 0 -> 1.0 (riga principale e tastierino),

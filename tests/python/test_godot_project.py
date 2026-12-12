@@ -2754,8 +2754,8 @@ def test_wing_articulation_source():
         assert k in vis, k
     assert "maxf(anim_fold, clampf(_balloon_retract, 0.0, 1.0))" in func_body(text, "_apply_pose")
     pose = func_body(text, "_apply_wing_pose")
-    for k in ("pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)", "tip.position = pos",
-              "1.0 - maxf(fold, _pitch_wing_closure * 0.7)", "tip.rotation = Vector3(last_rot.x * 0.7, -side * tip_sy_delta, last_rot.z * 0.7)"):
+    for k in ("pos += seg.basis * Vector3(side * float(spans[i]) * 0.95, 0.0, 0.0)",
+              "1.0 - maxf(fold, _pitch_wing_closure * 0.7)", "AviatorModelScript.pose_primaries(wing, pos)"):
         assert k in pose, k
     assert "Vector2(cos(angle), sin(angle))" not in pose, "vecchia piega piatta rimossa"
     for fn in ("respawn", "_die"):

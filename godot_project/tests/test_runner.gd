@@ -147,6 +147,8 @@ func _initialize() -> void:
 	_run("aviator_variant_details", _test_aviator_variant_details)
 	_run("wing_membranes", _test_wing_membranes)
 	_run("wing_folds_without_twist", _test_wing_folds_without_twist)
+	_run("primaries_follow_last_segment", _test_primaries_follow_last_segment)
+	_run("aviator_meshes_shared", _test_aviator_meshes_shared)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -2208,7 +2210,29 @@ func _test_npc_standing_boots_flat() -> void:
 				continue
 			var xf := npc.transform * _xf_rel(ankle, npc)
 			_check_foot_flat(xf.basis, -npc.transform.basis.z, "NPC %s in sosta: %s" % [kind, ankle_name])
+			# La mesh dello stivale segue la caviglia: la suola sta alla quota del pilota in piedi.
+			var low := INF
+			for mi in ankle.find_children("*", "MeshInstance3D", true, false):
+				low = minf(low, _lowest_vertex_y(mi as MeshInstance3D, npc))
+			var sole_y := PilotAnimatorScript.STANDING_BODY_Y - (AviatorModelScript.HIP_Z + AviatorModelScript.THIGH_LENGTH + AviatorModelScript.SHIN_LENGTH + AviatorModelScript.ANKLE_HEIGHT)
+			_approx(low, sole_y, 0.05, "NPC %s in sosta: suola dello stivale %s sul pad" % [kind, ankle_name])
+		var far: ArrayMesh = npc.get("far_mesh_standing")
+		var far_low := INF
+		for surf in range(far.get_surface_count()):
+			for v: Vector3 in far.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX]:
+				far_low = minf(far_low, v.y)
+		_check(far_low >= -1.45, "NPC %s lontano in sosta: niente piedi nel pad (y min %.2f)" % [kind, far_low])
 		npc.free()
+
+
+## Quota minima dei vertici di mi nel riferimento di ancestor.
+func _lowest_vertex_y(mi: MeshInstance3D, ancestor: Node) -> float:
+	var xf := _xf_rel(mi, ancestor)
+	var low := INF
+	for surf in range(mi.mesh.get_surface_count()):
+		for v: Vector3 in mi.mesh.surface_get_arrays(surf)[Mesh.ARRAY_VERTEX]:
+			low = minf(low, (xf * v).y)
+	return low
 
 
 ## AABB delle mesh sotto root, nel riferimento di root (salta i sottoalberi con nome in skip).
@@ -2308,6 +2332,69 @@ func _test_aviator_variant_details() -> void:
 				var node := engine.find_child(n, true, false) as Node3D
 				_check(node != null and node.position.z >= bb.end.z - 0.06, "%s: %s in coda al motore" % [kind, n])
 		pivot.free()
+
+
+## Le mesh generate sono condivise tra aviatori (cambia solo il materiale): costruire un NPC costa poco.
+func _test_aviator_meshes_shared() -> void:
+	var A := AviatorModelScript
+	_check(MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0), Vector4(1, 0.3, 0.2, 0)], 12) == MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0), Vector4(1, 0.3, 0.2, 0)], 12), "loft: stessi parametri, stessa mesh")
+	_check(MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0), Vector4(1, 0.3, 0.2, 0)], 12) != MeshLoftScript.loft([Vector4(0, 0.2, 0.1, 0), Vector4(1, 0.3, 0.25, 0)], 12), "loft: parametri diversi, mesh diverse")
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var p1 := Node3D.new()
+		var p2 := Node3D.new()
+		A.new(kind, A.palette_for(kind, 0)).build(p1)
+		A.new(kind, A.palette_for(kind, 5)).build(p2)
+		for path in ["PressureSuit/Torso", "Helmet/HelmetShell", "WingRight/WingSegment_1/Membrane", "WingLeft/Primaries/Feather_2"]:
+			var a := p1.get_node(path) as MeshInstance3D
+			var b := p2.get_node(path) as MeshInstance3D
+			_check(a.mesh == b.mesh, "%s: %s condivisa tra aviatori" % [kind, path])
+			_check(a.material_override != b.material_override or path.ends_with("Feather_2") or path.contains("Membrane"), "%s: %s materiale per istanza" % [kind, path])
+		p1.free()
+		p2.free()
+
+
+## Primaries solidale con WingSegment_2: stessa trasformazione relativa a riposo e in posa.
+func _tip_rel(wing: Node3D) -> Transform3D:
+	var seg := wing.get_node("WingSegment_2") as Node3D
+	var tip := wing.get_node("Primaries") as Node3D
+	return seg.transform.affine_inverse() * tip.transform
+
+
+func _xf_close(a: Transform3D, b: Transform3D, tol: float) -> bool:
+	return a.origin.distance_to(b.origin) <= tol and (a.basis.x - b.basis.x).length() <= tol \
+		and (a.basis.y - b.basis.y).length() <= tol and (a.basis.z - b.basis.z).length() <= tol
+
+
+func _test_primaries_follow_last_segment() -> void:
+	# Giocatore: piega, picchiata e piena velocita' con onda di flessione.
+	var p: Node3D = PlayerControllerScript.new()
+	p.call("_build_visuals")
+	var wings: Array = [p.find_child("WingLeft", true, false), p.find_child("WingRight", true, false)]
+	var rest: Array = []
+	for w: Node3D in wings:
+		rest.append(_tip_rel(w))
+	for cfg: Array in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.5, 0.5, 0.5]]:
+		p.set("_pitch_wing_closure", cfg[1])
+		p.set("_wing_speed_k", cfg[2])
+		p.set("_wing_flex_phase", 0.9)
+		for i in range(wings.size()):
+			p.call("_apply_wing_pose", wings[i], Vector3.ZERO, cfg[0], 0.0)
+			var rel := _tip_rel(wings[i])
+			_check(_xf_close(rel, rest[i], 0.005), "giocatore %s posa %s: remiganti solidali con l'ultimo segmento (%s vs %s)" % [(wings[i] as Node3D).name, cfg, rel, rest[i]])
+	p.free()
+	# NPC (anche hitech, con freccia a riposo diversa): posa in sosta con ali ripiegate.
+	for kind in [AviatorModelScript.KIND_STEAMPUNK, AviatorModelScript.KIND_HITECH]:
+		var npc: Node3D = AviatorNpcScript.new()
+		npc.call("setup", {"index": 4, "group": "x", "kind": kind, "palette_index": 4, "speed": 20.0})
+		npc.call("_set_pose_k", 0.0)
+		var nw: Array = [npc.find_child("WingLeft", true, false), npc.find_child("WingRight", true, false)]
+		var nrest: Array = []
+		for w: Node3D in nw:
+			nrest.append(_tip_rel(w))
+		npc.call("_set_pose_k", 1.0)
+		for i in range(nw.size()):
+			_check(_xf_close(_tip_rel(nw[i]), nrest[i], 0.005), "NPC %s %s ripiegato: remiganti solidali con l'ultimo segmento" % [kind, (nw[i] as Node3D).name])
+		npc.free()
 
 
 ## Piega e picchiata senza torsione dei segmenti attorno all'asse dell'ala (feedback 2026-12-10).
@@ -3544,7 +3631,7 @@ func _test_aviator_npc_unit() -> void:
 	_check(not npc.has_method("get_dock_position"), "un NPC non e' attraccabile")
 	_check(str(npc.get("model_kind")) == AviatorModelScript.KIND_HITECH, "NPC alta quota con modello hi-tech")
 	var merged := npc.find_children("MergedParts", "MeshInstance3D", true, false)
-	_check(merged.size() == 10 and npc.get_node("Visual").find_children("*", "MeshInstance3D", true, false).size() == 11, "rig fuso in 10 mesh (+ scia del motore): corpo, casco, 4 parti per ala (%d)" % merged.size())
+	_check(merged.size() == 12 and npc.get_node("Visual").find_children("*", "MeshInstance3D", true, false).size() == 13, "rig fuso in 12 mesh (+ scia del motore): corpo, casco, 2 stivali, 4 parti per ala (%d)" % merged.size())
 	npc.call("apply_state", Vector3(10, 20, 30), Vector3(0, 0, -20), 0.3, 1.0 / 60.0, false, Vector3.RIGHT)
 	_check((npc.call("get_drift_velocity") as Vector3).is_equal_approx(Vector3(0, 0, -20)), "velocita' esposta all'urto")
 	_check(npc.position.is_equal_approx(Vector3(10, 20, 30)), "posizione applicata")
