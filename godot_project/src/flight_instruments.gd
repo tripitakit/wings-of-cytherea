@@ -7,7 +7,7 @@ extends Control
 const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)
 const OPTIMAL_CLIMB_MIN_DEG: float = 8.0
 const OPTIMAL_CLIMB_MAX_DEG: float = 15.0
-const STALL_AOA_DEG: float = 19.5
+const STALL_AOA_DEG: float = 24.0
 ## Fondo scala in m/s di quota reale (6 m/s di mondo x 25): una planata normale (~3 m/s di mondo)
 ## porta l'ago a meta' corsa. Il quadrante non mostra numeri: la scala verticale compressa darebbe
 ## valori in m/s non plausibili per una tuta alare.

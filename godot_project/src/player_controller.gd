@@ -35,6 +35,16 @@ const LAUNCH_LIFT: float = 3.5
 ## Stallo aerodinamico: il muso cala da solo (rad/s) finche' punta sopra questa soglia.
 const STALL_RECOVERY_PITCH_RATE: float = 0.55
 const STALL_RECOVERY_NOSE_Y: float = -0.15
+## Comando morbido: negli ultimi STALL_SOFT_BAND_RAD prima dello stallo il muso su scende
+## fino a STALL_SOFT_MIN del comando.
+const STALL_SOFT_BAND_RAD: float = 0.14
+const STALL_SOFT_MIN: float = 0.35
+## Stabilita' di beccheggio: senza comando, se l'incidenza supera quella di planata (8 gradi) il
+## muso scende a PITCH_STABILITY_GAIN rad/s per radiante di scarto, al massimo 0.6 rad/s. Mai
+## verso l'alto: nelle termiche alzerebbe il muso da solo e la salita crescerebbe di 6 volte.
+const PITCH_TRIM_AOA_RAD: float = 0.1396
+const PITCH_STABILITY_GAIN: float = 1.5
+const PITCH_STABILITY_MAX_RATE: float = 0.6
 const AUTO_DOCK_COOLDOWN: float = 2.0
 ## Urti contro scafi e organismi: rimbalzo lungo la normale, danno sopra 6 m/s effettivi.
 const IMPACT_COOLDOWN_S: float = 0.45
@@ -219,7 +229,7 @@ func _process_flying(delta: float, alt: float) -> void:
 
 	transform.basis = step_attitude(transform.basis, _pitch_input, _roll_input,
 		bool(last_flight.get("is_stalled_aoa", false)), balloon_active, ctrl_scale, delta,
-		pitch_rate, roll_rate, yaw_from_bank, auto_level_rate)
+		pitch_rate, roll_rate, yaw_from_bank, auto_level_rate, deg_to_rad(float(last_flight.get("aoa_deg", NAN))))
 
 	thrust_ratio = effective_thrust_ratio(throttle_preset, Input.get_action_strength("thrust"), suit.can_use_thrust()) * suit.engine_health_ratio()
 
@@ -556,13 +566,23 @@ static func relative_approach_speed(pilot_vel: Vector3, station: Node3D, air_dri
 ## automatico senza comando di rollio. Input non finiti valgono zero.
 static func step_attitude(b: Basis, pitch_in: float, roll_in: float, stalled_aoa: bool, balloon: bool,
 		ctrl_scale: float, dt: float, p_rate: float = 1.15, r_rate: float = 1.47,
-		yaw_bank: float = 1.1, level_rate: float = 0.7) -> Basis:
+		yaw_bank: float = 1.1, level_rate: float = 0.7, aoa_rad: float = NAN) -> Basis:
 	var h := 0.0 if (is_nan(dt) or is_inf(dt)) else dt
 	var p := 0.0 if (is_nan(pitch_in) or is_inf(pitch_in)) else pitch_in
 	var r := 0.0 if (is_nan(roll_in) or is_inf(roll_in)) else roll_in
 	var c := 1.0 if (is_nan(ctrl_scale) or is_inf(ctrl_scale)) else ctrl_scale
 	var out := b if (b.x.is_finite() and b.y.is_finite() and b.z.is_finite()) else Basis()
-	out = out * Basis(Vector3.RIGHT, p * p_rate * h)
+	var aoa_ok := not (is_nan(aoa_rad) or is_inf(aoa_rad))
+	var pitch := p
+	# Comando morbido: vicino allo stallo il muso su perde forza (il muso giu' resta pieno).
+	if aoa_ok and pitch > 0.0:
+		var stall := FlightPhysicsScript.STALL_AOA_RAD
+		pitch *= lerpf(1.0, STALL_SOFT_MIN, smoothstep(stall - STALL_SOFT_BAND_RAD, stall, aoa_rad))
+	out = out * Basis(Vector3.RIGHT, pitch * p_rate * h)
+	# Stabilita' di beccheggio: senza comando il muso scende verso il flusso d'aria (mai su).
+	if aoa_ok and absf(p) < 0.1 and not stalled_aoa and not balloon:
+		var turn := clampf(PITCH_STABILITY_GAIN * (aoa_rad - PITCH_TRIM_AOA_RAD), 0.0, PITCH_STABILITY_MAX_RATE)
+		out = out * Basis(Vector3.RIGHT, -turn * h)
 	out = out * Basis(Vector3.FORWARD, r * r_rate * h)
 	# Stallo aerodinamico: coppia di recupero che abbassa il muso per riprendere velocita'.
 	if stalled_aoa and not balloon and (-out.z).y > STALL_RECOVERY_NOSE_Y:

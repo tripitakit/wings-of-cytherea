@@ -88,6 +88,7 @@ func _initialize() -> void:
 	_run("aviator_npc_unit", _test_aviator_npc_unit)
 	_run("aviator_npc_balloon", _test_aviator_npc_balloon)
 	_run("attitude_step_shared", _test_attitude_step_shared)
+	_run("stall_tolerance", _test_stall_tolerance)
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
 	_run("npc_pilot_docking", _test_npc_pilot_docking)
@@ -1339,14 +1340,14 @@ func _test_flight_instruments_unit() -> void:
 	_approx(PC.vertical_speed_ms(3.0), dkm * 1000.0, 0.0001, "vario uguale alla variazione dell'altimetro in 1 s")
 	_approx(I.normalized_vario(NAN), 0.0, 0.0001, "variometro NaN")
 	_approx(I.normalized_vario(INF), 0.0, 0.0001, "variometro INF")
-	_check(I.is_in_optimal_climb(8.0, 0.0) and I.is_in_optimal_climb(15.0, 19.4), "fascia ottimale +8..+15")
+	_check(I.is_in_optimal_climb(8.0, 0.0) and I.is_in_optimal_climb(15.0, 23.9), "fascia ottimale +8..+15")
 	_check(not I.is_in_optimal_climb(7.9, 0.0) and not I.is_in_optimal_climb(15.1, 0.0), "fuori fascia")
-	_check(not I.is_in_optimal_climb(12.0, 19.5) and not I.is_in_optimal_climb(12.0, -20.0), "stallo AoA escluso")
+	_check(not I.is_in_optimal_climb(12.0, 24.0) and not I.is_in_optimal_climb(12.0, -25.0), "stallo AoA escluso")
 	_check(not I.is_in_optimal_climb(NAN, 0.0), "NaN escluso")
 	var inst := I.new()
 	inst.update_from_telemetry({"state": 1, "pitch_deg": 11.0, "roll_deg": -20.0, "vertical_speed": 6.0, "aoa_deg": 21.0, "is_stalled_aoa": true})
 	_check(inst.pitch_deg == 11.0 and inst.roll_deg == -20.0 and inst.vertical_speed == 6.0 and inst.aoa_deg == 21.0 and inst.is_stalled_aoa and inst.is_flying, "telemetria nello strumento")
-	_check(inst.is_aoa_alarm(), "barra AoA in allarme oltre 19.5")
+	_check(inst.is_aoa_alarm(), "barra AoA in allarme in stallo")
 	inst.update_from_telemetry({"state": 0, "pitch_deg": NAN, "aoa_deg": INF})
 	_check(inst.pitch_deg == 0.0 and inst.aoa_deg == 0.0 and not inst.is_flying and not inst.is_aoa_alarm(), "valori non finiti azzerati")
 	# Orizzonte: semipiano "profondita'" ritagliato nel cerchio.
@@ -3264,8 +3265,10 @@ func _test_dashboard_vsi_and_stall() -> void:
 	var dash: Variant = D.new()
 	dash.update_from_telemetry({"aoa_deg": 12.0, "is_stalled_aoa": false})
 	_check(not dash.stall_alarm(), "niente stallo a 12 gradi")
-	dash.update_from_telemetry({"aoa_deg": 19.5, "is_stalled_aoa": false})
-	_check(dash.stall_alarm(), "stallo alla soglia 19.5 gradi")
+	dash.update_from_telemetry({"aoa_deg": 20.0, "is_stalled_aoa": false})
+	_check(not dash.stall_alarm(), "niente stallo a 20 gradi")
+	dash.update_from_telemetry({"aoa_deg": 24.0, "is_stalled_aoa": false})
+	_check(dash.stall_alarm(), "stallo alla soglia 24 gradi")
 	dash.update_from_telemetry({"aoa_deg": 5.0, "is_stalled_aoa": true})
 	_check(dash.stall_alarm(), "stallo segnalato dalla fisica")
 	# Appeso al pallone (ali retratte) lo stallo aerodinamico non ha senso: nessun avviso.
@@ -8035,6 +8038,74 @@ func _test_attitude_step_shared() -> void:
 	var bad: Basis = P.step_attitude(Basis(), NAN, NAN, false, false, 1.0, NAN)
 	_check(bad.x.is_finite() and bad.y.is_finite() and bad.z.is_finite(), "input NaN: assetto finito")
 	n.free()
+
+
+func _test_stall_tolerance() -> void:
+	var P := PlayerControllerScript
+	var F := FlightPhysicsScript
+	_approx(F.STALL_AOA_RAD, 0.42, 0.0, "stallo a ~24 gradi")
+	var dt := 1.0 / 60.0
+	var nose := func(b: Basis) -> float: return (-b.z).y
+	# AoA NaN: identico a prima (gli NPC non lo passano).
+	var b0: Basis = P.step_attitude(Basis(), 0.7, 0.2, false, false, 1.0, dt)
+	var b1: Basis = P.step_attitude(Basis(), 0.7, 0.2, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, NAN)
+	_check(b0.is_equal_approx(b1), "aoa NaN: assetto invariato")
+	# B: vicino allo stallo il muso su perde forza (fino al 35%); il muso giu' no.
+	var far_up: float = nose.call(P.step_attitude(Basis(), 1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(5.0)))
+	var near_up: float = nose.call(P.step_attitude(Basis(), 1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, F.STALL_AOA_RAD))
+	_approx(near_up / far_up, 0.35, 0.02, "al limite dello stallo il comando vale il 35%% (%.2f)" % (near_up / far_up))
+	var down_far: float = nose.call(P.step_attitude(Basis(), -1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(5.0)))
+	var down_near: float = nose.call(P.step_attitude(Basis(), -1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, F.STALL_AOA_RAD))
+	_approx(down_near, down_far, 0.000001, "muso giu' sempre pieno")
+	# C: senza comando il muso scende se l'incidenza supera 8 gradi.
+	var hi: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
+	var lo: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(2.0)))
+	var trim: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, P.PITCH_TRIM_AOA_RAD))
+	_check(hi < -0.0001, "incidenza alta: il muso scende (%.5f)" % hi)
+	# Solo verso il basso: alzare il muso da solo renderebbe le termiche molto piu' redditizie.
+	_approx(lo, 0.0, 0.000001, "incidenza bassa: il muso non si alza da solo (%.5f)" % lo)
+	_approx(trim, 0.0, 0.000001, "all'incidenza di planata il muso sta fermo")
+	var huge: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, 1.0, 1.15, 1.47, 1.1, 0.7, 1.2))
+	_approx(asin(-huge), P.PITCH_STABILITY_MAX_RATE, 0.001, "rotazione di stabilita' limitata a 0.6 rad/s")
+	var with_input: float = nose.call(P.step_attitude(Basis(), 0.5, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
+	_check(with_input > 0.0, "con il comando decide il pilota")
+	var ball: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, true, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
+	_approx(ball, 0.0, 0.000001, "col pallone niente stabilita'")
+	var st_plain: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, true, false, 1.0, dt))
+	var st_aoa: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, true, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
+	_approx(st_aoa, st_plain, 0.000001, "in stallo solo la coppia di recupero")
+	# Planata simulata a 52 km: un colpo di 0.5 s non stalla, mezzo comando tenuto 3 s si'.
+	var tap := _stall_sim(func(t: float) -> float: return 1.0 if t < 0.5 else 0.0, 10.0)
+	_check(tap < 0.0, "muso su 0.5 s: nessuno stallo (%.2f s)" % tap)
+	var hold := _stall_sim(func(t: float) -> float: return 0.5 if t < 3.0 else 0.0, 10.0)
+	_check(hold > 0.0, "mezzo comando 3 s: stallo ancora possibile (%.2f s)" % hold)
+	var free := _stall_sim(func(_t: float) -> float: return 0.0, 20.0)
+	_check(free < 0.0, "planata senza comandi: nessuno stallo")
+
+
+## Planata a 52 km da 30 m/s con il profilo di comando dato: secondi in stallo (-1 se mai).
+func _stall_sim(profile: Callable, secs: float) -> float:
+	var m := AtmosphereModelScript.new()
+	var fp := FlightPhysicsScript.new()
+	fp.turbulence_enabled = false
+	var b := Basis()
+	var v := Vector3(0.0, -1.5, -30.0)
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var stalled_s := 0.0
+	var aoa := NAN
+	var stalled := false
+	while t < secs:
+		b = PlayerControllerScript.step_attitude(b, float(profile.call(t)), 0.0, stalled, false, 1.0, dt,
+			1.15, 1.47, 1.1, 0.7, aoa)
+		var r: Dictionary = fp.compute_step(v, b, m.sample(52.0), 0.0, false, dt)
+		stalled = bool(r["is_stalled_aoa"])
+		aoa = deg_to_rad(float(r["aoa_deg"]))
+		if stalled:
+			stalled_s += dt
+		v = r["velocity"]
+		t += dt
+	return stalled_s if stalled_s > 0.0 else -1.0
 
 
 ## Pilota NPC in aria calma (turbolenza spenta, niente meteo) in volo livellato verso dir.

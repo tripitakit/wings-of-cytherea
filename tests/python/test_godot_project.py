@@ -1787,7 +1787,7 @@ def test_flight_aero_constants(phys_c):
     c = phys_c
     assert c["WING_AREA_OVER_MASS"] == 0.036
     assert (c["CL_ZERO"], c["CL_SLOPE"], c["CL_MAX"]) == (0.38, 3.2, 1.45)
-    assert c["STALL_AOA_RAD"] == 0.34 and c["STALL_BLEND_RAD"] == 0.45
+    assert c["STALL_AOA_RAD"] == 0.42 and c["STALL_BLEND_RAD"] == 0.45
     assert c["INDUCED_DRAG_K"] == 0.072 and c["STALL_DRAG_EXTRA"] == 0.42
     assert c["SIDE_DRAG_COEFF"] == 0.45 and c["MAX_LIFT_ACCEL"] == 16.0 and c["BASE_LINEAR_DRAG"] == 0.015
     assert c["THRUST_MAX_ACCEL"] == 4.5 and c["THRUST_DENSITY_REF"] == 0.45 and c["THRUST_FACTOR_MAX"] == 1.15
@@ -1902,6 +1902,12 @@ def test_player_stall_recovery_and_telemetry():
     assert "stalled_aoa and not balloon" in att
     assert "STALL_RECOVERY_PITCH_RATE" in att and "STALL_RECOVERY_NOSE_Y" in att
     assert c["STALL_RECOVERY_PITCH_RATE"] == 0.55 and c["STALL_RECOVERY_NOSE_Y"] == -0.15
+    # Tolleranza allo stallo: comando morbido vicino alla soglia e muso che segue il flusso.
+    assert c["STALL_SOFT_BAND_RAD"] == 0.14 and c["STALL_SOFT_MIN"] == 0.35
+    assert c["PITCH_TRIM_AOA_RAD"] == pytest.approx(0.1396, abs=0.0001)
+    assert c["PITCH_STABILITY_GAIN"] == 1.5 and c["PITCH_STABILITY_MAX_RATE"] == 0.6
+    assert "aoa_rad: float = NAN" in text
+    assert "float(last_flight.get(\"aoa_deg\", NAN))" in body or "deg_to_rad(float(last_flight.get(\"aoa_deg\"" in body
     tele = func_body(text, "_emit_telemetry")
     assert '"aoa_deg"' in tele and '"is_stalled_aoa"' in tele
 
@@ -3250,7 +3256,7 @@ def test_visor_shader_static():
 def test_flight_instruments_constants_and_source():
     c = gd_constants("src/flight_instruments.gd")
     assert c["OPTIMAL_CLIMB_MIN_DEG"] == 8.0 and c["OPTIMAL_CLIMB_MAX_DEG"] == 15.0
-    assert c["STALL_AOA_DEG"] == 19.5 and c["VARIO_RANGE_MS"] == 150.0
+    assert c["STALL_AOA_DEG"] == 24.0 and c["VARIO_RANGE_MS"] == 150.0
     text = read("src/flight_instruments.gd")
     assert "const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)" in text
     assert "static func normalized_vario(vertical_speed_ms: float) -> float" in text
@@ -3273,9 +3279,9 @@ def test_vario_and_optimal_climb_replica():
 
     assert vario(75.0) == 0.5 and vario(-300.0) == -1.0 and vario(9999.0) == 1.0
     assert vario(float("nan")) == 0.0 and vario(float("inf")) == 0.0
-    assert optimal(8.0, 5.0) and optimal(15.0, 19.4)
-    assert not optimal(7.9, 5.0) and not optimal(15.1, 5.0) and not optimal(10.0, 19.5)
-    assert not optimal(10.0, -20.0)
+    assert optimal(8.0, 5.0) and optimal(15.0, 23.9)
+    assert not optimal(7.9, 5.0) and not optimal(15.1, 5.0) and not optimal(10.0, 24.0)
+    assert not optimal(10.0, -25.0)
 
 
 def test_pause_menu_source():

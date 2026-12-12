@@ -14,8 +14,12 @@ by a sustained pull (mechanic unchanged).
   ~19.2°), so lift plateaus between 19.5° and 24° instead of growing. HUD `STALL_AOA_DEG` 19.5 → 24.0.
 - B. Soft pitch command: pitch-up input scales from 1 to 0.35 over the last 0.14 rad (8°) before
   the stall angle (smoothstep on the current AoA). Pitch-down untouched.
-- C. Pitch stability: with |pitch input| < 0.1, not stalled, no balloon, the nose turns toward a
-  trim AoA of 8° at 1.5 rad/s per rad of error, capped at 0.6 rad/s.
+- C. Pitch stability: with |pitch input| < 0.1, not stalled, no balloon, when the AoA exceeds a
+  trim of 8° the nose lowers at 1.5 rad/s per rad of excess, capped at 0.6 rad/s. One way only
+  (changed during build): the two-way version raised the nose by itself in updrafts and the
+  climb in a 10 m/s thermal went from +28 m to +175 m in 15 s, which would change the draft
+  mechanic. One way: thermal climb identical to today; glide loses ~5 m more per 20 s; a
+  10 m/s downdraft costs ~15 m more per 15 s but no longer brushes the stall.
 - B and C live in `PlayerController.step_attitude` behind a new trailing parameter `aoa_rad`
   (default NAN = old behaviour, so NPC calls are unchanged). The player passes the last AoA.
 
