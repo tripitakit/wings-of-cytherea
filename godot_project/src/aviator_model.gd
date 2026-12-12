@@ -459,6 +459,7 @@ func _build_primaries(pivot: Node3D, side: float, chain_end: Vector3, last: Arra
 		if shaft_mat != null:
 			# Stelo accanto alla penna (non figlio: le mesh non si annidano, vedi AviatorNpc._merge_group).
 			var shaft := _add_mesh(tip, _cylinder(0.012, length * 0.85), shaft_mat, root, Vector3.ZERO)
+			shaft.name = "Shaft_%d" % f
 			shaft.transform = Transform3D(feather.basis, root) * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, PI * 0.5)), Vector3(length * 0.43, thickness * 0.5, 0.0))
 		if f == 0:
 			marker_pos = root + feather.basis * Vector3(length, 0.0, 0.0)

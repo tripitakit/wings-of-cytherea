@@ -3333,7 +3333,7 @@ func _test_impact_shake_flash_unit() -> void:
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
 const SNAPSHOT_MESH_COUNT: int = 123
 const SNAPSHOT_GEO: float = 429.985
-const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shaft_0", "Shaft_0", "Shaft_1", "Shaft_1", "Shaft_2", "Shaft_2", "Shaft_3", "Shaft_3", "Shaft_4", "Shaft_4", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
 
@@ -4359,11 +4359,16 @@ func _test_wing_no_spoilers_scene() -> void:
 				boxes += 1
 		names.sort()
 		var marker := "WingTipLeft" if wing_name == "WingLeft" else "WingTipRight"
-		_check(names == ["Feather_0", "Feather_1", "Feather_2", "Feather_3", "Feather_4", marker], "%s/Primaries: solo 5 penne e %s (%s)" % [wing_name, marker, names])
+		var expected: Array = [marker]
+		for f in range(AviatorModelScript.PRIMARY_COUNT):
+			expected.append("Feather_%d" % f)
+			expected.append("Shaft_%d" % f)
+		expected.sort()
+		_check(names == expected, "%s/Primaries: solo penne, steli e %s (%s)" % [wing_name, marker, names])
 		_check(boxes == 0, "%s: nessuno spoiler verticale" % wing_name)
-		for f in range(5):
+		for f in range(AviatorModelScript.PRIMARY_COUNT):
 			var fm := tip.get_node_or_null("Feather_%d" % f) as MeshInstance3D
-			_check(fm != null and fm.mesh is PrismMesh, "%s Feather_%d e' un PrismMesh" % [wing_name, f])
+			_check(fm != null and fm.mesh is ArrayMesh, "%s Feather_%d e' una penna modellata" % [wing_name, f])
 
 
 ## Origine di ogni porzione (e di Primaries) = estremita' 3D della porzione precedente.
