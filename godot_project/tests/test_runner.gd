@@ -145,6 +145,7 @@ func _initialize() -> void:
 	_run("human_proportions", _test_human_proportions)
 	_run("aviator_base_body", _test_aviator_base_body)
 	_run("aviator_variant_details", _test_aviator_variant_details)
+	_run("wing_membranes", _test_wing_membranes)
 	_run("mesh_loft_membrane", _test_mesh_membrane)
 	_run("wing_pitch_closure_curve", _test_wing_pitch_closure)
 	_run("wing_segment_rotations", _test_wing_segment_rotations)
@@ -3330,9 +3331,9 @@ func _test_impact_shake_flash_unit() -> void:
 
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
-const SNAPSHOT_MESH_COUNT: int = 119
-const SNAPSHOT_GEO: float = 413.257
-const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
+const SNAPSHOT_MESH_COUNT: int = 123
+const SNAPSHOT_GEO: float = 429.985
+const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
 
@@ -4579,14 +4580,14 @@ func _test_mesh_membrane() -> void:
 	_check(MeshLoftScript.membrane(PackedVector2Array([Vector2(0, 0), Vector2(1, 0)]), 0.04).get_surface_count() == 0, "membrana: 2 punti -> vuota")
 
 
+## Direzione della penna f-esima (asse +X locale della mesh) nel riferimento dell'ala.
 func _primary_dir(side: float, f: int) -> Vector3:
-	return Basis.from_euler(PlayerControllerScript.primary_feather_rotation(side, f)) * Vector3.UP
+	return Basis.from_euler(PlayerControllerScript.primary_feather_rotation(side, f)) * Vector3.RIGHT
 
 
 func _test_primary_feathers_unit() -> void:
 	var P := PlayerControllerScript
-	_check(P.PRIMARY_COUNT == 5 and is_equal_approx(P.PRIMARY_FAN_BASE, 0.35) and is_equal_approx(P.PRIMARY_FAN_STEP, 0.16),
-		"costanti del ventaglio")
+	_check(P.PRIMARY_COUNT >= 4 and P.PRIMARY_COUNT <= 5, "4-5 penne remiganti")
 	for side: float in [-1.0, 1.0]:
 		var prev_z := -INF
 		for f in range(P.PRIMARY_COUNT):
@@ -4599,8 +4600,7 @@ func _test_primary_feathers_unit() -> void:
 	for f in range(P.PRIMARY_COUNT):
 		var r := _primary_dir(1.0, f)
 		var l := _primary_dir(-1.0, f)
-		_check(l.is_equal_approx(Vector3(-r.x, r.y, r.z)) and l.distance_to(Vector3(-r.x, r.y, r.z)) < 1e-4,
-			"penna %d simmetrica" % f)
+		_check(l.distance_to(Vector3(-r.x, r.y, r.z)) < 1e-4, "penna %d simmetrica" % f)
 
 
 func _test_primary_feathers_scene() -> void:
@@ -4618,16 +4618,62 @@ func _test_primary_feathers_scene() -> void:
 		var last := Vector3(side * cos(0.42), 0.0, sin(0.42))
 		_check(tip.get_node_or_null("WingTip%s" % ("Right" if side > 0.0 else "Left")) != null, "%s marker della punta" % wing_name)
 		var n := 0
-		for f in range(5):
+		for f in range(AviatorModelScript.PRIMARY_COUNT):
 			var feather := tip.get_node_or_null("Feather_%d" % f) as MeshInstance3D
 			if feather == null:
 				_check(false, "%s Feather_%d presente" % [wing_name, f])
 				continue
 			n += 1
-			# Ali aperte (fold = 0): Primaries non ruotata, riferimento = nodo ala.
-			var d := (feather.transform.basis * Vector3.UP).normalized()
+			var d := (feather.transform.basis * Vector3.RIGHT).normalized()
 			_check(d.dot(last) > 0.6 and d.z > 0.0, "%s Feather_%d segue la freccia (dot %.2f, z %.2f)" % [wing_name, f, d.dot(last), d.z])
-		_check(n == 5, "%s con 5 penne" % wing_name)
+		_check(n == AviatorModelScript.PRIMARY_COUNT, "%s con tutte le penne" % wing_name)
+
+
+## True se node e tutti i suoi antenati fino a stop sono visibili.
+func _visible_up_to(node: Node, stop: Node) -> bool:
+	var n: Node = node
+	while n != null and n != stop:
+		if n is Node3D and not (n as Node3D).visible:
+			return false
+		n = n.get_parent()
+	return true
+
+
+func _test_wing_membranes() -> void:
+	var A := AviatorModelScript
+	var expected_span := {A.KIND_STEAMPUNK: 9.37, A.KIND_HITECH: 10.65}
+	for kind in [A.KIND_STEAMPUNK, A.KIND_HITECH]:
+		var pivot := Node3D.new()
+		var model := A.new(kind, A.palette_for(kind, 1))
+		model.build(pivot)
+		var all := _rig_bounds(pivot)
+		_approx(all.size.x, float(expected_span[kind]), 0.10, "%s: apertura alare invariata" % kind)
+		for wing: Node3D in [model.wing_left, model.wing_right]:
+			for i in range(3):
+				var seg := wing.get_node("WingSegment_%d" % i)
+				var mem := seg.get_node_or_null("Membrane") as MeshInstance3D
+				_check(mem != null and mem.mesh is ArrayMesh and mem.mesh.get_surface_count() == 1, "%s: membrana liscia nel segmento %d" % [kind, i])
+			var tip := wing.get_node("Primaries") as Node3D
+			var tip_chord: float = (A.HITECH_WING_SEGMENTS if kind == A.KIND_HITECH else A.STEAMPUNK_WING_SEGMENTS)[2][2]
+			var f0 := tip.get_node_or_null("Feather_0") as MeshInstance3D
+			var f1 := tip.get_node_or_null("Feather_1") as MeshInstance3D
+			_check(f0 != null and f1 != null, "%s: penne presenti" % kind)
+			if f0 != null and f1 != null:
+				var width := f0.mesh.get_aabb().size.z
+				_check(width >= tip_chord - 0.05 and width <= tip_chord + 0.12, "%s: penna larga quanto la punta dell'ala (%.2f vs %.2f)" % [kind, width, tip_chord])
+				_check(f0.position.distance_to(f1.position) < 0.7 * width, "%s: penne sovrapposte" % kind)
+			# Danno: senza segmenti esterni e remiganti non resta nulla oltre il segmento 0.
+			var seg0 := wing.get_node("WingSegment_0") as Node3D
+			var seg0_x := absf((seg0.transform * _rig_bounds(seg0)).get_center().x) + (seg0.transform * _rig_bounds(seg0)).size.x * 0.5
+			for n in ["WingSegment_1", "WingSegment_2", "Primaries"]:
+				(wing.get_node(n) as Node3D).visible = false
+			var far_x := 0.0
+			for mi in wing.find_children("*", "MeshInstance3D", true, false):
+				if _visible_up_to(mi, wing):
+					var bb := _xf_rel(mi as Node3D, wing) * (mi as MeshInstance3D).mesh.get_aabb()
+					far_x = maxf(far_x, maxf(absf(bb.position.x), absf(bb.end.x)))
+			_check(far_x <= seg0_x + 0.1, "%s: ala danneggiata senza pezzi sospesi (%.2f <= %.2f)" % [kind, far_x, seg0_x + 0.1])
+		pivot.free()
 
 
 func _mesh_materials(root: Node) -> Array:

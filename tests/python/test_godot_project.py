@@ -1456,9 +1456,10 @@ def test_steampunk_pilot_source():
     assert metallic >= 0.9 and roughness <= 0.12
     assert "const VISOR_SILVER: Color = Color(0.86, 0.90, 0.95)" in text
     wing = func_body(text, "_build_wing")
-    segs = re.search(r"var segments := \[(.*?)\n\t\]", wing, re.S).group(1)
+    segs = re.search(r"const STEAMPUNK_WING_SEGMENTS: Array = \[(.*)\]", text).group(1)
     assert segs.count("[") >= 3, "almeno 3 sezioni alari"
-    assert "_brass_mat()" in wing and "Primaries" in wing and "PrismMesh" in wing
+    assert "_brass_mat()" in wing and "_build_primaries(" in wing and "_segment_membrane(" in wing
+    assert '"Primaries"' in func_body(text, "_build_primaries") and "PrismMesh" not in wing
     assert float(re.search(r"func _brass_mat\(\).*?_mat\(BRASS_COLOR, [0-9.]+, ([0-9.]+)\)", text, re.S).group(1)) >= 0.6
 
 
@@ -2736,7 +2737,8 @@ def test_wing_articulation_source():
     rig = read("src/aviator_model.gd")
     wing = func_body(rig, "_build_wing")
     assert "_box(Vector3(0.04, 0.42, 0.34))" not in text + rig and "winglet" not in wing, "spoiler verticali rimossi"
-    tip_part = wing[wing.index('tip.name = "Primaries"'):]
+    tip_part = func_body(rig, "_build_primaries")
+    assert 'tip.name = "Primaries"' in tip_part
     assert "_box(" not in tip_part and "_copper_mat()" not in tip_part
     for sig in ("static func pitch_wing_closure(pitch_deg: float) -> float",
                 "static func compute_wing_segment_rotations(side: float, fold: float, pitch_closure: float,"):
@@ -3103,27 +3105,24 @@ def primary_dir(c, side, f):
 
 def test_primary_feathers_orientation():
     c = gd_constants("src/aviator_model.gd")
-    assert (c["PRIMARY_FAN_BASE"], c["PRIMARY_FAN_STEP"], c["PRIMARY_COUNT"]) == (0.35, 0.16, 5)
+    assert (c["PRIMARY_FAN_BASE"], c["PRIMARY_FAN_STEP"], c["PRIMARY_COUNT"]) == (0.38, 0.15, 5)
     last = (math.cos(0.42), 0.0, math.sin(0.42))
     for side in (-1.0, 1.0):
         zs = []
         for f in range(5):
-            d = primary_dir(c, side, f)
+            a = c["PRIMARY_FAN_BASE"] + f * c["PRIMARY_FAN_STEP"]
+            d = (side * math.cos(a), 0.0, math.sin(a))
             assert math.copysign(1.0, d[0]) == side and abs(d[0]) > 0.5, (side, f, d)
-            assert d[2] > 0.3 and abs(d[1]) < 0.01, (side, f, d)
+            assert d[2] > 0.3, (side, f, d)
             assert d[0] * side * last[0] + d[2] * last[2] > 0.6, (side, f, d)
             zs.append(d[2])
         assert zs == sorted(zs) and len(set(zs)) == 5
-    for f in range(5):
-        r, l = primary_dir(c, 1.0, f), primary_dir(c, -1.0, f)
-        assert l == pytest.approx((-r[0], r[1], r[2]), abs=1e-4)
     text = read("src/aviator_model.gd")
     assert "static func primary_feather_rotation(side: float, f: int) -> Vector3" in text
-    assert "-fa - side * PI * 0.5" not in text
-    assert "return Vector3(PI * 0.5, 0.0, fa - side * PI * 0.5)" in func_body(text, "primary_feather_rotation")
-    wing = func_body(text, "_build_wing")
-    assert "for f in range(PRIMARY_COUNT)" in wing and "primary_feather_rotation(side, f)" in wing
-    assert '"Feather_%d" % f' in wing and "Vector3(0.14, 0.75 - f * 0.08, 0.025)" in wing
+    assert "return Vector3(0.0, -a if side > 0.0 else PI + a, 0.0)" in func_body(text, "primary_feather_rotation")
+    prim = func_body(text, "_build_primaries")
+    assert "for f in range(PRIMARY_COUNT)" in prim and "primary_feather_rotation(side, f)" in prim
+    assert '"Feather_%d" % f' in prim and "_feather_mesh(" in prim
 
 
 # --------------------------------------------------------------------------------

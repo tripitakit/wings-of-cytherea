@@ -10,10 +10,24 @@ const KIND_HITECH: String = "hitech"
 ## Palette del giocatore: identica alle costanti steampunk storiche.
 const PLAYER_PALETTE: Dictionary = {"suit": Color(0.62, 0.56, 0.46), "membrane": Color(0.14, 0.12, 0.13), "accent": Color(0.78, 0.58, 0.26), "worn": false}
 
-## Ventaglio delle penne remiganti: angolo (rad) della penna f-esima rispetto all'apertura alare.
-const PRIMARY_FAN_BASE: float = 0.35
-const PRIMARY_FAN_STEP: float = 0.16
+## Ventaglio delle penne remiganti: angolo (rad) della penna f-esima dall'asse dell'apertura (+X)
+## verso il bordo d'uscita (+Z), nel riferimento dell'ala.
+const PRIMARY_FAN_BASE: float = 0.38
+const PRIMARY_FAN_STEP: float = 0.15
 const PRIMARY_COUNT: int = 5
+## Penne: radice lungo l'ultimo segmento (frazione dell'apertura, dalla punta verso il corpo),
+## lunghezza relativa (la prima e' la piu' lunga) e larghezza relativa alla corda di punta.
+const PRIMARY_ROOT_U0: float = 0.64
+const PRIMARY_ROOT_STEP_M: float = 0.10
+const PRIMARY_ROOT_CHORD: Array = [0.40, 0.48, 0.56, 0.64, 0.72]
+const PRIMARY_WIDTH_K: Array = [1.0, 0.96, 0.92, 0.88, 0.84]
+## Segmenti dell'ala steampunk: [apertura, corda radice, corda punta, freccia (rad)].
+const STEAMPUNK_WING_SEGMENTS: Array = [[1.35, 1.25, 1.0, 0.12], [1.45, 1.0, 0.72, 0.26], [1.25, 0.72, 0.3, 0.42]]
+## Bordo d'attacco della membrana (z locale del segmento) e incavo del bordo d'uscita.
+const WING_LE_Z: float = -0.16
+const WING_TE_SCALLOP: float = 0.06
+const STEAMPUNK_PRIMARY_LENGTHS: Array = [0.95, 0.9, 0.84, 0.76, 0.68]
+const HITECH_PRIMARY_LENGTHS: Array = [0.88, 0.84, 0.78, 0.72, 0.64]
 
 const BRASS_COLOR: Color = Color(0.78, 0.58, 0.26)
 const COPPER_COLOR: Color = Color(0.72, 0.38, 0.2)
@@ -373,9 +387,86 @@ func _build_helmet() -> void:
 ## Centine e puntoni in ottone, membrana scura rivettata.
 ## Rotazione Euler della penna f-esima: apice del PrismMesh (+Y locale) in fuori (side * X)
 ## e all'indietro (+Z, bordo d'uscita), come le remiganti di un falco.
+## La mesh della penna e' disegnata lungo il proprio +X: la rotazione su Y la porta in fuori
+## (side * X) e all'indietro (+Z) con l'angolo del ventaglio.
 static func primary_feather_rotation(side: float, f: int) -> Vector3:
-	var fa := side * (PRIMARY_FAN_BASE + float(f) * PRIMARY_FAN_STEP)
-	return Vector3(PI * 0.5, 0.0, fa - side * PI * 0.5)
+	var a := PRIMARY_FAN_BASE + float(f) * PRIMARY_FAN_STEP
+	return Vector3(0.0, -a if side > 0.0 else PI + a, 0.0)
+
+
+## Membrana di un segmento: bordo d'attacco dritto, bordo d'uscita con un leggero incavo.
+## Sborda di 0.03 m alle estremita' per coprire le giunzioni.
+static func _segment_membrane(side: float, span: float, chord_root: float, chord_tip: float, thickness: float) -> ArrayMesh:
+	var pts := PackedVector2Array()
+	pts.append(Vector2(-0.03 * side, WING_LE_Z))
+	pts.append(Vector2((span + 0.03) * side, WING_LE_Z))
+	var n := 8
+	for k in range(n + 1):
+		var u := 1.0 - float(k) / float(n)
+		var chord := lerpf(chord_root, chord_tip, u)
+		var x := u * span
+		if k == 0:
+			x = span + 0.03
+		elif k == n:
+			x = -0.03
+		pts.append(Vector2(x * side, WING_LE_Z + chord - WING_TE_SCALLOP * chord * sin(PI * u)))
+	return MeshLoftScript.membrane(pts, thickness)
+
+
+## Contorno di una penna lungo +X: radice larga, massimo a un terzo, punta arrotondata.
+static func _feather_mesh(length: float, width: float, thickness: float) -> ArrayMesh:
+	var right := PackedVector2Array()
+	var k := 10
+	for i in range(k + 1):
+		var t := float(i) / float(k)
+		var h: float
+		if t <= 0.3:
+			h = lerpf(0.8, 1.0, t / 0.3)
+		else:
+			h = sqrt(maxf(1.0 - pow((t - 0.3) / 0.7, 2.0), 0.0))
+		right.append(Vector2(t * length, h * width * 0.5))
+	var pts := PackedVector2Array()
+	for p in right:
+		pts.append(p)
+	for i in range(right.size() - 2, -1, -1):
+		pts.append(Vector2(right[i].x, -right[i].y))
+	return MeshLoftScript.membrane(pts, thickness)
+
+
+## Penne remiganti sotto Primaries (all'estremita' della catena): radici lungo l'ultimo segmento,
+## sovrapposte, larghe quanto la corda di punta. Ritorna il nodo Primaries.
+func _build_primaries(pivot: Node3D, side: float, chain_end: Vector3, last: Array, lengths: Array,
+		membrane_mat: Material, shaft_mat: Material, thickness: float) -> Node3D:
+	var tip := Node3D.new()
+	tip.name = "Primaries"
+	tip.position = chain_end
+	pivot.add_child(tip)
+	var span: float = last[0]
+	var chord_root: float = last[1]
+	var chord_tip: float = last[2]
+	var seg_basis := Basis(Vector3.UP, -side * float(last[3]))
+	# Radice del segmento nel riferimento di Primaries: la catena finisce a 0.95 dell'apertura.
+	var seg_root := -(seg_basis * Vector3(side * span * 0.95, 0.0, 0.0))
+	var marker_pos := Vector3.ZERO
+	for f in range(PRIMARY_COUNT):
+		var u := PRIMARY_ROOT_U0 - float(f) * PRIMARY_ROOT_STEP_M / span
+		var chord := lerpf(chord_root, chord_tip, u)
+		var root := seg_root + seg_basis * Vector3(side * span * u, 0.0, WING_LE_Z + chord * float(PRIMARY_ROOT_CHORD[f]))
+		var length: float = lengths[f]
+		var width := chord_tip * float(PRIMARY_WIDTH_K[f])
+		var feather := _add_mesh(tip, _feather_mesh(length, width, thickness), membrane_mat, root, primary_feather_rotation(side, f))
+		feather.name = "Feather_%d" % f
+		if shaft_mat != null:
+			# Stelo accanto alla penna (non figlio: le mesh non si annidano, vedi AviatorNpc._merge_group).
+			var shaft := _add_mesh(tip, _cylinder(0.012, length * 0.85), shaft_mat, root, Vector3.ZERO)
+			shaft.transform = Transform3D(feather.basis, root) * Transform3D(Basis.from_euler(Vector3(0.0, 0.0, PI * 0.5)), Vector3(length * 0.43, thickness * 0.5, 0.0))
+		if f == 0:
+			marker_pos = root + feather.basis * Vector3(length, 0.0, 0.0)
+	var tip_marker := Node3D.new()
+	tip_marker.name = "WingTipRight" if side > 0.0 else "WingTipLeft"
+	tip_marker.position = marker_pos
+	tip.add_child(tip_marker)
+	return tip
 
 
 func _build_wing(side: float) -> Node3D:
@@ -389,12 +480,7 @@ func _build_wing(side: float) -> Node3D:
 	var brass := _brass_mat()
 	var rivet := _mat(BRASS_COLOR.lightened(0.25), 0.3, 0.9)
 
-	# [lunghezza in apertura, corda alla radice, corda all'estremita', freccia (rad)]
-	var segments := [
-		[1.35, 1.25, 1.0, 0.12],
-		[1.45, 1.0, 0.72, 0.26],
-		[1.25, 0.72, 0.3, 0.42],
-	]
+	var segments := STEAMPUNK_WING_SEGMENTS
 	var root_x := 0.0
 	var root_z := 0.0
 	for i in range(segments.size()):
@@ -410,41 +496,24 @@ func _build_wing(side: float) -> Node3D:
 		pivot.add_child(seg)
 		spans.append(span)
 		sweeps.append(sweep)
-		# Membrana rastremata (prisma trapezoidale tramite PrismMesh + pannello).
-		var chord := (chord_root + chord_tip) * 0.5
-		_add_mesh(seg, _box(Vector3(span, 0.035, chord)), membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35))
-		var taper := PrismMesh.new()
-		taper.size = Vector3(chord_root - chord_tip + 0.01, span, 0.035)
-		taper.left_to_right = 0.0 if side > 0.0 else 1.0
-		_add_mesh(seg, taper, membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35 + chord * 0.5 + (chord_root - chord_tip) * 0.25),
-			Vector3(PI * 0.5, 0.0, side * PI * 0.5))
-		# Longherone di bordo d'attacco e centine in ottone.
-		_add_mesh(seg, _box(Vector3(span, 0.06, 0.07)), brass, Vector3(side * span * 0.5, 0.025, -0.12))
+		_add_mesh(seg, _segment_membrane(side, span, chord_root, chord_tip, 0.035), membrane, Vector3.ZERO).name = "Membrane"
+		# Longherone di bordo d'attacco e centine in ottone lungo la corda locale.
+		_add_mesh(seg, _box(Vector3(span, 0.06, 0.07)), brass, Vector3(side * span * 0.5, 0.025, WING_LE_Z + 0.04))
 		for k in range(3):
-			var x := side * span * (0.2 + 0.3 * k)
-			_add_mesh(seg, _box(Vector3(0.035, 0.045, chord * 0.95)), brass, Vector3(x, 0.03, chord * 0.35))
-			_add_mesh(seg, _sphere(0.025), rivet, Vector3(x, 0.06, -0.1))
+			var u := 0.2 + 0.3 * k
+			var x := side * span * u
+			var c := lerpf(chord_root, chord_tip, u)
+			_add_mesh(seg, _box(Vector3(0.035, 0.045, c * 0.9)), brass, Vector3(x, 0.03, WING_LE_Z + c * 0.47))
+			_add_mesh(seg, _sphere(0.025), rivet, Vector3(x, 0.06, WING_LE_Z + 0.06))
 		# Puntone diagonale.
+		var chord := (chord_root + chord_tip) * 0.5
 		var strut := _box(Vector3(span * 0.9, 0.03, 0.03))
 		_add_mesh(seg, strut, brass, Vector3(side * span * 0.45, -0.05, chord * 0.3), Vector3(0.0, side * atan2(chord * 0.6, span), 0.0))
 		root_x += span * cos(sweep) * 0.95
 		root_z += span * sin(sweep) * 0.95
-
-	# Penne remiganti appuntite all'estremita' (nessuno spoiler verticale).
-	var tip := Node3D.new()
-	tip.name = "Primaries"
-	tip.position = Vector3(side * root_x, 0.0, root_z)
-	pivot.add_child(tip)
-	for f in range(PRIMARY_COUNT):
-		var feather := PrismMesh.new()
-		feather.size = Vector3(0.14, 0.75 - f * 0.08, 0.025)
-		var fmesh := _add_mesh(tip, feather, membrane, Vector3(side * 0.2, 0.0, 0.1 + f * 0.13), primary_feather_rotation(side, f))
-		fmesh.name = "Feather_%d" % f
-	# Marker della punta d'ala: origine delle scie (wingtip trails).
-	var tip_marker := Node3D.new()
-	tip_marker.name = "WingTipRight" if side > 0.0 else "WingTipLeft"
-	tip_marker.position = Vector3(side * 0.55, 0.0, 0.45)
-	tip.add_child(tip_marker)
+	# Penne remiganti: continuano il bordo d'uscita, con lo stelo d'ottone come le centine.
+	_build_primaries(pivot, side, Vector3(side * root_x, 0.0, root_z), segments[segments.size() - 1],
+		STEAMPUNK_PRIMARY_LENGTHS, membrane, brass, 0.025)
 	pivot.set_meta("side", side)
 	pivot.set_meta("spans", spans)
 	pivot.set_meta("sweeps", sweeps)
@@ -567,31 +636,14 @@ func _build_wing_hitech(side: float) -> Node3D:
 		pivot.add_child(seg)
 		spans.append(span)
 		sweeps.append(sweep)
-		var chord := (chord_root + chord_tip) * 0.5
-		_add_mesh(seg, _box(Vector3(span, 0.02, chord)), membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35))
-		var taper := PrismMesh.new()
-		taper.size = Vector3(chord_root - chord_tip + 0.01, span, 0.02)
-		taper.left_to_right = 0.0 if side > 0.0 else 1.0
-		_add_mesh(seg, taper, membrane, Vector3(side * span * 0.5, 0.0, chord * 0.35 + chord * 0.5 + (chord_root - chord_tip) * 0.25),
-			Vector3(PI * 0.5, 0.0, side * PI * 0.5))
-		_add_mesh(seg, _box(Vector3(span, 0.045, 0.06)), spar, Vector3(side * span * 0.5, 0.015, -0.1))
-		_add_mesh(seg, _box(Vector3(span, 0.02, 0.025)), edge, Vector3(side * span * 0.5, 0.0, -0.14))
+		_add_mesh(seg, _segment_membrane(side, span, chord_root, chord_tip, 0.02), membrane, Vector3.ZERO).name = "Membrane"
+		_add_mesh(seg, _box(Vector3(span, 0.045, 0.06)), spar, Vector3(side * span * 0.5, 0.015, WING_LE_Z + 0.06))
+		_add_mesh(seg, _box(Vector3(span, 0.02, 0.025)), edge, Vector3(side * span * 0.5, 0.0, WING_LE_Z + 0.02))
 		root_x += span * cos(sweep) * 0.95
 		root_z += span * sin(sweep) * 0.95
-	# Punta: lamelle sottili (stessi nomi delle remiganti per le pose e i danni).
-	var tip := Node3D.new()
-	tip.name = "Primaries"
-	tip.position = Vector3(side * root_x, 0.0, root_z)
-	pivot.add_child(tip)
-	for f in range(PRIMARY_COUNT):
-		var blade := PrismMesh.new()
-		blade.size = Vector3(0.09, 0.55 - f * 0.06, 0.015)
-		var bmesh := _add_mesh(tip, blade, membrane, Vector3(side * 0.15, 0.0, 0.06 + f * 0.09), primary_feather_rotation(side, f))
-		bmesh.name = "Feather_%d" % f
-	var tip_marker := Node3D.new()
-	tip_marker.name = "WingTipRight" if side > 0.0 else "WingTipLeft"
-	tip_marker.position = Vector3(side * 0.45, 0.0, 0.35)
-	tip.add_child(tip_marker)
+	# Punta: lamelle lunghe e sottili (stessi nomi delle remiganti per le pose e i danni).
+	_build_primaries(pivot, side, Vector3(side * root_x, 0.0, root_z), HITECH_WING_SEGMENTS[HITECH_WING_SEGMENTS.size() - 1],
+		HITECH_PRIMARY_LENGTHS, membrane, null, 0.015)
 	pivot.set_meta("side", side)
 	pivot.set_meta("spans", spans)
 	pivot.set_meta("sweeps", sweeps)
