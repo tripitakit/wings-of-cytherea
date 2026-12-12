@@ -6138,10 +6138,12 @@ func _test_drafts_scene() -> void:
 	_check(q[0].distance_to(Vector3(100.0, -60.0, 0.0)) < 0.01, "fase 0: parte da +X")
 	_check(q[2].distance_to(Vector3(-100.0, 0.0, 0.0)) < 0.01, "mezzo passo = mezzo giro")
 	_check(q[4].distance_to(Vector3(100.0, 60.0, 0.0)) < 0.01, "un passo = un giro")
-	# Rotazione: la spirale sembra muoversi in verticale alla velocita' della corrente.
+	# Rotazione: la spirale sembra muoversi a SPIRAL_FLOW (30%) della velocita' della corrente,
+	# cosi' non supera mai il pilota che sale nella stessa corrente.
+	_approx(V.SPIRAL_FLOW, 0.3, 0.0, "spirale al 30% della corrente")
 	for vms in [10.5, -10.0, 3.0]:
 		var rate: float = V.spiral_spin_rate(vms, 120.0)
-		_approx(-rate * 120.0 / TAU, vms, 0.0001, "spirale scorre a %.1f m/s come la corrente" % vms)
+		_approx(-rate * 120.0 / TAU, vms * 0.3, 0.0001, "spirale scorre a %.2f m/s (30%% di %.1f)" % [vms * 0.3, vms])
 	# Verso reale: dopo una piccola rotazione, il filamento che passa per l'angolo 0 (asse +X)
 	# si trova piu' in alto per una termica e piu' in basso per una discendente.
 	for vms in [8.0, -8.0]:
@@ -6158,8 +6160,40 @@ func _test_drafts_scene() -> void:
 			if d < best_d:
 				best_d = d
 				best_y = w.y
-		# Prima della rotazione il filamento passava per +X a y = 0; ora a y = vms * 0.5.
-		_approx(best_y, vms * 0.5, 0.2, "spirale %s: si sposta di %.1f m in 0.5 s" % ["sale" if vms > 0.0 else "scende", vms * 0.5])
+		_approx(best_y, vms * 0.3 * 0.5, 0.2, "spirale %s: si sposta di %.1f m in 0.5 s" % ["sale" if vms > 0.0 else "scende", vms * 0.15])
+	# Nastro: una striscia continua per filamento, 3 vertici in larghezza (bordo, centro, bordo),
+	# vertici condivisi (mesh indicizzata), nessuna posizione duplicata.
+	var rib: ArrayMesh = V.spiral_ribbon_mesh(100.0, 300.0, 120.0, 12.0)
+	var arr: Array = rib.surface_get_arrays(0) if rib.get_surface_count() > 0 else []
+	if arr.is_empty():
+		_check(false, "nastro: mesh non vuota")
+	else:
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var segs := int(ceil(300.0 / 120.0 * float(V.SPIRAL_SEGMENTS_PER_TURN)))
+		_check(V.SPIRAL_STRANDS == 2, "due nastri per colonna")
+		_check(verts.size() == 2 * (segs + 1) * 3, "nastro: %d vertici (attesi %d)" % [verts.size(), 2 * (segs + 1) * 3])
+		_check(idx.size() == 2 * segs * 4 * 3, "nastro: 4 triangoli per segmento (%d indici)" % idx.size())
+		var seen := {}
+		for v in verts:
+			seen[Vector3i(roundi(v.x * 100.0), roundi(v.y * 100.0), roundi(v.z * 100.0))] = true
+		_check(seen.size() == verts.size(), "nastro: nessun vertice sovrapposto (%d/%d)" % [seen.size(), verts.size()])
+		# Vertici del primo filamento: riga i = [bordo, centro, bordo].
+		var mid := (segs / 2) * 3
+		_approx(cols[mid + 1].a, 1.0, 0.0001, "centro del nastro pieno a meta' altezza")
+		_approx(cols[mid].a, 0.0, 0.0001, "bordo del nastro trasparente")
+		_approx(cols[mid + 2].a, 0.0, 0.0001, "altro bordo trasparente")
+		_approx(cols[1].a, 0.0, 0.0001, "nastro svanisce in fondo")
+		_approx(cols[segs * 3 + 1].a, 0.0, 0.0001, "nastro svanisce in cima")
+		_approx(verts[mid].distance_to(verts[mid + 1]), 6.0, 0.05, "meta' larghezza 6 m")
+		_approx(Vector2(verts[mid].x, verts[mid].z).length(), 100.0, 0.01, "bordo sulla superficie del cilindro")
+		var tidy := true
+		for i in idx:
+			tidy = tidy and i >= 0 and i < verts.size()
+		_check(tidy, "indici validi")
+	_check(V.spiral_ribbon_mesh(NAN, 300.0, 120.0, 12.0).get_surface_count() == 0, "raggio NaN: mesh vuota")
+	_check(V.spiral_ribbon_mesh(100.0, 300.0, 0.0, 12.0).get_surface_count() == 0, "passo nullo: mesh vuota")
 
 	_approx(V.spiral_spin_rate(NAN, 120.0), 0.0, 0.0, "NaN: spirale ferma")
 	_approx(V.spiral_spin_rate(5.0, 0.0), 0.0, 0.0, "passo nullo: spirale ferma")
@@ -6176,8 +6210,21 @@ func _test_drafts_scene() -> void:
 	var r_max := maxf(aabb.size.x, aabb.size.z) * 0.5
 	_check(r_max > 0.75 * 180.0 and r_max <= 0.9 * 180.0, "spirale scalata sul raggio 180 m (%.1f)" % r_max)
 	_check(aabb.size.y >= float(cell_node.get_meta("height")) * 0.99, "spirale alta quanto la colonna")
+	_check(mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] != null, "termica: mesh a nastro indicizzata")
+	var up_mat := mi.material_override as StandardMaterial3D
+	_check(up_mat.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA, "nastro svanisce vicino alla camera")
+	_approx(up_mat.distance_fade_min_distance, 15.0, 0.0, "invisibile sotto 15 m")
+	_approx(up_mat.distance_fade_max_distance, 60.0, 0.0, "pieno da 60 m")
+	_check(up_mat.vertex_color_use_as_albedo, "trasparenza dai colori dei vertici")
+	_check(up_mat.albedo_color.a <= 0.501, "nastro semitrasparente (%.2f)" % up_mat.albedo_color.a)
 	var sink := visuals.find_child("WeatherCell_UndercloudsSink", true, false) as Node3D
 	_check(sink != null and sink.get_node("Spin").get_child(0).name == "Spiral", "discendente: spirale")
+	if sink != null:
+		var down_mat := (sink.get_node("Spin").get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
+		var cu := up_mat.albedo_color
+		var cd := down_mat.albedo_color
+		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
+		_check(cd.a <= 0.501, "discendente semitrasparente (%.2f)" % cd.a)
 	var vortex := visuals.find_child("WeatherCell_KrakenMaelstrom", true, false) as Node3D
 	_check(vortex != null and vortex.get_node("Spin").get_child(0).name.begins_with("Ring_"), "vortici: restano gli anelli a imbuto")
 	# La rotazione per frame segue la velocita' della corrente (10.5 m/s in salita).

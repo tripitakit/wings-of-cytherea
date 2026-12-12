@@ -19,8 +19,10 @@ that blocks the view when flying through it.
 - Vertex alpha: 1 at the centre line, 0 at the edges; fades to 0 over the last 15 % at top and bottom.
 - Material: unshaded, alpha, no culling, vertex colour × albedo; pixel distance fade,
   invisible under 15 m, full from 60 m.
-- Colours: updraft pale gold `Color(1.0, 0.86, 0.45, 0.28)`, downdraft dark rust
-  `Color(0.55, 0.16, 0.08, 0.3)`.
+- Colours: updraft warm coral red `Color(0.95, 0.3, 0.2, 0.5)`, downdraft cool slate blue
+  `Color(0.25, 0.3, 0.6, 0.5)`. Changed during build: the first gold/rust at 0.28 vanished in
+  the golden fog in game renders; the user asked for warm up / cool down and picked this pair
+  from three rendered candidates.
 - Spin so the ribbon appears to move at 30 % of the draft speed (`SPIRAL_FLOW = 0.3`).
 
 **Left to the builder.** Segment count, normals, test names.

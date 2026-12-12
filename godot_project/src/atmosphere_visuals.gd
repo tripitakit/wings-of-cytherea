@@ -21,15 +21,24 @@ const LIGHTNING_LIGHT_ENERGY: float = 16.0
 ## Celle meteo: anelli per imbuto/colonna e velocita' di salita/discesa degli anelli.
 const CELL_RING_COUNT: int = 7
 const CELL_RING_FLOW_SPEED: float = 0.12
-## Correnti ascensionali/discensionali: spirali di filamenti che ruotano in modo da sembrare
-## salire o scendere alla velocita' della corrente (SPIRAL_FLOW = 1: stessa velocita' dell'aria).
-const SPIRAL_STRANDS: int = 3
+## Correnti ascensionali/discensionali: nastri semitrasparenti a spirale che ruotano in modo da
+## sembrare salire o scendere al 30% della velocita' della corrente (mai piu' veloci del pilota).
+const SPIRAL_STRANDS: int = 2
 const SPIRAL_RADIUS_RATIO: float = 0.8
 const SPIRAL_PITCH_RATIO: float = 0.8
-const SPIRAL_TUBE_RATIO: float = 0.05
+## Larghezza del nastro rispetto al raggio della colonna (20-30 m).
+const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.12
+## Frazione d'altezza in cui il nastro svanisce in cima e in fondo.
+const SPIRAL_END_FADE: float = 0.15
 const SPIRAL_SEGMENTS_PER_TURN: int = 40
-const SPIRAL_TUBE_SIDES: int = 6
-const SPIRAL_FLOW: float = 1.0
+const SPIRAL_FLOW: float = 0.3
+## Il nastro svanisce vicino alla camera: invisibile sotto MIN, pieno da MAX (m).
+const SPIRAL_FADE_NEAR_M: float = 15.0
+const SPIRAL_FADE_FAR_M: float = 60.0
+## Salita calda (rosso corallo), discesa fredda (blu ardesia): saturi quanto basta per non
+## sparire nella nebbia dorata. Opacita' 0.5 al centro del nastro, sfumata a 0 sui bordi.
+const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
+const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 
 const CLOUD_PLANE_SIZE: float = 5600.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
@@ -372,11 +381,10 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 	match kind:
 		"storm_vortex":
 			color = Color(0.3, 0.22, 0.32, 0.26)
-		# Spirali: piu' opache degli anelli, sottili come filamenti si perdevano nel cielo.
 		"updraft":
-			color = Color(1.0, 0.97, 0.88, 0.4)
+			color = UPDRAFT_RIBBON_COLOR
 		"downdraft":
-			color = Color(0.22, 0.07, 0.05, 0.6)
+			color = DOWNDRAFT_RIBBON_COLOR
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -391,9 +399,14 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		var pitch := radius * SPIRAL_PITCH_RATIO
 		root.set_meta("spiral_pitch", pitch)
 		root.set_meta("spiral_rate", spiral_spin_rate(float(cell.get("vertical_ms", 0.0)), pitch))
+		# Trasparenza dai vertici (bordi e estremita' sfumati) e svanisce vicino alla camera.
+		mat.vertex_color_use_as_albedo = true
+		mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		mat.distance_fade_min_distance = SPIRAL_FADE_NEAR_M
+		mat.distance_fade_max_distance = SPIRAL_FADE_FAR_M
 		var mi := MeshInstance3D.new()
 		mi.name = "Spiral"
-		mi.mesh = _build_spiral_mesh(spiral_r, height, pitch)
+		mi.mesh = spiral_ribbon_mesh(spiral_r, height, pitch, radius * SPIRAL_RIBBON_WIDTH_RATIO)
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spin.add_child(mi)
@@ -442,29 +455,48 @@ static func spiral_strand_points(r: float, h: float, pitch: float, phase: float,
 	return pts
 
 
-## SPIRAL_STRANDS filamenti a tubo sfasati di un terzo di giro, in una sola mesh.
-static func _build_spiral_mesh(r: float, h: float, pitch: float) -> ArrayMesh:
+## SPIRAL_STRANDS nastri sfasati di mezzo giro, in una sola mesh indicizzata. Ogni nastro e'
+## una striscia continua sulla superficie del cilindro (vertici condivisi: niente giunture),
+## 3 vertici in larghezza: bordo (alpha 0), centro (alpha 1), bordo (alpha 0). Il centro
+## svanisce a 0 nell'ultimo SPIRAL_END_FADE dell'altezza. Mesh vuota per input non validi.
+static func spiral_ribbon_mesh(r: float, h: float, pitch: float, width: float) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for x in [r, h, pitch, width]:
+		if is_nan(x) or is_inf(x) or not (x > 0.0):
+			return mesh
+	var segments := maxi(int(ceil(h / pitch * float(SPIRAL_SEGMENTS_PER_TURN))), 8)
+	var half := width * 0.5
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segments := maxi(int(ceil(h / maxf(pitch, 0.001) * float(SPIRAL_SEGMENTS_PER_TURN))), 8)
-	var tube := r * SPIRAL_TUBE_RATIO
 	for k in range(SPIRAL_STRANDS):
 		var pts := spiral_strand_points(r, h, pitch, TAU * float(k) / float(SPIRAL_STRANDS), segments)
-		for i in range(pts.size() - 1):
-			var a := pts[i]
-			var b := pts[i + 1]
-			var d := (b - a).normalized()
-			var u := d.cross(Vector3.UP if absf(d.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT).normalized()
-			var v := d.cross(u).normalized()
-			for j in range(SPIRAL_TUBE_SIDES):
-				var a0 := TAU * float(j) / float(SPIRAL_TUBE_SIDES)
-				var a1 := TAU * float(j + 1) / float(SPIRAL_TUBE_SIDES)
-				var n0 := u * cos(a0) + v * sin(a0)
-				var n1 := u * cos(a1) + v * sin(a1)
-				for q: Array in [[a, n0], [b, n0], [b, n1], [a, n0], [b, n1], [a, n1]]:
-					st.set_normal(q[1])
-					st.add_vertex((q[0] as Vector3) + (q[1] as Vector3) * tube)
-	return st.commit()
+		var base := k * (segments + 1) * 3
+		for i in range(pts.size()):
+			var p := pts[i]
+			var t := float(i) / float(segments)
+			var fade := clampf(minf(t, 1.0 - t) / SPIRAL_END_FADE, 0.0, 1.0)
+			fade = fade * fade * (3.0 - 2.0 * fade)
+			var tangent := (pts[mini(i + 1, segments)] - pts[maxi(i - 1, 0)]).normalized()
+			var radial := Vector3(p.x, 0.0, p.z).normalized()
+			# Larghezza lungo la superficie, perpendicolare al filo dell'elica.
+			var across := radial.cross(tangent).normalized()
+			for j in range(3):
+				st.set_normal(radial)
+				st.set_color(Color(1.0, 1.0, 1.0, fade if j == 1 else 0.0))
+				var q := p + across * half * float(j - 1)
+				# Il bordo resta sulla superficie del cilindro.
+				st.add_vertex(Vector3(q.x, 0.0, q.z).normalized() * r + Vector3(0.0, q.y, 0.0))
+			if i < segments:
+				var a0 := base + i * 3
+				var b0 := a0 + 3
+				for j in range(2):
+					st.add_index(a0 + j)
+					st.add_index(b0 + j)
+					st.add_index(b0 + j + 1)
+					st.add_index(a0 + j)
+					st.add_index(b0 + j + 1)
+					st.add_index(a0 + j + 1)
+	return st.commit(mesh)
 
 
 func _update_weather_cells(delta: float) -> void:
