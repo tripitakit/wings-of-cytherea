@@ -6611,29 +6611,16 @@ func _test_drafts_scene() -> void:
 	_check(q[0].distance_to(Vector3(100.0, -60.0, 0.0)) < 0.01, "fase 0: parte da +X")
 	_check(q[2].distance_to(Vector3(-100.0, 0.0, 0.0)) < 0.01, "mezzo passo = mezzo giro")
 	_check(q[4].distance_to(Vector3(100.0, 60.0, 0.0)) < 0.01, "un passo = un giro")
-	# Rotazione: la spirale sembra muoversi a SPIRAL_FLOW (30%) della velocita' della corrente,
-	# cosi' non supera mai il pilota che sale nella stessa corrente.
-	_approx(V.SPIRAL_FLOW, 0.3, 0.0, "spirale al 30% della corrente")
+	# Flusso: il nastro sta fermo, le celle voronoi scorrono lungo il filo. La loro velocita'
+	# verticale e' SPIRAL_FLOW (30%) di quella della corrente, cosi' non superano mai il pilota
+	# che sale nella stessa corrente. Positiva = verso la cima del filo (u crescente).
+	_approx(V.SPIRAL_FLOW, 0.3, 0.0, "flusso al 30% della corrente")
+	var turn_len := sqrt(pow(TAU * 100.0, 2.0) + 120.0 * 120.0)
 	for vms in [10.5, -10.0, 3.0]:
-		var rate: float = V.spiral_spin_rate(vms, 120.0)
-		_approx(-rate * 120.0 / TAU, vms * 0.3, 0.0001, "spirale scorre a %.2f m/s (30%% di %.1f)" % [vms * 0.3, vms])
-	# Verso reale: dopo una piccola rotazione, il filamento che passa per l'angolo 0 (asse +X)
-	# si trova piu' in alto per una termica e piu' in basso per una discendente.
-	for vms in [8.0, -8.0]:
-		var dense: PackedVector3Array = V.spiral_strand_points(100.0, 240.0, 120.0, 0.0, 4800)
-		var dphi: float = V.spiral_spin_rate(vms, 120.0) * 0.5
-		var turned := Basis(Vector3.UP, dphi)
-		var best_y := 0.0
-		var best_d := INF
-		for p in dense:
-			if p.y < -40.0 or p.y > 40.0:
-				continue
-			var w := turned * p
-			var d := absf(atan2(w.z, w.x))
-			if d < best_d:
-				best_d = d
-				best_y = w.y
-		_approx(best_y, vms * 0.3 * 0.5, 0.2, "spirale %s: si sposta di %.1f m in 0.5 s" % ["sale" if vms > 0.0 else "scende", vms * 0.15])
+		var along: float = V.spiral_flow_speed(vms, 100.0, 120.0)
+		# Un giro di filo (turn_len metri) sale di un passo (120 m).
+		_approx(along * 120.0 / turn_len, vms * 0.3, 0.0001, "celle salgono a %.2f m/s (30%% di %.1f)" % [vms * 0.3, vms])
+		_check(signf(along) == signf(vms), "verso del flusso = verso della corrente (%.1f)" % vms)
 	# Nastro: una striscia continua per filamento, 3 vertici in larghezza (bordo, centro, bordo),
 	# vertici condivisi (mesh indicizzata), nessuna posizione duplicata.
 	var rib: ArrayMesh = V.spiral_ribbon_mesh(100.0, 300.0, 120.0, 12.0)
@@ -6684,8 +6671,9 @@ func _test_drafts_scene() -> void:
 	_check(V.spiral_ribbon_mesh(NAN, 300.0, 120.0, 12.0).get_surface_count() == 0, "raggio NaN: mesh vuota")
 	_check(V.spiral_ribbon_mesh(100.0, 300.0, 0.0, 12.0).get_surface_count() == 0, "passo nullo: mesh vuota")
 
-	_approx(V.spiral_spin_rate(NAN, 120.0), 0.0, 0.0, "NaN: spirale ferma")
-	_approx(V.spiral_spin_rate(5.0, 0.0), 0.0, 0.0, "passo nullo: spirale ferma")
+	_approx(V.spiral_flow_speed(NAN, 100.0, 120.0), 0.0, 0.0, "NaN: celle ferme")
+	_approx(V.spiral_flow_speed(5.0, 100.0, 0.0), 0.0, 0.0, "passo nullo: celle ferme")
+	_approx(V.spiral_flow_speed(5.0, INF, 120.0), 0.0, 0.0, "raggio infinito: celle ferme")
 	# In scena: una sola mesh a spirale per colonna, nessun anello.
 	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
 	var cell_node := visuals.find_child("WeatherCell_ThermalNorth", true, false) as Node3D if visuals != null else null
@@ -6707,8 +6695,23 @@ func _test_drafts_scene() -> void:
 	_approx(float(up_mat.get_shader_parameter("near_fade_min")), 15.0, 0.0, "invisibile sotto 15 m")
 	_approx(float(up_mat.get_shader_parameter("near_fade_max")), 60.0, 0.0, "pieno da 60 m")
 	_approx(float(up_mat.get_shader_parameter("noise_cell_m")), 540.0 * V.SPIRAL_RIBBON_WIDTH_RATIO * V.SPIRAL_NOISE_CELL_RATIO, 0.01, "celle voronoi in proporzione alla larghezza del nastro")
-	_check(V.SPIRAL_RIBBON_WIDTH_RATIO >= 0.25, "nastro largo (%.2f del raggio)" % V.SPIRAL_RIBBON_WIDTH_RATIO)
-	_check(V.SPIRAL_NOISE_CELL_RATIO > 0.2 and V.SPIRAL_NOISE_CELL_RATIO <= 1.0, "celle piu' piccole del nastro")
+	_check(V.SPIRAL_RIBBON_WIDTH_RATIO >= 0.34, "nastro largo (%.2f del raggio)" % V.SPIRAL_RIBBON_WIDTH_RATIO)
+	# I due fili distano mezzo passo: il nastro resta piu' stretto, con uno spazio tra i giri.
+	_check(V.SPIRAL_RIBBON_WIDTH_RATIO <= V.SPIRAL_PITCH_RATIO * 0.5 * 0.7, "spazio tra i giri dei nastri")
+	_check(V.SPIRAL_NOISE_CELL_RATIO >= 0.75 and V.SPIRAL_NOISE_CELL_RATIO <= 1.0, "celle grandi, non piu' del nastro")
+	# Il nastro non ruota: si muovono solo le celle, nel verso della corrente.
+	_approx(float(up_mat.get_shader_parameter("flow_ms")), V.spiral_flow_speed(21.0, 540.0 * V.SPIRAL_RADIUS_RATIO, 540.0 * V.SPIRAL_PITCH_RATIO), 0.001, "termica: celle alla velocita' del flusso")
+	# Nubi: i nastri si disegnano dopo i banchi (ordine fisso, non per distanza) e lo shader
+	# attenua la parte che sta dall'altra parte di un banco rispetto alla camera.
+	var decks: Array = visuals.get("cloud_layers")
+	var dy: Vector4 = up_mat.get_shader_parameter("deck_y")
+	var dblock: Vector4 = up_mat.get_shader_parameter("deck_block")
+	for i in range(mini(decks.size(), 4)):
+		var deck_mi := decks[i] as MeshInstance3D
+		_check(up_mat.render_priority > (deck_mi.material_override as Material).render_priority, "nastro dopo il banco %d" % i)
+		_approx(dy[i], deck_mi.position.y, 0.01, "quota del banco %d nello shader" % i)
+		var deck_def: Dictionary = V.CLOUD_DECKS[i]
+		_approx(dblock[i], float(deck_def["opacity"]) * float(deck_def["coverage"]), 0.0001, "banco %d copre il nastro dietro (%.2f)" % [i, dblock[i]])
 	var cu: Color = up_mat.get_shader_parameter("ribbon_color")
 	_check(cu.a > 0.0 and cu.a <= 0.451, "nastro semitrasparente (%.2f)" % cu.a)
 	# Nebbia propria piu' leggera di quella della scena: le correnti, larghe piu' di un km,
@@ -6731,11 +6734,12 @@ func _test_drafts_scene() -> void:
 		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
 		_check(cd.a <= 0.451, "discendente semitrasparente (%.2f)" % cd.a)
 		_approx(float(down_mat.get_shader_parameter("fog_density")), env.fog_density, 0.000001, "nebbia del discendente aggiornata")
-	# La rotazione per frame segue la velocita' della corrente (21 m/s in salita).
+		_check(float(down_mat.get_shader_parameter("flow_ms")) < 0.0, "discendente: celle verso il basso")
+		_check(down_mat.render_priority == up_mat.render_priority, "discendente: stesso ordine sulle nubi")
+	# Il nastro resta fermo tra un frame e l'altro.
 	var before := spin.rotation.y
-	visuals.call("_update_weather_cells", 0.1)
-	var expected := wrapf(before + V.spiral_spin_rate(21.0, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
-	_approx(wrapf(spin.rotation.y, -PI, PI), expected, 0.0001, "termica nord ruota alla velocita' della corrente")
+	visuals.call("_process", 0.1)
+	_approx(spin.rotation.y, before, 0.0, "termica nord: nastro fermo")
 
 
 ## Bagliori dalla superficie: spenti sopra 42 km, pieni sotto 32 km, raccordo smoothstep.

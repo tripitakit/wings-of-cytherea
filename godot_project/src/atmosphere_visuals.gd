@@ -20,18 +20,23 @@ const FLASH_DECAY_RATE: float = 3.2
 const FLASH_SUN_BOOST: float = 3.0
 const FLASH_AMBIENT_BOOST: float = 2.2
 const LIGHTNING_LIGHT_ENERGY: float = 16.0
-## Correnti ascensionali/discensionali: nastri semitrasparenti a spirale che ruotano in modo da
-## sembrare salire o scendere al 30% della velocita' della corrente (mai piu' veloci del pilota).
+## Correnti ascensionali/discensionali: nastri semitrasparenti a spirale, fermi. Le celle voronoi
+## scorrono lungo il filo e salgono o scendono al 30% della velocita' della corrente (mai piu'
+## veloci del pilota).
 const SPIRAL_STRANDS: int = 2
 const SPIRAL_RADIUS_RATIO: float = 0.8
-const SPIRAL_PITCH_RATIO: float = 0.8
-## Larghezza del nastro rispetto al raggio della colonna (85-130 m a scala 3x).
-const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.27
+const SPIRAL_PITCH_RATIO: float = 1.1
+## Larghezza del nastro rispetto al raggio della colonna (170-260 m a scala 3x). Resta sotto
+## mezzo passo (distanza tra i due fili) per lasciare spazio tra i giri.
+const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.36
 ## Frazione d'altezza in cui il nastro svanisce in cima e in fondo.
 const SPIRAL_END_FADE: float = 0.15
-## Lato delle celle voronoi sul nastro, in frazione della sua larghezza. Le celle girano con
-## il nastro: rendono visibile se la corrente sale o scende.
-const SPIRAL_NOISE_CELL_RATIO: float = 0.6
+## Lato delle celle voronoi sul nastro, in frazione della sua larghezza. Le celle scorrono
+## lungo il filo: rendono visibile se la corrente sale o scende.
+const SPIRAL_NOISE_CELL_RATIO: float = 0.8
+## Ordine di disegno dei nastri: dopo i banchi di nubi (priorita' 0), sempre. Lo shader attenua
+## la parte che sta oltre un banco rispetto alla camera.
+const SPIRAL_RENDER_PRIORITY: int = 1
 const SPIRAL_SEGMENTS_PER_TURN: int = 40
 const SPIRAL_FLOW: float = 0.3
 ## Il nastro svanisce vicino alla camera: invisibile sotto MIN, pieno da MAX (m).
@@ -199,7 +204,6 @@ func setup(model: AtmosphereModelScript, target: Node3D) -> void:
 
 func _process(delta: float) -> void:
 	_update_lightning(delta)
-	_update_weather_cells(delta)
 	if follow_target == null or not is_instance_valid(follow_target):
 		return
 	var p := follow_target.global_position
@@ -463,7 +467,6 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		var spiral_r := radius * SPIRAL_RADIUS_RATIO
 		var pitch := radius * SPIRAL_PITCH_RATIO
 		root.set_meta("spiral_pitch", pitch)
-		root.set_meta("spiral_rate", spiral_spin_rate(float(cell.get("vertical_ms", 0.0)), pitch))
 		# Trasparenza dai vertici (bordi e estremita' sfumati), svanisce vicino alla camera e ha
 		# una nebbia propria piu' leggera: aggiornata con quella dei vortici.
 		var mat := ShaderMaterial.new()
@@ -473,6 +476,9 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		mat.set_shader_parameter("near_fade_max", SPIRAL_FADE_FAR_M)
 		mat.set_shader_parameter("fog_reach", SPIRAL_FOG_REACH)
 		mat.set_shader_parameter("noise_cell_m", radius * SPIRAL_RIBBON_WIDTH_RATIO * SPIRAL_NOISE_CELL_RATIO)
+		mat.set_shader_parameter("flow_ms", spiral_flow_speed(float(cell.get("vertical_ms", 0.0)), spiral_r, pitch))
+		_set_deck_occlusion(mat)
+		mat.render_priority = SPIRAL_RENDER_PRIORITY
 		_fogged_materials.append(mat)
 		var mi := MeshInstance3D.new()
 		mi.name = "Spiral"
@@ -584,16 +590,34 @@ static func storm_haze_factor(pos: Vector3, cells: Array) -> float:
 	return best
 
 
-## Velocita' angolare (rad/s, attorno a Y) che fa scorrere la spirale in verticale a
-## vertical_ms * SPIRAL_FLOW: positiva = sale. 0 per valori non finiti o passo nullo.
-static func spiral_spin_rate(vertical_ms: float, pitch: float) -> float:
-	if is_nan(vertical_ms) or is_inf(vertical_ms) or not (pitch > 0.0) or is_inf(pitch):
+## Velocita' delle celle lungo il filo (m/s di u) che le fa salire o scendere a
+## vertical_ms * SPIRAL_FLOW: un giro di filo sale di un passo. Positiva = sale.
+## 0 per valori non finiti, raggio o passo non positivi.
+static func spiral_flow_speed(vertical_ms: float, r: float, pitch: float) -> float:
+	for x in [vertical_ms, r, pitch]:
+		if is_nan(x) or is_inf(x):
+			return 0.0
+	if not (pitch > 0.0) or not (r > 0.0):
 		return 0.0
-	return -TAU * vertical_ms * SPIRAL_FLOW / pitch
+	return vertical_ms * SPIRAL_FLOW * sqrt(pow(TAU * r, 2.0) + pitch * pitch) / pitch
+
+
+## Banchi di nubi nello shader del nastro: quota (y mondo), copertura e distanza di sfumatura,
+## come in _build_clouds. Senza depth buffer lo shader li usa per attenuare cio' che sta oltre.
+func _set_deck_occlusion(mat: ShaderMaterial) -> void:
+	var ys := Vector4.ZERO
+	var block := Vector4.ZERO
+	for i in range(mini(CLOUD_DECKS.size(), 4)):
+		var deck: Dictionary = CLOUD_DECKS[i]
+		ys[i] = (float(deck["alt_km"]) - AtmosphereModelScript.ALTITUDE_MIN_KM) * AtmosphereModelScript.WORLD_Y_PER_KM
+		block[i] = clampf(float(deck["opacity"]) * float(deck["coverage"]), 0.0, 1.0)
+	mat.set_shader_parameter("deck_y", ys)
+	mat.set_shader_parameter("deck_block", block)
+	mat.set_shader_parameter("deck_fade_distance", CLOUD_PLANE_SIZE * 0.5)
 
 
 ## Punti di un filamento: elica di raggio r da -h/2 a +h/2, un giro per passo. L'angolo
-## decresce salendo, cosi' una rotazione positiva attorno a Y la fa scorrere verso il basso.
+## decresce salendo (elica destrorsa vista dall'alto).
 static func spiral_strand_points(r: float, h: float, pitch: float, phase: float, segments: int) -> PackedVector3Array:
 	var pts := PackedVector3Array()
 	var n := maxi(segments, 1)
@@ -651,19 +675,6 @@ static func spiral_ribbon_mesh(r: float, h: float, pitch: float, width: float) -
 					st.add_index(b0 + j + 1)
 					st.add_index(a0 + j + 1)
 	return st.commit(mesh)
-
-
-func _update_weather_cells(delta: float) -> void:
-	if weather_nodes.is_empty():
-		return
-	for node in weather_nodes:
-		var spin := node.get_node_or_null("Spin") as Node3D
-		if spin == null:
-			continue
-		if node.has_meta("spiral_rate"):
-			# Spirale: la rotazione la fa scorrere in verticale al 30% della velocita' della corrente.
-			spin.rotate_y(delta * float(node.get_meta("spiral_rate")))
-		# Vortici: tutto il moto e' nello shader.
 
 
 func _build_environment() -> void:
