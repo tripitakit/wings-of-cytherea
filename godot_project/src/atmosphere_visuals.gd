@@ -26,9 +26,12 @@ const SPIRAL_STRANDS: int = 2
 const SPIRAL_RADIUS_RATIO: float = 0.8
 const SPIRAL_PITCH_RATIO: float = 0.8
 ## Larghezza del nastro rispetto al raggio della colonna (85-130 m a scala 3x).
-const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.18
+const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.27
 ## Frazione d'altezza in cui il nastro svanisce in cima e in fondo.
 const SPIRAL_END_FADE: float = 0.15
+## Lato delle celle voronoi sul nastro, in frazione della sua larghezza. Le celle girano con
+## il nastro: rendono visibile se la corrente sale o scende.
+const SPIRAL_NOISE_CELL_RATIO: float = 0.6
 const SPIRAL_SEGMENTS_PER_TURN: int = 40
 const SPIRAL_FLOW: float = 0.3
 ## Il nastro svanisce vicino alla camera: invisibile sotto MIN, pieno da MAX (m).
@@ -57,8 +60,8 @@ const STORM_FOG_COLOR: Color = Color(0.3, 0.22, 0.28)
 const STORM_FOG_TINT: float = 0.5
 ## L'imbuto ha una nebbia propria pari a questa frazione di quella della scena.
 const STORM_FUNNEL_FOG_REACH: float = 0.35
-const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.6)
-const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.18, 0.26, 0.72, 0.6)
+const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.45)
+const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.18, 0.26, 0.72, 0.45)
 
 ## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM (appena sotto
 ## l'habitat piu' basso), pieni a SURFACE_GLOW_FULL_KM. Il piano resta SURFACE_GLOW_DEPTH_M sotto
@@ -469,6 +472,7 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 		mat.set_shader_parameter("near_fade_min", SPIRAL_FADE_NEAR_M)
 		mat.set_shader_parameter("near_fade_max", SPIRAL_FADE_FAR_M)
 		mat.set_shader_parameter("fog_reach", SPIRAL_FOG_REACH)
+		mat.set_shader_parameter("noise_cell_m", radius * SPIRAL_RIBBON_WIDTH_RATIO * SPIRAL_NOISE_CELL_RATIO)
 		_fogged_materials.append(mat)
 		var mi := MeshInstance3D.new()
 		mi.name = "Spiral"
@@ -616,8 +620,11 @@ static func spiral_ribbon_mesh(r: float, h: float, pitch: float, width: float) -
 	for k in range(SPIRAL_STRANDS):
 		var pts := spiral_strand_points(r, h, pitch, TAU * float(k) / float(SPIRAL_STRANDS), segments)
 		var base := k * (segments + 1) * 3
+		var arc := 0.0
 		for i in range(pts.size()):
 			var p := pts[i]
+			if i > 0:
+				arc += p.distance_to(pts[i - 1])
 			var t := float(i) / float(segments)
 			var fade := clampf(minf(t, 1.0 - t) / SPIRAL_END_FADE, 0.0, 1.0)
 			fade = fade * fade * (3.0 - 2.0 * fade)
@@ -628,6 +635,8 @@ static func spiral_ribbon_mesh(r: float, h: float, pitch: float, width: float) -
 			for j in range(3):
 				st.set_normal(radial)
 				st.set_color(Color(1.0, 1.0, 1.0, fade if j == 1 else 0.0))
+				# UV in metri: lungo il filo e attraverso il nastro.
+				st.set_uv(Vector2(arc, half * float(j - 1)))
 				var q := p + across * half * float(j - 1)
 				# Il bordo resta sulla superficie del cilindro.
 				st.add_vertex(Vector3(q.x, 0.0, q.z).normalized() * r + Vector3(0.0, q.y, 0.0))

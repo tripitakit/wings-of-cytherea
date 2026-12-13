@@ -2,6 +2,8 @@
 // vertici (bordi ed estremita' sfumati), svanisce vicino alla camera (near_fade_*).
 // Nebbia calcolata qui, ridotta a fog_reach di quella della scena: con la scala 3x le colonne
 // sono larghe piu' di un km e la nebbia della scena le cancellerebbe oltre ~450 m.
+// Rumore voronoi agganciato alle UV (metri lungo e attraverso il nastro): le celle girano con
+// il nastro e mostrano se la corrente sale o scende.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled, fog_disabled;
 
@@ -11,11 +13,48 @@ uniform float near_fade_max = 60.0;
 uniform vec4 fog_color : source_color = vec4(0.8, 0.5, 0.2, 1.0);
 uniform float fog_density = 0.0;
 uniform float fog_reach = 0.3;
+uniform float noise_cell_m = 40.0;
+
+vec2 hash2(vec2 p) {
+	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+	return fract(sin(p) * 43758.5453);
+}
+
+// x = distanza dal centro piu' vicino, y = distanza dal bordo della cella (F2 - F1),
+// z = valore casuale della cella.
+vec3 voronoi(vec2 p) {
+	vec2 cell = floor(p);
+	vec2 f = fract(p);
+	float d1 = 8.0;
+	float d2 = 8.0;
+	float id = 0.0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 g = vec2(float(i), float(j));
+			vec2 o = hash2(cell + g);
+			float d = length(g + o - f);
+			if (d < d1) {
+				d2 = d1;
+				d1 = d;
+				id = hash2(cell + g + vec2(17.0, 5.0)).x;
+			} else if (d < d2) {
+				d2 = d;
+			}
+		}
+	}
+	return vec3(d1, d2 - d1, id);
+}
 
 void fragment() {
 	float dist = length(VERTEX);
 	float near = smoothstep(near_fade_min, near_fade_max, dist);
 	float fogf = 1.0 - exp(-fog_density * fog_reach * dist);
-	ALBEDO = mix(ribbon_color.rgb, fog_color.rgb, fogf);
-	ALPHA = clamp(ribbon_color.a * COLOR.a * near * (1.0 - 0.6 * fogf), 0.0, 1.0);
+	vec3 vor = voronoi(UV / max(noise_cell_m, 0.001));
+	// Bordi delle celle scuri e trasparenti, cuori chiari: ogni cella ha una sua intensita'.
+	float edge = smoothstep(0.0, 0.45, vor.y);
+	float body = mix(0.6, 1.0, vor.z) * mix(0.8, 1.15, 1.0 - vor.x);
+	vec3 col = ribbon_color.rgb * mix(0.7, 1.0, edge) * body;
+	ALBEDO = mix(col, fog_color.rgb, fogf);
+	float a = ribbon_color.a * COLOR.a * mix(0.45, 1.0, edge) * mix(0.6, 1.0, vor.z);
+	ALPHA = clamp(a * near * (1.0 - 0.6 * fogf), 0.0, 1.0);
 }

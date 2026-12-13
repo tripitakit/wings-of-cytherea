@@ -316,6 +316,8 @@ class Suit:
             self.status = "OVERHEAT"
         elif self.oxygen <= 0.0:
             self.status = "HYPOXIA"
+        elif self.acid_wear >= 100.0 and clamp(atmo["acid_intensity"], 0, 1) > 0.0:
+            self.status = "ACID_BURNS"
         return self.status
 
     @staticmethod
@@ -617,7 +619,7 @@ def test_spec_constants(atmo_c, phys_c):
 
 
 def test_suit_status_enum():
-    assert re.search(r"enum\s+Status\s*\{\s*ALIVE\s*,\s*OVERHEAT\s*,\s*HYPOXIA\s*,\s*IMPACT\s*\}", read("src/suit_systems.gd"))
+    assert re.search(r"enum\s+Status\s*\{\s*ALIVE\s*,\s*OVERHEAT\s*,\s*HYPOXIA\s*,\s*IMPACT\s*,\s*ACID_BURNS\s*\}", read("src/suit_systems.gd"))
 
 
 def test_player_states_and_signals():
@@ -928,10 +930,35 @@ def test_resources_drain_in_flight(data, atmo_c, suit_c):
     assert 100.0 - suit.oxygen == pytest.approx(0.05)
 
 
+def test_draft_spiral_voronoi():
+    sh = read("shaders/draft_spiral.gdshader")
+    assert "uniform float noise_cell_m" in sh
+    assert "vec3 voronoi(" in sh and re.search(r"voronoi\(UV / max\(noise_cell_m", sh), "rumore voronoi agganciato alle UV del nastro"
+    assert "st.set_uv(" in func_body(read("src/atmosphere_visuals.gd"), "spiral_ribbon_mesh")
+
+
+def test_acid_burns(data, atmo_c, suit_c):
+    a = Atmosphere(data, atmo_c)
+    suit = Suit(suit_c)
+    atmo = dict(a.sample(52.0))
+    atmo["acid_intensity"] = 1.0
+    t = run_suit(suit, atmo, 3000.0, dt=1.0)
+    assert suit.status == "ACID_BURNS"
+    assert t == pytest.approx(100.0 / suit_c["ACID_WEAR_RATE"], abs=2.0), "morte quando l'usura arriva al 100%"
+    text = read("src/suit_systems.gd")
+    assert "enum Status { ALIVE, OVERHEAT, HYPOXIA, IMPACT, ACID_BURNS }" in text
+    assert "elif acid_wear >= RESOURCE_MAX and acid > 0.0:" in func_body(text, "step")
+    assert '"ACID_BURNS"' in func_body(text, "status_name")
+    hud = read("src/hud_controller.gd")
+    assert '"ACID_BURNS": "ACID BURNS' in hud and "ACID_WEAR_WARN_PCT" in func_body(hud, "_update_alarms")
+
+
 def test_hypoxia(data, atmo_c, suit_c):
     a = Atmosphere(data, atmo_c)
     suit = Suit(suit_c)
-    t = run_suit(suit, a.sample(55.0), 2700.0, dt=0.1)
+    atmo = dict(a.sample(55.0))
+    atmo["acid_intensity"] = 0.0  # isola l'ossigeno dalle ustioni da acido
+    t = run_suit(suit, atmo, 2700.0, dt=0.1)
     assert suit.status == "HYPOXIA"
     assert suit.oxygen == 0.0
     assert t == pytest.approx(100.0 / (0.15 / 3.0), rel=0.02)

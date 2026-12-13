@@ -48,10 +48,14 @@ const ZONE_LABELS: Dictionary = {
 	"RAREFACTION": "RAREFACTION",
 }
 
+## Avviso d'usura da acido (in volo) da questa soglia.
+const ACID_WEAR_WARN_PCT: float = 75.0
+
 const DEATH_TEXT: Dictionary = {
 	"OVERHEAT": "OVERHEATING\nThe suit can no longer shed the heat of the underclouds.",
 	"HYPOXIA": "HYPOXIA\nSuit oxygen depleted.",
 	"IMPACT": "STRUCTURAL IMPACT\nViolent collision: pressure suit failure.",
+	"ACID_BURNS": "ACID BURNS\nThe acid ate through the worn suit: deep burns.",
 }
 
 var player: Node3D
@@ -521,6 +525,10 @@ func _update_alarms(data: Dictionary) -> void:
 		alarms.append("RAREFACTION STALL - descend")
 	elif state == STATE_FLYING and bool(data.get("is_stalled_aoa", false)):
 		alarms.append("AERODYNAMIC STALL - lower the nose")
+	# Tuta consumata dall'acido: al 100% ustioni mortali, si ripara solo attraccati.
+	var wear := float(data.get("acid_wear", 0.0))
+	if state == STATE_FLYING and wear >= ACID_WEAR_WARN_PCT:
+		alarms.append("ACID WEAR %.0f%% - suit failing, dock to repair" % wear)
 	if bool(data.get("overheat_warning", false)) or str(atmo.get("zone_name", "")) == "LETHAL_HEAT":
 		alarms.append("OVERHEATING - suit heat %.0f%%" % float(data.get("suit_heat", 0.0)))
 	# Stessa regola delle particelle: l'avviso compare solo dove piove davvero.
