@@ -270,7 +270,7 @@ func is_alive() -> bool:
 	return status == Status.ALIVE
 
 
-## Morte forzata (usata dai test e da eventuali cause esterne; il fondo a 39.5 km non uccide piu' all'istante).
+## Morte forzata (usata dai test e da eventuali cause esterne; il fondo di sicurezza non uccide all'istante).
 func kill(cause: int) -> void:
 	if status != Status.ALIVE:
 		return

@@ -67,6 +67,14 @@ const DEFAULT_ECOSYSTEM: Dictionary = {
 
 ## Strati di vento di riserva (da venus_atmosphere.json) se "layers" manca o e' vuoto.
 const DEFAULT_LAYERS: Array = [
+	{"alt_km": 0.0, "wind_speed_ms": 1.0},
+	{"alt_km": 5.0, "wind_speed_ms": 2.0},
+	{"alt_km": 10.0, "wind_speed_ms": 5.0},
+	{"alt_km": 15.0, "wind_speed_ms": 10.0},
+	{"alt_km": 20.0, "wind_speed_ms": 15.0},
+	{"alt_km": 25.0, "wind_speed_ms": 22.0},
+	{"alt_km": 30.0, "wind_speed_ms": 30.0},
+	{"alt_km": 35.0, "wind_speed_ms": 38.0},
 	{"alt_km": 40.0, "wind_speed_ms": 45.0},
 	{"alt_km": 45.0, "wind_speed_ms": 55.0},
 	{"alt_km": 50.0, "wind_speed_ms": 65.0},

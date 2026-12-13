@@ -1,6 +1,8 @@
 class_name AtmosphereModel
 extends RefCounted
-## Modello atmosferico di Venere (profilo VIRA 40..70 km) per il PoC Wings of Cytherea.
+## Modello atmosferico di Venere (profilo VIRA 0..70 km) per il PoC Wings of Cytherea.
+## Il mondo di gioco parte da 40 km (y = 0); sotto, l'aria sempre piu' calda e densa rallenta
+## la discesa fino al fondo di sicurezza.
 ##
 ## Interpola linearmente temperatura, pressione, densita', vento zonale, intensita'
 ## dell'acido solforico e palette visiva tra gli strati del JSON. Gestisce anche la
@@ -8,6 +10,8 @@ extends RefCounted
 
 const ALTITUDE_MIN_KM: float = 40.0
 const ALTITUDE_MAX_KM: float = 70.0
+## Il profilo puo' scendere sotto ALTITUDE_MIN_KM (origine del mondo) fino alla superficie.
+const PROFILE_MIN_KM: float = 0.0
 const WORLD_Y_PER_KM: float = 40.0
 const DEFAULT_DATA_PATH: String = "res://data/venus_atmosphere.json"
 
@@ -25,6 +29,14 @@ const ZONE_RAREFACTION: String = "RAREFACTION"
 
 ## Profilo di riserva: usato se il JSON manca o e' vuoto, cosi' sample() non fallisce mai.
 const DEFAULT_LAYERS: Array = [
+	{"alt_km": 0.0, "temp_c": 462.0, "pressure_bar": 92.1, "density_kg_m3": 64.8, "wind_speed_ms": 1.0, "acid_intensity": 0.00, "fog_color_hex": "#200602", "fog_density": 0.0380},
+	{"alt_km": 5.0, "temp_c": 424.0, "pressure_bar": 66.6, "density_kg_m3": 50.4, "wind_speed_ms": 2.0, "acid_intensity": 0.00, "fog_color_hex": "#260702", "fog_density": 0.0350},
+	{"alt_km": 10.0, "temp_c": 385.0, "pressure_bar": 47.4, "density_kg_m3": 37.6, "wind_speed_ms": 5.0, "acid_intensity": 0.00, "fog_color_hex": "#2e0903", "fog_density": 0.0320},
+	{"alt_km": 15.0, "temp_c": 350.0, "pressure_bar": 33.0, "density_kg_m3": 27.6, "wind_speed_ms": 10.0, "acid_intensity": 0.00, "fog_color_hex": "#380b04", "fog_density": 0.0290},
+	{"alt_km": 20.0, "temp_c": 307.0, "pressure_bar": 22.5, "density_kg_m3": 20.4, "wind_speed_ms": 15.0, "acid_intensity": 0.00, "fog_color_hex": "#430e05", "fog_density": 0.0260},
+	{"alt_km": 25.0, "temp_c": 266.0, "pressure_bar": 15.9, "density_kg_m3": 15.4, "wind_speed_ms": 22.0, "acid_intensity": 0.00, "fog_color_hex": "#501206", "fog_density": 0.0230},
+	{"alt_km": 30.0, "temp_c": 224.0, "pressure_bar": 9.85, "density_kg_m3": 10.4, "wind_speed_ms": 30.0, "acid_intensity": 0.05, "fog_color_hex": "#5e1708", "fog_density": 0.0200},
+	{"alt_km": 35.0, "temp_c": 180.0, "pressure_bar": 5.92, "density_kg_m3": 6.8, "wind_speed_ms": 38.0, "acid_intensity": 0.15, "fog_color_hex": "#6c1c0a", "fog_density": 0.0170},
 	{"alt_km": 40.0, "temp_c": 143.0, "pressure_bar": 3.55, "density_kg_m3": 4.45, "wind_speed_ms": 45.0, "acid_intensity": 0.30, "fog_color_hex": "#7a220c", "fog_density": 0.0140},
 	{"alt_km": 45.0, "temp_c": 110.0, "pressure_bar": 2.01, "density_kg_m3": 2.73, "wind_speed_ms": 55.0, "acid_intensity": 0.75, "fog_color_hex": "#9e4414", "fog_density": 0.0105},
 	{"alt_km": 50.0, "temp_c": 75.0, "pressure_bar": 1.08, "density_kg_m3": 1.62, "wind_speed_ms": 65.0, "acid_intensity": 0.95, "fog_color_hex": "#c97e24", "fog_density": 0.0075},
@@ -89,9 +101,10 @@ func altitude_km_to_world_y(alt_km: float) -> float:
 
 
 func sample(alt_km: float) -> Dictionary:
-	var alt := clamp_altitude(alt_km)
 	var first: Dictionary = layers[0]
 	var last: Dictionary = layers[layers.size() - 1]
+	# Campionamento sull'intero profilo (anche sotto ALTITUDE_MIN_KM, fino allo strato piu' basso).
+	var alt := ALTITUDE_MIN_KM if is_nan(alt_km) else clampf(alt_km, float(first["alt_km"]), maxf(float(last["alt_km"]), ALTITUDE_MAX_KM))
 	if alt <= float(first["alt_km"]):
 		return _blend(alt, first, first, 0.0)
 	if alt >= float(last["alt_km"]):
@@ -146,7 +159,7 @@ func _load_layers(source: Array) -> void:
 
 func _normalize_layer(entry: Dictionary) -> Dictionary:
 	var layer: Dictionary = {}
-	layer["alt_km"] = clamp_altitude(_safe_float(entry.get("alt_km", ALTITUDE_MIN_KM), ALTITUDE_MIN_KM))
+	layer["alt_km"] = clampf(_safe_float(entry.get("alt_km", ALTITUDE_MIN_KM), ALTITUDE_MIN_KM), PROFILE_MIN_KM, ALTITUDE_MAX_KM)
 	for key in _NUMERIC_KEYS:
 		layer[key] = _safe_float(entry.get(key, 0.0), 0.0)
 	layer["density_kg_m3"] = maxf(0.0, float(layer["density_kg_m3"]))

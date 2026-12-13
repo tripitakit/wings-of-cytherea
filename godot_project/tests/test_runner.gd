@@ -56,6 +56,8 @@ func _initialize() -> void:
 	_run("storm_funnel_geometry", _test_storm_funnel_geometry)
 	_run("storm_haze_factor", _test_storm_haze_factor)
 	_run("atmosphere_clamping_and_nan", _test_atmosphere_clamping)
+	_run("atmosphere_deep_profile", _test_atmosphere_deep_profile)
+	_run("deep_dive_dies_before_floor", _test_deep_dive_dies_before_floor)
 	_run("atmosphere_world_y_conversion", _test_world_y_conversion)
 	_run("atmosphere_zones", _test_zones)
 	_run("atmosphere_json_habitats", _test_json_habitats)
@@ -349,15 +351,76 @@ func _test_atmosphere_reference_values() -> void:
 
 func _test_atmosphere_clamping() -> void:
 	var m := _model()
-	var low := m.sample(10.0)
+	var low := m.sample(-10.0)
 	var high := m.sample(120.0)
-	_approx(low["temp_c"], 143.0, 0.001, "clamp sotto 40 km")
+	_approx(low["temp_c"], 462.0, 0.001, "clamp sotto 0 km (superficie)")
 	_approx(high["temp_c"], -43.0, 0.001, "clamp sopra 70 km")
 	var nan_s := m.sample(NAN)
 	for key in ["temp_c", "pressure_bar", "density_kg_m3", "wind_speed_ms", "acid_intensity", "fog_density"]:
 		_check(not is_nan(float(nan_s[key])), "sample(NAN) senza NaN su %s" % key)
 	var inf_s := m.sample(INF)
 	_check(not is_nan(float(inf_s["temp_c"])), "sample(INF) senza NaN")
+
+
+## Sotto i 40 km il profilo VIRA continua fino alla superficie: piu' caldo e piu' denso.
+func _test_atmosphere_deep_profile() -> void:
+	var m := _model()
+	_approx(float((m.layers[0] as Dictionary)["alt_km"]), 0.0, 0.0, "profilo fino alla superficie (0 km)")
+	_approx(m.sample(35.0)["temp_c"], 180.0, 0.5, "35 km ~180 C")
+	_approx(m.sample(30.0)["density_kg_m3"], 10.4, 0.05, "30 km ~10.4 kg/m3")
+	_approx(m.sample(15.0)["density_kg_m3"], 27.6, 0.05, "15 km ~27.6 kg/m3")
+	_approx(m.sample(0.0)["temp_c"], 462.0, 0.5, "superficie ~462 C")
+	var prev := m.sample(70.0)
+	var mono := true
+	for k in range(69, -1, -1):
+		var cur := m.sample(float(k))
+		mono = mono and float(cur["density_kg_m3"]) > float(prev["density_kg_m3"]) and float(cur["pressure_bar"]) > float(prev["pressure_bar"])
+		if k <= 55:
+			mono = mono and float(cur["temp_c"]) > float(prev["temp_c"])
+		prev = cur
+	_check(mono, "scendendo densita', pressione e (sotto 55 km) temperatura crescono sempre")
+	_check(float(m.sample(20.0)["wind_speed_ms"]) < float(m.sample(40.0)["wind_speed_ms"]), "vento piu' debole in profondita'")
+	_approx(m.sample(25.0)["acid_intensity"], 0.0, 0.0001, "sotto le nubi l'acido evapora (25 km)")
+	_check(float(m.sample(20.0)["fog_density"]) > float(m.sample(40.0)["fog_density"]), "foschia piu' fitta in profondita'")
+	_approx(PlayerControllerScript.SAFETY_FLOOR_ALT_KM, 15.0, 0.0, "fondo a 15 km")
+	_approx(float(m.constants.get("safety_floor_alt_km", 0.0)), 15.0, 0.0, "fondo a 15 km anche nei dati")
+
+
+## La picchiata piu' veloce (verticale, gas pieno) rallenta nell'aria densa e muore di calore
+## ben sopra il fondo: il pilota non sbatte mai contro un muro invisibile.
+func _test_deep_dive_dies_before_floor() -> void:
+	var m := _model()
+	for c in [[-90.0, 1.0], [-90.0, 0.0], [-60.0, 1.0]]:
+		var fp := FlightPhysicsScript.new()
+		fp.turbulence_enabled = false
+		var suit := SuitSystemsScript.new()
+		var pitch := deg_to_rad(float(c[0]))
+		var dir := Vector3(0.0, sin(pitch), -cos(pitch)).normalized()
+		var b := Basis.looking_at(dir, Vector3.FORWARD if absf(float(c[0])) > 89.0 else Vector3.UP)
+		var y := m.altitude_km_to_world_y(47.0)
+		var v := dir * 25.0
+		var dt := 1.0 / 60.0
+		var t := 0.0
+		var max_down := 0.0
+		var down_at_30 := -1.0
+		while suit.status == SuitSystemsScript.Status.ALIVE and t < 300.0:
+			var alt := m.world_y_to_altitude_km(y)
+			var a := m.sample(alt)
+			v = fp.compute_step(v, b, a, float(c[1]), false, dt)["velocity"]
+			y += v.y * dt
+			suit.step(dt, a, float(c[1]), false, false)
+			max_down = maxf(max_down, -v.y)
+			if down_at_30 < 0.0 and alt <= 30.0:
+				down_at_30 = -v.y
+			t += dt
+		var death_alt := m.world_y_to_altitude_km(y)
+		var label := "picchiata %.0f gradi, gas %.0f" % [float(c[0]), float(c[1])]
+		_check(suit.status == SuitSystemsScript.Status.OVERHEAT, "%s: muore di calore" % label)
+		_check(death_alt > PlayerControllerScript.SAFETY_FLOOR_ALT_KM + 5.0,
+			"%s: morte a %.1f km, ben sopra il fondo (%.0f km)" % [label, death_alt, PlayerControllerScript.SAFETY_FLOOR_ALT_KM])
+		_check(t >= 20.0, "%s: almeno 20 s (t=%.1f)" % [label, t])
+		if down_at_30 > 0.0:
+			_check(down_at_30 < 0.75 * max_down, "%s: l'aria densa rallenta la discesa (%.0f m/s a 30 km, max %.0f)" % [label, down_at_30, max_down])
 
 
 func _test_world_y_conversion() -> void:
@@ -3535,7 +3598,7 @@ func _test_expanded_world_data() -> void:
 	var bare := EcosystemModelScript.new()
 	bare.load_from_dict({"ecosystem": {"solo_floaters": [{"id": "hi", "alt_km": 60.0, "pos_xz": [0.0, 0.0], "radius_m": 10.0}]}})
 	_approx(float(bare.organisms[0]["wind_speed_ms"]), 90.0, 0.001, "DEFAULT_LAYERS: 90 m/s a 60 km")
-	_check(EcosystemModelScript.DEFAULT_LAYERS.size() == 7, "DEFAULT_LAYERS con 7 strati")
+	_check(EcosystemModelScript.DEFAULT_LAYERS.size() == 15, "DEFAULT_LAYERS con 15 strati (0..70 km, come il JSON)")
 
 
 func _test_impact_shake_flash_unit() -> void:
