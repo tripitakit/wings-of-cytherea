@@ -40,8 +40,8 @@ const STAGGER_PUSH_MS: float = 6.0
 
 ## Livello di dettaglio: modello entro MODEL_SPAWN_M dal pilota, liberato oltre MODEL_FREE_M;
 ## corpo solido entro COLLISION_RADIUS_M e solo col pilota in volo.
-const MODEL_SPAWN_M: float = 1500.0
-const MODEL_FREE_M: float = 1800.0
+const MODEL_SPAWN_M: float = 3000.0
+const MODEL_FREE_M: float = 3600.0
 const COLLISION_RADIUS_M: float = 300.0
 ## Dettaglio: modello articolato sotto LOD_NEAR_M, mesh cotta oltre LOD_FAR_M (isteresi).
 const LOD_NEAR_M: float = 110.0

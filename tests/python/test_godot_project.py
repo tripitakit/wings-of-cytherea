@@ -95,16 +95,16 @@ HABITAT_IDS = {
     "shadow_cove": ("Shadow Cove", 46.4, "black_market_den"),
 }
 HABITAT_POS = {
-    "windward_rest": [0.0, 0.0], "lowgale": [320.0, -240.0],
-    "midchannel_post": [-360.0, -280.0], "highgale": [120.0, -620.0],
-    "east_lookout": [1180.0, 260.0], "westwall_bastion": [-1120.0, 220.0],
-    "northstar_citadel": [960.0, -980.0], "crows_nest": [-180.0, -1420.0],
-    "sextant_observatory": [-820.0, -1120.0], "leeward_platform": [760.0, 820.0],
-    "sunmast_spire": [2150.0, -720.0], "twin_gulls_catamaran": [-2250.0, -580.0],
-    "lodestar_observatory": [1650.0, -1850.0], "marlinspike_needle": [-1550.0, -2100.0],
-    "petrel_catamaran": [2480.0, 1280.0], "spyglass_observatory": [-1880.0, 1620.0],
-    "foremast_tower": [640.0, 1980.0], "albatross_catamaran": [-2680.0, 320.0],
-    "fairwind_exchange": [580.0, 260.0], "shadow_cove": [-520.0, 380.0],
+    "windward_rest": [0.0, 0.0], "lowgale": [960.0, -720.0],
+    "midchannel_post": [-1080.0, -840.0], "highgale": [360.0, -1860.0],
+    "east_lookout": [3540.0, 780.0], "westwall_bastion": [-3360.0, 660.0],
+    "northstar_citadel": [2880.0, -2940.0], "crows_nest": [-540.0, -4260.0],
+    "sextant_observatory": [-2460.0, -3360.0], "leeward_platform": [2280.0, 2460.0],
+    "sunmast_spire": [6450.0, -2160.0], "twin_gulls_catamaran": [-6750.0, -1740.0],
+    "lodestar_observatory": [4950.0, -5550.0], "marlinspike_needle": [-4650.0, -6300.0],
+    "petrel_catamaran": [7440.0, 3840.0], "spyglass_observatory": [-5640.0, 4860.0],
+    "foremast_tower": [1920.0, 5940.0], "albatross_catamaran": [-8040.0, 960.0],
+    "fairwind_exchange": [1740.0, 780.0], "shadow_cove": [-1560.0, 1140.0],
 }
 
 BINARY_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".glb", ".gltf", ".obj", ".fbx",
@@ -119,12 +119,52 @@ def read(rel):
     return (PROJECT / rel).read_text(encoding="utf-8")
 
 
-def gd_constants(rel):
-    """Estrae le costanti numeriche `const NAME[: float] [:]= value` da uno script."""
+_GD_CONST_LINE = re.compile(r"^const\s+([A-Z_][A-Z0-9_]*)\s*(?::\s*\w+)?\s*:?=\s*(.+)$", re.M)
+_GD_PRELOAD_REF = re.compile(r'preload\("res://([^"]+)"\)\.([A-Z_][A-Z0-9_]*)')
+
+
+def _gd_eval(expr, consts):
+    """Valuta un'espressione numerica GDScript semplice: numeri, + - * /, parentesi, costanti note."""
+    import ast
+    import operator
+    ops = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.BinOp) and type(node.op) in ops:
+            return ops[type(node.op)](ev(node.left), ev(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -ev(node.operand)
+        if isinstance(node, ast.Name) and node.id in consts:
+            return consts[node.id]
+        raise ValueError(expr)
+
+    return ev(ast.parse(expr, mode="eval"))
+
+
+def gd_constants(rel, _seen=None):
+    """Costanti numeriche `const NAME[: float] [:]= espressione` di uno script: numeri, aritmetica
+    semplice, altre costanti dello stesso file e preload("res://altro.gd").NOME."""
+    seen = set() if _seen is None else _seen
+    seen.add(rel)
     consts = {}
-    pattern = re.compile(r"^const\s+([A-Z_][A-Z0-9_]*)\s*(?::\s*\w+)?\s*:?=\s*(-?[0-9]+(?:\.[0-9]+)?)\b", re.M)
-    for name, value in pattern.findall(read(rel)):
-        consts[name] = float(value)
+    for name, raw in _GD_CONST_LINE.findall(read(rel)):
+        expr = raw.split("#", 1)[0].strip()
+
+        def resolve(m):
+            other = m.group(1)
+            if other in seen:
+                raise ValueError(other)
+            return repr(gd_constants(other, set(seen))[m.group(2)])
+
+        try:
+            expr = _GD_PRELOAD_REF.sub(resolve, expr)
+            consts[name] = _gd_eval(expr, consts)
+        except (ValueError, SyntaxError, KeyError, ZeroDivisionError):
+            continue
     return consts
 
 
@@ -566,7 +606,7 @@ def test_cloud_shader_3d_relief():
 def test_spec_constants(atmo_c, phys_c):
     assert atmo_c["ALTITUDE_MIN_KM"] == 40.0
     assert atmo_c["ALTITUDE_MAX_KM"] == 70.0
-    assert atmo_c["WORLD_Y_PER_KM"] == 40.0
+    assert atmo_c["WORLD_Y_PER_KM"] == pytest.approx(1000.0 / 3.0)
     assert phys_c["VENUS_GRAVITY"] == 8.87
     assert phys_c["REF_DENSITY_KG_M3"] == 1.225
     assert phys_c["RAREFACTION_DENSITY_THRESHOLD"] == 0.25
@@ -671,9 +711,9 @@ def test_atmosphere_clamping(data, atmo_c):
 def test_world_y_mapping(data, atmo_c):
     a = Atmosphere(data, atmo_c)
     assert a.to_world_y(40.0) == 0.0
-    assert a.to_world_y(70.0) == 1200.0
-    assert a.to_alt(-20.0) == pytest.approx(39.5)
-    assert a.to_world_y(52.0) == pytest.approx(480.0)
+    assert a.to_world_y(70.0) == pytest.approx(10000.0)
+    assert a.to_alt(-500.0) == pytest.approx(38.5)
+    assert a.to_world_y(52.0) == pytest.approx(4000.0)
 
 
 def test_zones():
@@ -824,7 +864,7 @@ def test_balloon_rescue_climb_out_of_underclouds(data, atmo_c, phys_c):
     y = a.to_world_y(45.0)
     v = (0.0, -10.0, 0.0)
     dt = 1.0 / 30.0
-    for _ in range(int(20.0 / dt)):
+    for _ in range(int(120.0 / dt)):
         r = physics_step(phys_c, v, 0.0, a.sample(a.to_alt(y)), 0.0, True, dt)
         v = r["velocity"]
         y += v[1] * dt
@@ -885,23 +925,23 @@ def test_resources_drain_in_flight(data, atmo_c, suit_c):
     suit = Suit(suit_c)
     suit.step(1.0, a.sample(55.0), 1.0, False, False)
     assert suit.energy < 100.0 and suit.oxygen < 100.0
-    assert 100.0 - suit.oxygen == pytest.approx(0.15)
+    assert 100.0 - suit.oxygen == pytest.approx(0.05)
 
 
 def test_hypoxia(data, atmo_c, suit_c):
     a = Atmosphere(data, atmo_c)
     suit = Suit(suit_c)
-    t = run_suit(suit, a.sample(55.0), 900.0, dt=0.1)
+    t = run_suit(suit, a.sample(55.0), 2700.0, dt=0.1)
     assert suit.status == "HYPOXIA"
     assert suit.oxygen == 0.0
-    assert t == pytest.approx(100.0 / 0.15, rel=0.02)
+    assert t == pytest.approx(100.0 / (0.15 / 3.0), rel=0.02)
     assert t > 600.0, "autonomia O2 > 10 minuti"
 
 
 def test_relaxed_balance_constants(suit_c):
     expect = {"HEAT_GAIN_PER_C": 0.14, "LETHAL_HEAT_BASE": 0.45, "LETHAL_HEAT_GAIN_PER_C": 0.08,
-              "PASSIVE_COOLING": 0.7, "ACTIVE_COOLING_MAX": 3.1, "IDLE_ENERGY_RATE": 0.02,
-              "THRUST_ENERGY_RATE": 0.24, "COOLING_ENERGY_RATE": 0.14, "OXYGEN_RATE": 0.15,
+              "PASSIVE_COOLING": 0.7, "ACTIVE_COOLING_MAX": 3.1, "IDLE_ENERGY_RATE": 0.02 / 3.0,
+              "THRUST_ENERGY_RATE": 0.24 / 3.0, "COOLING_ENERGY_RATE": 0.14 / 3.0, "OXYGEN_RATE": 0.15 / 3.0,
               "OXYGEN_HEAT_MULTIPLIER": 1.25, "HEAT_THRESHOLD_C": 80.0, "LETHAL_TEMP_C": 117.0,
               "MAX_HEAT_RISE_PER_S": 5.0}
     for k, v in expect.items():
@@ -980,7 +1020,7 @@ def test_all_habitats_reachable(data, atmo_c, phys_c, pitch):
     dt = 1.0 / 60.0
     reached = False
     vys = []
-    for _ in range(int(180.0 / dt)):
+    for _ in range(int(900.0 / dt)):
         v = physics_step(phys_c, v, pitch, a.sample(a.to_alt(y)), 1.0, False, dt)["velocity"]
         y += v[1] * dt
         vys.append(v[1])
@@ -988,8 +1028,8 @@ def test_all_habitats_reachable(data, atmo_c, phys_c, pitch):
             reached = True
             break
     assert reached
-    assert len(vys) * dt < 60.0, "habitat piu' alto entro 60 s"
-    assert max(vys) < 12.0, "salita da razzo"
+    assert len(vys) * dt < 420.0, "habitat piu' alto entro 7 min (scala verticale 3x)"
+    assert max(vys) < 14.0, "salita da razzo"
     assert vys[-1] < max(vys) - 0.5, "il rateo deve calare salendo verso 61.5 km"
 
 
@@ -1236,7 +1276,8 @@ def test_weather_cells_schema(data):
         assert 45.0 <= c["alt_km"] <= 48.5 and c["swirl_ms"] >= 10.0 and c["lightning_rate"] > 0.3
     assert any(c["vertical_ms"] > 0 for c in storms) and any(c["vertical_ms"] < 0 for c in storms)
     for c in ups:
-        assert 48.0 <= c["alt_km"] <= 56.0 and c["vertical_ms"] >= 8.0
+        # Colonne fino a 64 km, correnti raddoppiate.
+        assert 48.0 <= c["alt_km"] <= 58.0 and c["vertical_ms"] >= 16.0 and c["alt_km"] + c["height_km"] / 2 == pytest.approx(64.0)
     for c in downs:
         assert 47.0 <= c["alt_km"] <= 51.0 and c["vertical_ms"] <= -8.0
     # Le sezioni esistenti restano intatte.
@@ -1252,7 +1293,7 @@ def test_weather_cells_do_not_swallow_habitat_pads(data):
 
 
 def test_weather_spec_constants(weather_c, phys_c):
-    assert weather_c["MAX_VERTICAL_FLOW_MS"] == 18.0
+    assert weather_c["MAX_VERTICAL_FLOW_MS"] == 36.0
     assert weather_c["MAX_SWIRL_MS"] == 22.0
     assert weather_c["DEEP_LIGHTNING_MAX_ALT_KM"] == 53.0
     assert weather_c["FLASH_DECAY_RATE"] == 3.2
@@ -1396,7 +1437,7 @@ def radar_project(player_xz, heading_deg, target_xz, range_m=1400.0, radius_px=7
 
 def test_radar_constants_and_place():
     c = gd_constants("src/radar_minimap.gd")
-    assert c["RADAR_RANGE_M"] == 1400.0 and c["RADAR_RADIUS_PX"] == 78.0
+    assert c["RADAR_RANGE_M"] == 4200.0 and c["RADAR_RADIUS_PX"] == 78.0
     assert "const RADAR_SIZE: Vector2 = Vector2(180.0, 180.0)" in read("src/radar_minimap.gd")
     panel = read("src/instrument_panel.gd")
     p = gd_constants("src/instrument_panel.gd")
@@ -2127,12 +2168,12 @@ def test_ecosystem_model_constants(eco_c):
     assert (c["MIN_RADIUS_M"], c["MAX_RADIUS_M"]) == (4.0, 30.0)
     assert (c["DOME_HEIGHT_RATIO"], c["HARVESTER_DOME_RATIO"]) == (0.52, 0.58)
     assert c["CROWN_DOCK_HEIGHT"] == gd_constants("src/habitat_station.gd")["DOCK_HEIGHT"] == 1.4
-    assert (c["WORLD_Y_PER_KM"], c["ALTITUDE_MIN_KM"]) == (40.0, 40.0)
+    assert (c["WORLD_Y_PER_KM"], c["ALTITUDE_MIN_KM"]) == (pytest.approx(1000.0 / 3.0), 40.0)
     assert "DRIFT_X_STRETCH" not in c and "DRIFT_Z_SQUASH" not in c, "vecchia ellisse chiusa rimossa"
     assert c["WIND_DRIFT_SCALE"] == gd_constants("src/flight_physics.gd")["WIND_DRIFT_SCALE"] == 0.12
     assert (c["WIND_COUPLING_FLOATER"], c["WIND_COUPLING_HARVESTER"]) == (0.90, 0.65)
     assert (c["DEFAULT_WIND_SPEED_MS"], c["WIND_GUST_RATIO"], c["DRIFT_Z_MEANDER"]) == (65.0, 0.14, 0.20)
-    assert (c["CORRIDOR_X_MIN"], c["CORRIDOR_X_MAX"], c["CORRIDOR_SPAN_M"]) == (-3200.0, 3200.0, 6400.0)
+    assert (c["CORRIDOR_X_MIN"], c["CORRIDOR_X_MAX"], c["CORRIDOR_SPAN_M"]) == (-9600.0, 9600.0, 19200.0)
     assert c["CORRIDOR_X_MAX"] - c["CORRIDOR_X_MIN"] == c["CORRIDOR_SPAN_M"]
 
 
@@ -2322,7 +2363,7 @@ def test_ecosystem_wind_sampling_replica(data, eco_c, alt, expected):
     assert eco_wind([], 52.0, eco_c) == 65.0
 
 
-@pytest.mark.parametrize("x,shift", [(0.0, 0.0), (3199.0, 0.0), (3201.0, 6400.0), (-3200.0, 0.0), (-3201.0, -6400.0), (9700.0, 12800.0)])
+@pytest.mark.parametrize("x,shift", [(0.0, 0.0), (9599.0, 0.0), (9601.0, 19200.0), (-9600.0, 0.0), (-9601.0, -19200.0), (29100.0, 38400.0)])
 def test_corridor_wrap_replica(eco_c, x, shift):
     assert eco_wrap_shift(eco_c, x) == shift
     assert eco_c["CORRIDOR_X_MIN"] <= x - shift < eco_c["CORRIDOR_X_MAX"]
@@ -2795,33 +2836,33 @@ def test_wing_articulation_source():
 # --- Arcipelago espanso, organismi opachi, collisioni complete ------------------------
 
 NEW_CELLS = {
-    "thermal_east": ("updraft", [780.0, -360.0], 54.5, 220.0, 8.0, 11.0),
-    "thermal_north_west": ("updraft", [-680.0, -760.0], 55.5, 220.0, 8.0, 11.0),
-    "southern_vortex": ("storm_vortex", [-540.0, 680.0], 46.8, 160.0, 6.0, 7.0),
-    "eastern_abyss": ("downdraft", [1080.0, 640.0], 49.0, 220.0, 5.0, -10.0),
+    "thermal_east": ("updraft", [2750.0, -890.0], 57.25, 660.0, 13.5, 22.0),
+    "thermal_north_west": ("updraft", [-2220.0, -2400.0], 57.75, 660.0, 12.5, 22.0),
+    "southern_vortex": ("storm_vortex", [-1620.0, 2040.0], 46.8, 480.0, 6.0, 7.0),
+    "eastern_abyss": ("downdraft", [3240.0, 1920.0], 49.0, 660.0, 5.0, -10.0),
 }
-NEW_SOLOS = {"floater_titan_north": (59.0, [420.0, -1080.0], 26.5), "floater_shadow_west": (55.4, [-980.0, -480.0], 21.0),
-             "floater_drift_south": (52.6, [-320.0, 560.0], 17.5), "floater_zephyr_high": (60.2, [-620.0, -1380.0], 14.0)}
+NEW_SOLOS = {"floater_titan_north": (59.0, [1260.0, -3240.0], 26.5), "floater_shadow_west": (55.4, [-2940.0, -1440.0], 21.0),
+             "floater_drift_south": (52.6, [-960.0, 1680.0], 17.5), "floater_zephyr_high": (60.2, [-1860.0, -4140.0], 14.0)}
 NEW_GROUPS = {
-    "flock_high_crown": (57.0, [640.0, -760.0], [18.0, 10.5, 5.5, 8.0]),
-    "flock_west_wind": (53.6, [-1150.0, -140.0], [16.0, 9.0, 5.0, 11.5]),
-    "flock_south_twilight": (50.4, [220.0, 740.0], [20.0, 9.5, 5.8, 12.0]),
-    "herd_charter_north": (52.2, [-720.0, -860.0], [16.0, 13.0, 12.0]),
-    "herd_east_wind": (48.2, [1040.0, -480.0], [15.5, 12.5, 11.5]),
-    "herd_southern": (51.6, [-960.0, 540.0], [15.0, 12.0, 11.5]),
+    "flock_high_crown": (57.0, [1920.0, -2280.0], [18.0, 10.5, 5.5, 8.0]),
+    "flock_west_wind": (53.6, [-3450.0, -420.0], [16.0, 9.0, 5.0, 11.5]),
+    "flock_south_twilight": (50.4, [660.0, 2220.0], [20.0, 9.5, 5.8, 12.0]),
+    "herd_charter_north": (52.2, [-2160.0, -2580.0], [16.0, 13.0, 12.0]),
+    "herd_east_wind": (48.2, [3120.0, -1440.0], [15.5, 12.5, 11.5]),
+    "herd_southern": (51.6, [-2880.0, 1620.0], [15.0, 12.0, 11.5]),
 }
 
 
 NEW_CELLS_2 = {
-    "thermal_far_east": ("updraft", [2040.0, -1120.0], 54.0, 240.0, 8.0, 11.5, 2.0, 0.0),
-    "thermal_far_west": ("updraft", [-2060.0, -960.0], 55.0, 240.0, 8.0, 11.5, 2.0, 0.0),
-    "south_east_maelstrom": ("storm_vortex", [1260.0, 1780.0], 46.5, 180.0, 6.0, 6.5, 14.0, 0.40),
-    "south_west_abyss": ("downdraft", [-1860.0, 1120.0], 49.0, 220.0, 5.0, -10.0, 4.0, 0.12),
+    "thermal_far_east": ("updraft", [6120.0, -3360.0], 57.0, 720.0, 14.0, 23.0, 2.0, 0.0),
+    "thermal_far_west": ("updraft", [-6180.0, -2880.0], 57.5, 720.0, 13.0, 23.0, 2.0, 0.0),
+    "south_east_maelstrom": ("storm_vortex", [3780.0, 5340.0], 46.5, 540.0, 6.0, 6.5, 14.0, 0.4),
+    "south_west_abyss": ("downdraft", [-5580.0, 3360.0], 49.0, 660.0, 5.0, -10.0, 4.0, 0.12),
 }
 NEW_HERDS = {
-    "herd_hollis_abyss": (45.6, [-1480.0, -1420.0], "dredge_brig"), "herd_marlowe_trench": (46.2, [1820.0, 1460.0], "bathyscaphe"),
-    "herd_bowden_drift": (47.0, [-2360.0, 1340.0], "siphonophore"), "herd_dunmore_sulphur": (45.8, [2320.0, -1380.0], "dredge_brig"),
-    "herd_vance_deepwatch": (46.8, [480.0, -2180.0], "bathyscaphe"),
+    "herd_hollis_abyss": (45.6, [-4440.0, -4260.0], "dredge_brig"), "herd_marlowe_trench": (46.2, [5460.0, 4380.0], "bathyscaphe"),
+    "herd_bowden_drift": (47.0, [-7080.0, 4020.0], "siphonophore"), "herd_dunmore_sulphur": (45.8, [6960.0, -4140.0], "dredge_brig"),
+    "herd_vance_deepwatch": (46.8, [1440.0, -6540.0], "bathyscaphe"),
 }
 
 
@@ -2849,7 +2890,7 @@ def test_expanded_world_new_content(data):
     assert any(s.get("variant") == "crowned" for s in eco["solo_floaters"]) and any(s.get("variant") == "lantern" for s in eco["solo_floaters"])
     assert 49.6 <= min(s["alt_km"] for s in eco["solo_floaters"]) and max(s["alt_km"] for s in eco["solo_floaters"]) <= 61.2
     for s in eco["solo_floaters"]:
-        assert abs(s["pos_xz"][1]) <= 2500.0 and -3200.0 <= s["pos_xz"][0] < 3200.0, s["id"]
+        assert abs(s["pos_xz"][1]) <= 7800.0 and -9600.0 <= s["pos_xz"][0] < 9600.0, s["id"]
 
 
 def test_expanded_world_clear_of_habitat_pads(data, eco_c):
@@ -2866,9 +2907,9 @@ def test_expanded_world_clear_of_habitat_pads(data, eco_c):
 
 def test_expanded_visual_constants():
     cam = read("src/chase_camera.gd")
-    assert "far = 8500.0" in func_body(cam, "_ready")
+    assert "far = 25000.0" in func_body(cam, "_ready")
     c = gd_constants("src/atmosphere_visuals.gd")
-    assert (c["CLOUD_PLANE_SIZE"], c["CLOUD_SNAP_STEP_M"], c["CLOUD_SUBDIVISIONS"]) == (5600.0, 87.5, 64)
+    assert (c["CLOUD_PLANE_SIZE"], c["CLOUD_SNAP_STEP_M"], c["CLOUD_SUBDIVISIONS"]) == (16800.0, 131.0, 128)
     assert (c["BILLOW_SPAN_M"], c["BILLOW_CLUSTER_COUNT"], c["BILLOW_LOWER_COUNT"]) == (1800.0, 36, 22)
     # La nebbia delle nuvole sfuma entro il bordo della mesh (lato = 65 * 87.5 = 5687.5 m).
     assert c["CLOUD_PLANE_SIZE"] * 0.5 < c["CLOUD_SNAP_STEP_M"] * (c["CLOUD_SUBDIVISIONS"] + 1) * 0.5
@@ -2886,7 +2927,7 @@ def test_expanded_world_counts(data, eco_c):
         x = o["base_center"][0] + o["member_offset"][0]
         z = o["base_center"][2] + o["member_offset"][2]
         assert eco_c["CORRIDOR_X_MIN"] <= x < eco_c["CORRIDOR_X_MAX"], o["id"]
-        assert abs(z) <= 2600.0, o["id"]
+        assert abs(z) <= 7800.0, o["id"]
 
 
 def test_expanded_world_spec_values(data):
@@ -2908,8 +2949,9 @@ def test_expanded_world_spec_values(data):
 def test_default_cells_and_layers_match_json(data):
     text = read("src/weather_system.gd")
     for c in data["weather_cells"]:
-        frag = '"id": "%s", "kind": "%s", "pos_xz": [%.1f, %.1f], "alt_km": %.1f, "radius_m": %.1f, "height_km": %.1f, "vertical_ms": %.1f' % (
-            c["id"], c["kind"], c["pos_xz"][0], c["pos_xz"][1], c["alt_km"], c["radius_m"], c["height_km"], c["vertical_ms"])
+        g = lambda x: repr(float(x))
+        frag = '"id": "%s", "kind": "%s", "pos_xz": [%s, %s], "alt_km": %s, "radius_m": %s, "height_km": %s, "vertical_ms": %s' % (
+            c["id"], c["kind"], g(c["pos_xz"][0]), g(c["pos_xz"][1]), g(c["alt_km"]), g(c["radius_m"]), g(c["height_km"]), g(c["vertical_ms"]))
         assert frag in text, c["id"]
     eco = read("src/ecosystem_model.gd")
     for layer in data["layers"]:
@@ -3280,7 +3322,7 @@ def test_visor_shader_static():
 def test_flight_instruments_constants_and_source():
     c = gd_constants("src/flight_instruments.gd")
     assert c["OPTIMAL_CLIMB_MIN_DEG"] == 8.0 and c["OPTIMAL_CLIMB_MAX_DEG"] == 15.0
-    assert c["STALL_AOA_DEG"] == 24.0 and c["VARIO_RANGE_MS"] == 150.0
+    assert c["STALL_AOA_DEG"] == 24.0 and c["VARIO_RANGE_MS"] == pytest.approx(6.0 * 1000.0 / gd_constants("src/atmosphere_model.gd")["WORLD_Y_PER_KM"])
     text = read("src/flight_instruments.gd")
     assert "const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)" in text
     assert "static func normalized_vario(vertical_speed_ms: float) -> float" in text
@@ -3301,7 +3343,7 @@ def test_vario_and_optimal_climb_replica():
     def optimal(p, a):
         return c["OPTIMAL_CLIMB_MIN_DEG"] <= p <= c["OPTIMAL_CLIMB_MAX_DEG"] and abs(a) < c["STALL_AOA_DEG"]
 
-    assert vario(75.0) == 0.5 and vario(-300.0) == -1.0 and vario(9999.0) == 1.0
+    assert vario(9.0) == pytest.approx(0.5) and vario(-300.0) == -1.0 and vario(9999.0) == 1.0
     assert vario(float("nan")) == 0.0 and vario(float("inf")) == 0.0
     assert optimal(8.0, 5.0) and optimal(15.0, 23.9)
     assert not optimal(7.9, 5.0) and not optimal(15.1, 5.0) and not optimal(10.0, 24.0)
@@ -3653,7 +3695,7 @@ def test_lightning_rarer_constants(weather_c):
     assert weather_c["STRIKE_THRESHOLD_MIN"] == 1.15 and weather_c["STRIKE_THRESHOLD_SPAN"] == 1.70
     # Invariati.
     assert weather_c["DEEP_LIGHTNING_MAX_ALT_KM"] == 53.0 and weather_c["FLASH_DECAY_RATE"] == 3.2
-    assert weather_c["MAX_VERTICAL_FLOW_MS"] == 18.0 and weather_c["MAX_SWIRL_MS"] == 22.0
+    assert weather_c["MAX_VERTICAL_FLOW_MS"] == 36.0 and weather_c["MAX_SWIRL_MS"] == 22.0
 
 
 def test_strike_threshold_replica(weather_c):
@@ -3826,7 +3868,7 @@ def test_cloud_decks_two_oceans():
     # Nessuno strato dentro il canyon di quiete 51-56.5 km.
     assert all(not (51.0 <= float(a) <= 56.5) for a, _r, _s in decks)
     c = gd_constants("src/atmosphere_visuals.gd")
-    assert c["CLOUD_PLANE_SIZE"] == 5600.0 and c["CLOUD_SUBDIVISIONS"] == 64 and c["CLOUD_SNAP_STEP_M"] == 87.5
+    assert c["CLOUD_PLANE_SIZE"] == 16800.0 and c["CLOUD_SUBDIVISIONS"] == 128 and c["CLOUD_SNAP_STEP_M"] == 131.0
     assert c["BILLOW_CLUSTER_COUNT"] == 36 and c["BILLOW_LOWER_COUNT"] == 22 and c["BILLOW_SPAN_M"] == 1800.0
     assert (c["BILLOW_LOWER_ALPHA"], c["BILLOW_UPPER_ALPHA"]) == (0.78, 0.72)
     assert (c["BILLOW_LOWER_EMISSION"], c["BILLOW_UPPER_EMISSION"], c["BILLOW_ROUGHNESS"]) == (0.18, 0.22, 0.95)
@@ -4187,9 +4229,9 @@ def test_controls_help_covers_every_action():
     assert re.search(r'^help=\{', proj, re.M) and '"physical_keycode":72' in proj
 
 
-DOUBLED = {"thermal_north": 180.0, "thermal_west": 160.0, "underclouds_sink": 200.0,
-           "thermal_east": 220.0, "thermal_north_west": 220.0, "eastern_abyss": 220.0}
-VORTICES = {"kraken_maelstrom": 150.0, "squall_cyclone": 130.0, "southern_vortex": 160.0}
+DOUBLED = {"thermal_north": 540.0, "thermal_west": 480.0, "underclouds_sink": 600.0,
+           "thermal_east": 660.0, "thermal_north_west": 660.0, "eastern_abyss": 660.0}
+VORTICES = {"kraken_maelstrom": 450.0, "squall_cyclone": 390.0, "southern_vortex": 480.0}
 
 
 def test_drafts_doubled_json_and_fallback(data):
@@ -4807,8 +4849,8 @@ def test_upgrades_json_catalog(data):
 def test_market_habitats_json_and_clearance(data, eco_c):
     habs = {h["id"]: h for h in data["habitats"]}
     legal, illegal = habs["fairwind_exchange"], habs["shadow_cove"]
-    assert (legal["style"], legal["market_type"], legal["alt_km"], legal["pos_xz"]) == ("charter_market", "legal", 54.6, [580.0, 260.0])
-    assert (illegal["style"], illegal["market_type"], illegal["alt_km"], illegal["pos_xz"]) == ("black_market_den", "illegal", 46.4, [-520.0, 380.0])
+    assert (legal["style"], legal["market_type"], legal["alt_km"], legal["pos_xz"]) == ("charter_market", "legal", 54.6, [1740.0, 780.0])
+    assert (illegal["style"], illegal["market_type"], illegal["alt_km"], illegal["pos_xz"]) == ("black_market_den", "illegal", 46.4, [-1560.0, 1140.0])
     assert [h["id"] for h in data["habitats"] if h.get("market_type")] == ["fairwind_exchange", "shadow_cove"]
     for h in (legal, illegal):
         for o in data["habitats"]:

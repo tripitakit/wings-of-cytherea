@@ -1,17 +1,16 @@
 class_name FlightInstruments
 extends Control
 ## Strumento di volo in ottone (200x160 px): orizzonte artificiale con fascia di cabrata
-## ottimale (+8..+15 gradi), variometro di tendenza (+-150 m/s di quota reale, senza numeri) e barra dell'angolo d'attacco con la
+## ottimale (+8..+15 gradi), variometro di tendenza (+-VARIO_RANGE_MS di quota reale, senza numeri) e barra dell'angolo d'attacco con la
 ## soglia di stallo (19.5 gradi).
 
 const INSTRUMENT_SIZE: Vector2 = Vector2(200.0, 160.0)
 const OPTIMAL_CLIMB_MIN_DEG: float = 8.0
 const OPTIMAL_CLIMB_MAX_DEG: float = 15.0
 const STALL_AOA_DEG: float = 24.0
-## Fondo scala in m/s di quota reale (6 m/s di mondo x 25): una planata normale (~3 m/s di mondo)
-## porta l'ago a meta' corsa. Il quadrante non mostra numeri: la scala verticale compressa darebbe
-## valori in m/s non plausibili per una tuta alare.
-const VARIO_RANGE_MS: float = 150.0
+## Fondo scala in m/s di quota reale: 6 m/s di mondo convertiti con la scala verticale (18 m/s a
+## 333 m/km). Una planata normale (~3 m/s di mondo) porta l'ago a meta' corsa.
+const VARIO_RANGE_MS: float = 6.0 * 1000.0 / preload("res://src/atmosphere_model.gd").WORLD_Y_PER_KM
 const AOA_SCALE_DEG: float = 25.0
 const HORIZON_RADIUS_PX: float = 58.0
 const PIXELS_PER_DEG: float = 1.9

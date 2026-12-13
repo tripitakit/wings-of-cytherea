@@ -73,8 +73,8 @@ const CLOUD_PLANE_SIZE: float = 16800.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
 ## lato della mesh e' 65 * 87.5 m: il passo dei vertici coincide con lo snap (niente
 ## "nuoto" del rilievo mentre gli strati seguono il pilota).
-const CLOUD_SUBDIVISIONS: int = 64
-const CLOUD_SNAP_STEP_M: float = 87.5
+const CLOUD_SUBDIVISIONS: int = 128
+const CLOUD_SNAP_STEP_M: float = 131.0
 const CLOUD_MESH_SIZE_M: float = CLOUD_SNAP_STEP_M * (CLOUD_SUBDIVISIONS + 1)
 const FOG_DENSITY_SCALE: float = 0.3
 ## Fascia di quiete tra i due oceani di nuvole.
