@@ -1053,7 +1053,7 @@ def anchored_rect(preset, offsets, vp):
 def test_hud_controls_inside_viewport(vp):
     text = read("src/hud_controller.gd")
     placed = re.findall(r"_place\((\w+), Control\.(\w+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+), ([-0-9.]+)\)", text)
-    assert len(placed) >= 6
+    assert len(placed) >= 5
     for name, preset, *offs in placed:
         x0, y0, x1, y1 = anchored_rect(preset, [float(o) for o in offs], vp)
         assert 0.0 <= x0 < x1 <= vp[0] and 0.0 <= y0 < y1 <= vp[1], "%s fuori schermo: %s" % (name, (x0, y0, x1, y1))
@@ -4937,10 +4937,11 @@ def test_station_terminal_source():
 
 def test_hud_terminal_and_mission_panel_source():
     text = read("src/hud_controller.gd")
-    for sig in ("var station_terminal: StationTerminalScript", "var _mission_label: Label", "func select_target_station_by_id(habitat_id: String) -> Node3D:",
+    for sig in ("var station_terminal: StationTerminalScript", "func select_target_station_by_id(habitat_id: String) -> Node3D:",
                 "func setup_missions(mission_sys: MissionSystemScript) -> void:", "func update_mission_panel() -> void:", "func toggle_terminal() -> void:"):
         assert sig in text, sig
-    assert "_place(_mission_label, Control.PRESET_TOP_LEFT, 16.0, 16.0, 440.0, 88.0)" in text
+    assert "_mission_label" not in text, "contratto e crediti ora nel pannello strumenti"
+    assert "instrument_panel.set_mission_info(" in func_body(text, "update_mission_panel")
     assert "set_anchors_preset" not in text.replace("control.set_anchors_preset(preset)", ""), "ancora solo via _place()"
     assert '"DOCKED - %s (resupply) [SPACE/F to take off]" % station_name' in text, "stringa DOCKED invariata"
     alarms = func_body(text, "_update_alarms")

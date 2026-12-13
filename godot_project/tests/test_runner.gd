@@ -3159,6 +3159,15 @@ func _test_target_cycling() -> void:
 	for m in markers:
 		_check(not (m as Label).text.begins_with(HudControllerScript.TARGET_PREFIX), "nessun marker evidenziato")
 	_check(HudControllerScript.clock_direction(0.0, Vector3.ZERO, Vector3(0, 0, -10)) == 12, "bersaglio davanti: ore 12")
+	var tc := HudControllerScript.TARGET_COLOR
+	_check(tc.r > 0.9 and tc.g < 0.3 and tc.b < 0.3, "bersaglio in rosso (%s)" % tc)
+	_check(tlabel.get_theme_color("font_color") == tc, "etichetta del bersaglio in rosso")
+	var H := HudControllerScript
+	_check(H.altitude_delta_text(1.34, 5000.0) == "+1.3 km", "lontano: dislivello in km (%s)" % H.altitude_delta_text(1.34, 5000.0))
+	_check(H.altitude_delta_text(-0.34, 1000.0) == "-0.3 km", "a 1000 m ancora in km")
+	_check(H.altitude_delta_text(0.25, 800.0) == "+250 m", "entro 1000 m: dislivello in metri (%s)" % H.altitude_delta_text(0.25, 800.0))
+	_check(H.altitude_delta_text(-0.0421, 120.0) == "-42 m", "entro 1000 m: metri negativi")
+	_check(H.altitude_delta_text(0.0, 50.0) == "+0 m", "stessa quota: +0 m")
 	_check(HudControllerScript.clock_direction(0.0, Vector3.ZERO, Vector3(10, 0, 0)) == 3, "bersaglio a destra: ore 3")
 	_check(HudControllerScript.clock_direction(90.0, Vector3.ZERO, Vector3(10, 0, 0)) == 12, "muso a Est: bersaglio a Est davanti")
 	_check(HudControllerScript.clock_direction(NAN, Vector3.ZERO, Vector3(1, 0, 0)) == 12, "heading NaN gestito")
@@ -3449,8 +3458,21 @@ func _test_instrument_panel_unit() -> void:
 		_check(Rect2(0.0, 0.0, 248.0, h).encloses(rr), "radar dentro il pannello alto %.0f" % h)
 		_check(not rr.intersects(Rect2(Vector2.ZERO, CockpitDashboardScript.DASHBOARD_SIZE)), "radar sotto il cruscotto (alto %.0f)" % h)
 		_approx(rr.get_center().x, 124.0, 0.001, "radar centrato in orizzontale")
+	# Targa contratto/crediti tra cruscotto e radar.
+	for h: float in [884.0, 1064.0]:
+		var mr: Rect2 = P.mission_plaque_rect(Vector2(248.0, h))
+		_check(mr.position.y >= CockpitDashboardScript.DASHBOARD_SIZE.y and mr.end.y <= P.radar_position(Vector2(248.0, h)).y - 10.0, "targa contratto tra cruscotto e radar (alto %.0f): %s" % [h, mr])
+		_check(mr.size.y >= 90.0 and mr.position.x >= 8.0 and mr.end.x <= 240.0, "targa contratto abbastanza grande e dentro il pannello")
+	var mcred := panel.get_node_or_null("MissionCredits") as Label
+	var mbody := panel.get_node_or_null("MissionBody") as Label
+	_check(mcred != null and mbody != null, "etichette della targa contratto create")
+	panel.call("set_mission_info", 300, "DELIVER to Shadow Cove\n2.4 km  ·  +300 CR")
+	_check(mcred.text == "300 CR" and mbody.text == "DELIVER to Shadow Cove\n2.4 km  ·  +300 CR", "targa: crediti e contratto")
+	_check(str(panel.call("mission_text")) == "CREDITS: 300 CR\nDELIVER to Shadow Cove\n2.4 km  ·  +300 CR", "testo completo della targa")
+	_check(mbody.autowrap_mode != TextServer.AUTOWRAP_OFF and mbody.mouse_filter == Control.MOUSE_FILTER_IGNORE, "titoli lunghi vanno a capo")
 	panel.size = Vector2(248.0, 1064.0)
 	panel.notification(Control.NOTIFICATION_RESIZED)
+	_check(mbody.position.y + mbody.size.y <= P.radar_position(panel.size).y, "targa riposizionata al ridimensionamento")
 	_check(radar.position.is_equal_approx(P.radar_position(Vector2(248.0, 1064.0))), "radar riposizionato al ridimensionamento")
 	panel.free()
 
@@ -8116,9 +8138,9 @@ func _test_station_terminal_scene() -> void:
 	_check(InputMap.has_action("toggle_terminal"), "azione toggle_terminal presente")
 	var events := InputMap.action_get_events("toggle_terminal")
 	_check(not events.is_empty() and (events[0] as InputEventKey).physical_keycode == KEY_M, "toggle_terminal su [M]")
-	var mlabel: Label = hud.get("_mission_label")
-	_check(mlabel != null and mlabel.get_parent() == hud.get_node("HudRoot"), "pannello missione nell'HUD")
-	_check(mlabel.offset_left == 16.0 and mlabel.offset_top == 16.0 and mlabel.offset_right == 440.0 and mlabel.offset_bottom == 88.0, "pannello missione in alto a sinistra (_place)")
+	var ipanel: Control = hud.get("instrument_panel")
+	_check(hud.get_node("HudRoot").find_child("MissionLabel", false, false) == null, "niente piu' riga missione in alto a sinistra")
+	_check(ipanel.get_node_or_null("MissionCredits") is Label and ipanel.get_node_or_null("MissionBody") is Label, "contratto e crediti nel pannello strumenti")
 	var hint: Label = hud.get("_hint_label")
 	_check(hint.text == "[H] help" and ControlsHelpScript.controls_text().contains("Station terminal"), "aiuto [H] con M terminal")
 	var root := hud.get_node("HudRoot")
@@ -8342,14 +8364,15 @@ func _test_mission_flow_scene() -> void:
 	_check(terminal.mission_state("smuggle_medicines_01") == "Active" and (terminal.find_child("AbandonButton", true, false) as Button).visible, "contratto Active, [Abandon] visibile")
 	_check(not terminal.accept_mission("courier_charts_01"), "un solo contratto alla volta")
 	player.call("_emit_telemetry")
-	var mlabel: Label = hud.get("_mission_label")
-	_check(mlabel.text.contains("CREDITS: 0 CR") and mlabel.text.contains("Smuggling: Sealed Medicine Crates") and mlabel.text.contains("DELIVER to Shadow Cove"), "pannello: contratto e destinazione (%s)" % mlabel.text.replace("\n", " | "))
+	var ipanel: Control = hud.get("instrument_panel")
+	var mtext := str(ipanel.call("mission_text"))
+	_check(mtext.contains("CREDITS: 0 CR") and mtext.contains("Smuggling: Sealed Medicine Crates") and mtext.contains("DELIVER to Shadow Cove"), "pannello: contratto e destinazione (%s)" % mtext.replace("\n", " | "))
 	terminal.close_terminal()
 	# 2) Consegna a Shadow Cove: +300 CR e tier 2.
 	player.call("launch")
 	player.call("dock_at", port)
 	_check(missions.credits == 300 and missions.active_mission_id.is_empty() and missions.max_unlocked_tier() == 2, "consegna: +300 CR, tier 2 sbloccato")
-	_check(mlabel.text.contains("CREDITS: 300 CR"), "pannello aggiornato a 300 CR")
+	_check(str(ipanel.call("mission_text")).contains("CREDITS: 300 CR"), "pannello aggiornato a 300 CR")
 	# 3) Mercato illegale: engine legale rifiutato, crediti intatti.
 	_press_action(hud, "toggle_terminal")
 	_check(terminal.visible and not terminal.buy_upgrade("engine_overdrive_mk1") and missions.credits == 300, "upgrade legale rifiutato al mercato illegale")
@@ -8362,7 +8385,7 @@ func _test_mission_flow_scene() -> void:
 	_check(not terminal.buy_upgrade("weapon_arc_lance") and missions.credits == 300, "upgrade illegale rifiutato al mercato legale")
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.0), "prima dell'acquisto: spinta baseline")
 	_check(terminal.buy_upgrade("engine_overdrive_mk1"), "acquisto engine_overdrive_mk1")
-	_check(missions.credits == 50 and mlabel.text.contains("CREDITS: 50 CR"), "250 CR spesi: restano 50 CR")
+	_check(missions.credits == 50 and str(ipanel.call("mission_text")).contains("CREDITS: 50 CR"), "250 CR spesi: restano 50 CR")
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.2), "player.physics.thrust_power_multiplier = 1.20")
 	_check(terminal.upgrade_state("engine_overdrive_mk1") == "Installed" and (terminal.find_child("Buy_engine_overdrive_mk1", true, false) as Button).text == "INSTALLED", "bottone INSTALLED")
 	var bought := terminal.find_child("Upgrade_engine_overdrive_mk1", true, false) as UpgradeCard
@@ -8429,7 +8452,7 @@ func _test_mission_death_scene() -> void:
 	player.call("_die", SuitSystemsScript.Status.IMPACT)
 	_check(missions.active_mission_id.is_empty() and not missions.is_mission_completed("smuggle_medicines_01") and missions.credits == 0, "morte: contratto fallito, nessun credito")
 	_check(missions.can_accept_mission("smuggle_medicines_01"), "contratto riaccettabile dopo la morte")
-	_check(str(hud.get("_mission_label").text).contains("No active contract"), "pannello: nessun contratto attivo")
+	_check(str(hud.get("instrument_panel").call("mission_text")).contains("No active contract"), "pannello: nessun contratto attivo")
 	_check(str(hud.get("_message_label").text).contains("CONTRACT FAILED") or hud.get("_game_over").visible, "messaggio di fallimento")
 	player.call("respawn")
 	_check(int(player.get("state")) == 0 and missions.active_mission_id.is_empty(), "rinascita senza contratto")

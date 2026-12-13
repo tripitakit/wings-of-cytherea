@@ -14,7 +14,9 @@ const HelpScreenScript := preload("res://src/help_screen.gd")
 const StationTerminalScript := preload("res://src/station_terminal.gd")
 const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
-const TARGET_COLOR: Color = Color(1.0, 0.84, 0.35)
+const TARGET_COLOR: Color = Color(1.0, 0.2, 0.18)
+## Sotto questa distanza orizzontale il dislivello col bersaglio passa da km a metri.
+const NEAR_TARGET_M: float = 1000.0
 const TARGET_PREFIX: String = "▶ "
 ## Wild floaters "di rilievo" navigabili con TAB (oltre ai solitari).
 const NAV_FLOATER_MIN_RADIUS_M: float = 15.0
@@ -74,7 +76,6 @@ var station_terminal: StationTerminalScript
 ## Terminale di navigazione [T]: lista delle destinazioni, mette in pausa mentre e' aperto.
 var nav_terminal: NavTerminalScript
 var mission_system: MissionSystemScript = null
-var _mission_label: Label
 var _target_label: Label
 var _target_marker: Label
 var _marker_colors: Array = []
@@ -252,30 +253,35 @@ func select_target_station_by_id(habitat_id: String) -> Node3D:
 	return null
 
 
-## Riga crediti + contratto attivo (obiettivo e distanza) in alto a sinistra.
+## Crediti + contratto attivo (obiettivo e distanza) nella targa del pannello strumenti.
 func update_mission_panel() -> void:
-	if _mission_label == null:
+	if instrument_panel == null:
 		return
 	if mission_system == null:
-		_mission_label.text = ""
+		instrument_panel.set_mission_info(0, "")
 		return
 	var lines := PackedStringArray()
-	lines.append("CREDITS: %d CR" % mission_system.credits)
 	var m := mission_system.get_active_mission()
 	if m.is_empty():
-		lines.append("No active contract - open the terminal [M] at a habitat")
+		lines.append("No active contract")
+		lines.append("Open the terminal [M] at a habitat")
 	else:
-		lines.append("MISSION T%d: %s" % [int(m["tier"]), str(m["title"])])
+		lines.append("T%d  %s" % [int(m["tier"]), str(m["title"])])
 		var objective_id := mission_system.get_objective_station_id()
 		var verb := "PICK UP at" if mission_system.active_stage == MissionSystemScript.Stage.PICKUP else "DELIVER to"
-		var where := _habitat_name(objective_id)
-		var dist_text := ""
+		lines.append("%s %s" % [verb, _habitat_name(objective_id)])
+		var tail := "+%d CR" % int(m["reward_credits"])
 		var tgt := _station_by_id(objective_id)
 		if tgt != null and player != null:
 			var tp := tgt.global_position if tgt.is_inside_tree() else tgt.position
-			dist_text = " (%.0f m)" % player.global_position.distance_to(tp)
-		lines.append("%s %s%s | +%d CR" % [verb, where, dist_text, int(m["reward_credits"])])
-	_mission_label.text = "\n".join(lines)
+			tail = "%s  ·  %s" % [distance_text(player.global_position.distance_to(tp)), tail]
+		lines.append(tail)
+	instrument_panel.set_mission_info(mission_system.credits, "\n".join(lines))
+
+
+## Distanza leggibile: metri sotto 1 km, poi km con un decimale.
+static func distance_text(dist_m: float) -> String:
+	return "%.0f m" % dist_m if dist_m < 1000.0 else "%.1f km" % (dist_m / 1000.0)
 
 
 func _station_by_id(habitat_id: String) -> Node3D:
@@ -402,8 +408,16 @@ func _update_target_label(data: Dictionary) -> void:
 	var delta_km := t_alt - alt_now
 	var arrow := RadarMinimapScript.altitude_glyph(delta_km)
 	var heading := float(data.get("heading_deg", 0.0))
-	_target_label.text = "TARGET: %s | %.0f m | %+.1f km %s | %d o'clock" % [
-		_target_name(target), p.distance_to(tp), delta_km, arrow, clock_direction(heading, p, tp)]
+	var horizontal_m := Vector2(tp.x - p.x, tp.z - p.z).length()
+	_target_label.text = "TARGET: %s | %.0f m | %s %s | %d o'clock" % [
+		_target_name(target), p.distance_to(tp), altitude_delta_text(delta_km, horizontal_m), arrow, clock_direction(heading, p, tp)]
+
+
+## Dislivello col bersaglio: in km da lontano, in metri entro NEAR_TARGET_M in orizzontale.
+static func altitude_delta_text(delta_km: float, horizontal_m: float) -> String:
+	if horizontal_m < NEAR_TARGET_M:
+		return "%+.0f m" % (delta_km * 1000.0)
+	return "%+.1f km" % delta_km
 
 
 ## Direzione del bersaglio "a ore" rispetto al muso (12 = davanti, 3 = destra, 6 = dietro).
@@ -728,15 +742,6 @@ func _build() -> void:
 	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_game_over.add_child(_game_over_label)
 	_game_over_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	# Pannello crediti e contratto in alto a sinistra.
-	_mission_label = _make_label(15, Color(0.75, 1.0, 0.7))
-	_mission_label.name = "MissionLabel"
-	_mission_label.add_theme_constant_override("outline_size", 4)
-	_mission_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.8))
-	_mission_label.clip_text = true
-	_root.add_child(_mission_label)
-	_place(_mission_label, Control.PRESET_TOP_LEFT, 16.0, 16.0, 440.0, 88.0)
 
 	# Schermata iniziale e aiuto [H]: sopra l'HUD, sotto terminali e menu pausa
 	# (mentre e' aperta il gioco e' in pausa e gli altri pannelli non si aprono).
