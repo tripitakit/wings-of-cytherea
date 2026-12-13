@@ -58,7 +58,8 @@ const BALLOON_MIN_O2: float = 16.0
 const BALLOON_MIN_GAS: float = 5.0
 
 # --- Acido e rifornimento ---------------------------------------------------
-const ACID_WEAR_RATE: float = 0.25
+## Usura per secondo a acido 1.0: diviso 3 come le altre risorse (scala verticale 3x).
+const ACID_WEAR_RATE: float = 0.25 / 3.0
 ## Danni alle ali negli urti (punti di integrita' su 100) e riparazione sugli habitat (%/s).
 const WING_DAMAGE_MIN: float = 12.0
 const WING_DAMAGE_MAX: float = 70.0

@@ -57,12 +57,13 @@ const STORM_FUNNEL_FOG_REACH: float = 0.35
 const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
 const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 
-## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM, pieni a
-## SURFACE_GLOW_FULL_KM. Piano a SURFACE_GLOW_ALT_KM (sotto il fondo di sicurezza, irraggiungibile)
-## piu' una luce dal basso che cambia tono e tinge la foschia.
-const SURFACE_GLOW_START_KM: float = 42.0
-const SURFACE_GLOW_FULL_KM: float = 32.0
-const SURFACE_GLOW_ALT_KM: float = 12.0
+## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM (appena sotto
+## l'habitat piu' basso), pieni a SURFACE_GLOW_FULL_KM. Il piano resta SURFACE_GLOW_DEPTH_M sotto
+## il pilota (irraggiungibile): a scala 3x un piano fisso a 12 km sarebbe 10 km sotto e la nebbia
+## lo cancellerebbe. Piu' una luce dal basso che cambia tono e tinge la foschia.
+const SURFACE_GLOW_START_KM: float = 46.0
+const SURFACE_GLOW_FULL_KM: float = 41.0
+const SURFACE_GLOW_DEPTH_M: float = 1500.0
 const SURFACE_GLOW_SIZE_M: float = 24000.0
 const SURFACE_GLOW_COLORS: Array[Color] = [Color(0.25, 1.0, 0.45), Color(1.0, 0.2, 0.85), Color(0.85, 1.0, 0.15)]
 const SURFACE_GLOW_LIGHT_ENERGY: float = 0.6
@@ -78,6 +79,11 @@ const CLOUD_SNAP_STEP_M: float = 131.0
 const CLOUD_MESH_SIZE_M: float = CLOUD_SNAP_STEP_M * (CLOUD_SUBDIVISIONS + 1)
 const FOG_DENSITY_SCALE: float = 0.3
 ## Fascia di quiete tra i due oceani di nuvole.
+## Pioggia acida: soglie condivise da particelle e avviso ACID RAIN.
+const ACID_RAIN_MIN_INTENSITY: float = 0.4
+const ACID_RAIN_MIN_KM: float = 44.0
+const ACID_RAIN_MAX_KM: float = 57.5
+const ACID_RAIN_CALM_MAX: float = 0.75
 const CALM_BAND_MIN_KM: float = 51.0
 const CALM_BAND_MAX_KM: float = 56.5
 ## Raccordo netto: da 1.0 km fuori a 0.5 km dentro i bordi della fascia.
@@ -193,8 +199,7 @@ func _process(delta: float) -> void:
 		layer.position.z = snap.z
 	_update_billows(delta, p)
 	if surface_glow.visible:
-		surface_glow.position.x = p.x
-		surface_glow.position.z = p.z
+		surface_glow.position = Vector3(p.x, p.y - SURFACE_GLOW_DEPTH_M, p.z)
 		_update_surface_glow(delta)
 	acid_rain.global_position = p + Vector3(0.0, 18.0, 0.0)
 	wind_streaks.global_position = p + Vector3(-40.0, 0.0, 0.0)
@@ -217,7 +222,7 @@ func update_for_altitude(alt_km: float, atmo: Dictionary, target_position: Vecto
 	environment.fog_light_color = fog_color.lerp(STORM_FOG_COLOR, STORM_FOG_TINT * haze)
 	# Nella fascia di quiete l'aria si apre: si vedono le creste sotto e la volta sopra.
 	environment.fog_density = fog_density * FOG_DENSITY_SCALE * lerpf(1.0, CALM_FOG_MULTIPLIER, calm) * lerpf(1.0, STORM_FOG_MULTIPLIER, haze)
-	# Sotto 42 km la luce della superficie tinge la foschia.
+	# Sotto SURFACE_GLOW_START_KM la luce della superficie tinge la foschia.
 	var glow := surface_glow_factor(alt_km)
 	environment.fog_light_color = environment.fog_light_color.lerp(surface_glow_color(_glow_time), SURFACE_GLOW_FOG_TINT * glow)
 	_apply_surface_glow(glow)
@@ -243,8 +248,7 @@ func update_for_altitude(alt_km: float, atmo: Dictionary, target_position: Vecto
 
 	# Pioggia acida: gocce di H2SO4 sotto 57.5 km, ma non nel cuore della fascia di quiete.
 	var acid := float(atmo.get("acid_intensity", 0.0))
-	var rain_on := acid > 0.4 and alt_km > 44.0 and alt_km < 57.5 and calm < 0.75
-	acid_rain.emitting = rain_on
+	acid_rain.emitting = acid_rain_active(acid, alt_km)
 	_rain_material.albedo_color.a = clampf(acid * 0.7, 0.0, 0.8)
 
 	# Scie di vento: super-rotazione forte in quota.
@@ -716,6 +720,15 @@ func _build_clouds() -> void:
 
 ## Fattore di quiete [0, 1]: 1 tra 51.5 e 56.0 km, raccordo smoothstep su 50.0-51.5 e
 ## 56.0-57.5 km, 0 fuori (e su NaN/INF).
+## Pioggia acida in corso: acido sopra ACID_RAIN_MIN_INTENSITY, tra ACID_RAIN_MIN_KM e
+## ACID_RAIN_MAX_KM, fuori dal cuore della fascia di quiete. Unica fonte per particelle e avviso HUD.
+static func acid_rain_active(acid_intensity: float, alt_km: float) -> bool:
+	if is_nan(acid_intensity) or is_nan(alt_km) or is_inf(alt_km):
+		return false
+	return acid_intensity > ACID_RAIN_MIN_INTENSITY and alt_km > ACID_RAIN_MIN_KM and alt_km < ACID_RAIN_MAX_KM \
+		and calm_band_factor(alt_km) < ACID_RAIN_CALM_MAX
+
+
 static func calm_band_factor(alt_km: float) -> float:
 	if is_nan(alt_km) or is_inf(alt_km):
 		return 0.0
@@ -904,7 +917,7 @@ func _build_surface_glow() -> void:
 	surface_glow.mesh = plane
 	surface_glow.material_override = _glow_material
 	surface_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	surface_glow.position.y = (SURFACE_GLOW_ALT_KM - AtmosphereModelScript.ALTITUDE_MIN_KM) * AtmosphereModelScript.WORLD_Y_PER_KM
+	surface_glow.position.y = -SURFACE_GLOW_DEPTH_M
 	surface_glow.visible = false
 	add_child(surface_glow)
 	# Luce dal basso: -Z della DirectionalLight3D punta verso l'alto.
