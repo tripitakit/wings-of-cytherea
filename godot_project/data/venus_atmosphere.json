@@ -463,7 +463,7 @@
       "alt_km": 56.5,
       "radius_m": 360.0,
       "height_km": 15.0,
-      "vertical_ms": 10.5,
+      "vertical_ms": 21.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
       "description": "Thermal column on the route to Highgale: free climb."
@@ -478,7 +478,7 @@
       "alt_km": 55.75,
       "radius_m": 320.0,
       "height_km": 16.5,
-      "vertical_ms": 9.0,
+      "vertical_ms": 18.0,
       "swirl_ms": 3.0,
       "lightning_rate": 0.0,
       "description": "Thermal column toward Midchannel Post."
@@ -508,7 +508,7 @@
       "alt_km": 57.25,
       "radius_m": 440.0,
       "height_km": 13.5,
-      "vertical_ms": 11.0,
+      "vertical_ms": 22.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
       "description": "Thermal column on the eastern high-altitude route."
@@ -523,7 +523,7 @@
       "alt_km": 57.75,
       "radius_m": 440.0,
       "height_km": 12.5,
-      "vertical_ms": 11.0,
+      "vertical_ms": 22.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
       "description": "Thermal column toward the north-western observatories."
@@ -568,7 +568,7 @@
       "alt_km": 57.0,
       "radius_m": 480.0,
       "height_km": 14.0,
-      "vertical_ms": 11.5,
+      "vertical_ms": 23.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
       "description": "Thermal column on the far eastern route."
@@ -583,7 +583,7 @@
       "alt_km": 57.5,
       "radius_m": 480.0,
       "height_km": 13.0,
-      "vertical_ms": 11.5,
+      "vertical_ms": 23.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
       "description": "Thermal column on the far western route."

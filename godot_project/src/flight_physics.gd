@@ -49,7 +49,7 @@ const THRUST_FACTOR_MIN: float = 0.08
 const THRUST_FACTOR_MAX: float = 1.15
 
 ## Pallone di sicurezza.
-const BALLOON_LIFT_GAIN: float = 0.6            # m/s^2 per km di scarto * densita'
+const BALLOON_LIFT_GAIN: float = 1.2            # m/s^2 per km di scarto * densita'
 const BALLOON_DENSITY_MIN: float = 0.3
 const BALLOON_DENSITY_MAX: float = 2.0
 const BALLOON_MAX_BUOYANCY: float = 26.6        # ~3 g

@@ -40,12 +40,12 @@ const OVERHEAT_WARNING_HEAT: float = 50.0
 const MAX_HEAT_RISE_PER_S: float = 5.0
 
 # --- Energia (~3x autonomia) --------------------------------------------------
-const IDLE_ENERGY_RATE: float = 0.02
-const THRUST_ENERGY_RATE: float = 0.24
-const COOLING_ENERGY_RATE: float = 0.14
+const IDLE_ENERGY_RATE: float = 0.02 / 3.0
+const THRUST_ENERGY_RATE: float = 0.24 / 3.0
+const COOLING_ENERGY_RATE: float = 0.14 / 3.0
 
 # --- Ossigeno (~3x autonomia: ~667 s) ------------------------------------------
-const OXYGEN_RATE: float = 0.15
+const OXYGEN_RATE: float = 0.15 / 3.0
 const OXYGEN_HEAT_MULTIPLIER: float = 1.25
 const OXYGEN_HEAT_THRESHOLD: float = 50.0
 

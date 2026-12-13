@@ -6,7 +6,7 @@ extends RefCounted
 ## Nessuna casualita': fulmini e pulsazioni usano accumulatori e fasi deterministiche,
 ## cosi' i test e le repliche numeriche sono riproducibili.
 
-const MAX_VERTICAL_FLOW_MS: float = 18.0
+const MAX_VERTICAL_FLOW_MS: float = 36.0
 const MAX_SWIRL_MS: float = 22.0
 const DEEP_LIGHTNING_MAX_ALT_KM: float = 53.0
 const FLASH_DECAY_RATE: float = 3.2
