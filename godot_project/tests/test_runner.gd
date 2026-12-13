@@ -6613,20 +6613,34 @@ func _test_drafts_scene() -> void:
 	_check(r_max > 0.75 * 540.0 and r_max <= 0.9 * 540.0, "spirale scalata sul raggio 540 m (%.1f)" % r_max)
 	_check(aabb.size.y >= float(cell_node.get_meta("height")) * 0.99, "spirale alta quanto la colonna")
 	_check(mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] != null, "termica: mesh a nastro indicizzata")
-	var up_mat := mi.material_override as StandardMaterial3D
-	_check(up_mat.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA, "nastro svanisce vicino alla camera")
-	_approx(up_mat.distance_fade_min_distance, 15.0, 0.0, "invisibile sotto 15 m")
-	_approx(up_mat.distance_fade_max_distance, 60.0, 0.0, "pieno da 60 m")
-	_check(up_mat.vertex_color_use_as_albedo, "trasparenza dai colori dei vertici")
-	_check(up_mat.albedo_color.a <= 0.501, "nastro semitrasparente (%.2f)" % up_mat.albedo_color.a)
+	var up_mat := mi.material_override as ShaderMaterial
+	_check(up_mat != null and up_mat.shader != null and up_mat.shader.resource_path == "res://shaders/draft_spiral.gdshader", "nastro con shader e nebbia propria")
+	if up_mat == null:
+		return
+	_approx(float(up_mat.get_shader_parameter("near_fade_min")), 15.0, 0.0, "invisibile sotto 15 m")
+	_approx(float(up_mat.get_shader_parameter("near_fade_max")), 60.0, 0.0, "pieno da 60 m")
+	var cu: Color = up_mat.get_shader_parameter("ribbon_color")
+	_check(cu.a > 0.0 and cu.a <= 0.601, "nastro semitrasparente (%.2f)" % cu.a)
+	# Nebbia propria piu' leggera di quella della scena: le correnti, larghe piu' di un km,
+	# si leggono da lontano come i vortici (a 50 km la nebbia della scena chiude in ~450 m).
+	var model := _model()
+	visuals.call("update_for_altitude", 50.5, model.sample(50.5), Vector3.ZERO)
+	var env := visuals.get("environment") as Environment
+	var fd := float(up_mat.get_shader_parameter("fog_density"))
+	_approx(fd, env.fog_density, 0.000001, "nebbia del nastro = nebbia della scena")
+	var reach := float(up_mat.get_shader_parameter("fog_reach"))
+	_approx(reach, V.SPIRAL_FOG_REACH, 0.0, "fog_reach del nastro")
+	_check(exp(-fd * reach * 1400.0) > 0.3, "a 1400 m resta visibile almeno il 30%% (%.2f)" % exp(-fd * reach * 1400.0))
+	_check(exp(-env.fog_density * 1400.0) < 0.1, "con la sola nebbia della scena sparirebbe")
 	var sink := visuals.find_child("WeatherCell_UndercloudsSink", true, false) as Node3D
 	_check(sink != null and sink.get_node("Spin").get_child(0).name == "Spiral", "discendente: spirale")
 	if sink != null:
-		var down_mat := (sink.get_node("Spin").get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
-		var cu := up_mat.albedo_color
-		var cd := down_mat.albedo_color
+		var down_mat := (sink.get_node("Spin").get_child(0) as MeshInstance3D).material_override as ShaderMaterial
+		_check(down_mat != null and down_mat.shader == up_mat.shader, "discendente: stesso shader")
+		var cd: Color = down_mat.get_shader_parameter("ribbon_color")
 		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
-		_check(cd.a <= 0.501, "discendente semitrasparente (%.2f)" % cd.a)
+		_check(cd.a <= 0.601, "discendente semitrasparente (%.2f)" % cd.a)
+		_approx(float(down_mat.get_shader_parameter("fog_density")), env.fog_density, 0.000001, "nebbia del discendente aggiornata")
 	# La rotazione per frame segue la velocita' della corrente (21 m/s in salita).
 	var before := spin.rotation.y
 	visuals.call("_update_weather_cells", 0.1)
