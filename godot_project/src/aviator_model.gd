@@ -185,11 +185,15 @@ const BOOT_CUFF_SECTIONS: Array = [
 	Vector4(SHIN_LENGTH - 0.32, 0.115, 0.12, 0.01), Vector4(SHIN_LENGTH - 0.05, 0.11, 0.11, -0.01), Vector4(SHIN_LENGTH + 0.04, 0.10, 0.10, -0.02),
 ]
 ## Piede dalla caviglia: tallone verso -Z, punta verso +Z, suola piatta a y = ANKLE_HEIGHT.
+## In volo (caviglia dritta) il tallone pieno sporge sul dorso e il collo del piede resta a filo
+## dello stinco sul ventre: nessuna gobba ventrale che si legga come un tallone rovesciato.
 const BOOT_SECTIONS: Array = [
-	Vector4(-0.12, 0.08, 0.05, ANKLE_HEIGHT - 0.05), Vector4(-0.04, 0.11, 0.13, ANKLE_HEIGHT - 0.13),
-	Vector4(0.15, 0.12, 0.11, ANKLE_HEIGHT - 0.11), Vector4(0.32, 0.12, 0.07, ANKLE_HEIGHT - 0.07),
-	Vector4(0.45, 0.075, 0.04, ANKLE_HEIGHT - 0.04),
+	Vector4(-0.15, 0.08, 0.06, ANKLE_HEIGHT - 0.06), Vector4(-0.06, 0.11, 0.11, ANKLE_HEIGHT - 0.11),
+	Vector4(0.06, 0.115, 0.11, ANKLE_HEIGHT - 0.11), Vector4(0.2, 0.12, 0.09, ANKLE_HEIGHT - 0.09),
+	Vector4(0.33, 0.115, 0.06, ANKLE_HEIGHT - 0.06), Vector4(0.45, 0.075, 0.035, ANKLE_HEIGHT - 0.035),
 ]
+## Caviglia spostata verso il dorso dello stinco (verso il tallone), come nel piede vero.
+const ANKLE_DORSAL_OFFSET: float = 0.01
 ## Casco aerodinamico: guscio a uovo allungato all'indietro, costruito per fette orizzontali.
 ## Vector4(altezza y, semi_larghezza x, semi_lunghezza z, spostamento verso il viso): la mesh e'
 ## ruotata di -90 gradi su X, quindi l'asse del loft va in alto (+Y) e il suo +Y verso il viso (-Z).
@@ -248,7 +252,7 @@ func _build_base_body(suit_mat: Material, glove_mat: Material, boot_mat: Materia
 		_add_mesh(knee, MeshLoftScript.loft(MeshLoftScript.smooth_sections(BOOT_CUFF_SECTIONS, LOFT_SMOOTH_STEPS), 16), boot_mat, Vector3.ZERO).name = "BootCuff"
 		var ankle := Node3D.new()
 		ankle.name = "Ankle" + suffix
-		ankle.position = Vector3(0.0, -0.03, SHIN_LENGTH)
+		ankle.position = Vector3(0.0, ANKLE_DORSAL_OFFSET, SHIN_LENGTH)
 		knee.add_child(ankle)
 		_add_mesh(ankle, MeshLoftScript.loft(MeshLoftScript.smooth_sections(BOOT_SECTIONS, LOFT_SMOOTH_STEPS), 16, BOOT_POWER), boot_mat, Vector3.ZERO).name = "Boot"
 		_leg_pivots.append(hip)
