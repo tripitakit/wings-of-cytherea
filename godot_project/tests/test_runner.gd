@@ -138,6 +138,7 @@ func _initialize() -> void:
 	_run("suit_relaxed_balance", _test_suit_relaxed_balance)
 	_run("audio_electric_engine_and_soft_alarm", _test_audio_engine_alarm)
 	_run("cockpit_dashboard_unit", _test_cockpit_dashboard_unit)
+	_run("cockpit_dashboard_redraw_throttled", _test_dashboard_redraw_throttled)
 	_run("dashboard_vsi_and_stall", _test_dashboard_vsi_and_stall)
 	_run("instrument_panel_unit", _test_instrument_panel_unit)
 	_run("suit_gauges_dashboard", _test_suit_gauges)
@@ -1483,7 +1484,7 @@ func _test_hud_layout() -> void:
 	if panel != null:
 		_check(panel.get_global_rect().position.x > bounds.size.x * 0.5, "pannello ancorato a destra")
 		_check(panel.anchor_top == 0.0 and panel.anchor_bottom == 1.0 and panel.anchor_left == 1.0, "pannello a tutta altezza")
-		var dash := panel.get_node_or_null("CockpitDashboard") as Control
+		var dash := panel.get_node_or_null("DashboardView/CockpitDashboard") as Control
 		_check(dash != null and panel.get_node_or_null("RadarMinimap") != null, "cruscotto e radar dentro il pannello")
 		_check(hud.get("cockpit_dashboard") == dash, "alias cockpit_dashboard sul cruscotto del pannello")
 	for gone in ["TelemetryPanel", "BarsPanel", "FlightInstruments"]:
@@ -3224,10 +3225,62 @@ func _test_cockpit_dashboard_unit() -> void:
 	dash.free()
 
 
+## Prestazioni: il cruscotto si ridisegna al massimo a 30 Hz e solo se cambia qualcosa di visibile;
+## ogni ridisegno chiede un solo aggiornamento della sua texture.
+func _test_dashboard_redraw_throttled() -> void:
+	var D := CockpitDashboardScript
+	_approx(D.REDRAW_INTERVAL_S, 1.0 / 30.0, 0.0001, "cruscotto a 30 Hz")
+	var panel: Control = InstrumentPanelScript.new()
+	root.add_child(panel)
+	var dash: Variant = panel.get("dashboard")
+	var view := panel.get_node("DashboardView") as SubViewport
+	var data := {"state": 1, "alt_km": 52.0, "pitch_deg": 3.0, "roll_deg": 0.0, "airspeed": 30.0, "thrust": 0.5, "atmo": {}}
+	dash.set("_next_redraw_us", 0)
+	var n0 := int(dash.get("redraws_requested"))
+	dash.call("update_from_telemetry", data)
+	_check(int(dash.get("redraws_requested")) == n0 + 1 and view.render_target_update_mode == SubViewport.UPDATE_ONCE,
+		"primo dato: ridisegno e un aggiornamento della texture")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var d2 := data.duplicate()
+	d2["pitch_deg"] = 8.0
+	dash.call("update_from_telemetry", d2)
+	_check(int(dash.get("redraws_requested")) == n0 + 1 and view.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"subito dopo: niente ridisegno")
+	_approx(float(dash.get("pitch_deg")), 8.0, 0.0001, "i valori si aggiornano comunque")
+	dash.set("_next_redraw_us", 0)
+	dash.call("update_from_telemetry", d2)
+	_check(int(dash.get("redraws_requested")) == n0 + 2, "dopo l'intervallo: ridisegno")
+	dash.set("_next_redraw_us", 0)
+	var d3 := d2.duplicate()
+	d3["pitch_deg"] = 8.01
+	dash.call("update_from_telemetry", d3)
+	_check(int(dash.get("redraws_requested")) == n0 + 2, "nessun cambiamento visibile: niente ridisegno")
+	for key: String in ["alt_km", "airspeed", "thrust", "roll_deg", "vertical_speed", "aoa_deg", "energy", "oxygen", "wing_integrity"]:
+		dash.set("_next_redraw_us", 0)
+		var dk := d3.duplicate()
+		dk[key] = float(d3.get(key, 0.0)) + 1.0
+		var before := int(dash.get("redraws_requested"))
+		dash.call("update_from_telemetry", dk)
+		_check(int(dash.get("redraws_requested")) == before + 1, "%s cambiato di 1: ridisegno" % key)
+		dash.call("update_from_telemetry", d3)
+	var da := d3.duplicate()
+	da["atmo"] = {"temp_c": 90.0}
+	dash.set("_next_redraw_us", 0)
+	var nb := int(dash.get("redraws_requested"))
+	dash.call("update_from_telemetry", da)
+	_check(int(dash.get("redraws_requested")) == nb + 1, "atmosfera cambiata: ridisegno")
+	# Allarme stallo: la scritta lampeggia, quindi la chiave segue la fase del lampeggio.
+	dash.set("is_stalled_aoa", true)
+	var k_on: PackedInt32Array = dash.call("visual_key", 0.1)
+	var k_off: PackedInt32Array = dash.call("visual_key", 0.35)
+	_check(k_on != k_off, "in stallo la fase del lampeggio cambia la chiave")
+	panel.free()
+
+
 func _test_instrument_panel_unit() -> void:
 	var P := InstrumentPanelScript
 	var panel: Control = P.new()
-	var dash := panel.get_node_or_null("CockpitDashboard") as Control
+	var dash := panel.get_node_or_null("DashboardView/CockpitDashboard") as Control
 	var radar := panel.get_node_or_null("RadarMinimap") as Control
 	_check(dash != null and radar != null, "cruscotto e radar creati con il pannello")
 	_check(panel.get("dashboard") == dash and panel.get("radar") == radar, "riferimenti dashboard e radar")
@@ -3235,6 +3288,22 @@ func _test_instrument_panel_unit() -> void:
 		and radar.mouse_filter == Control.MOUSE_FILTER_IGNORE, "pannello trasparente al mouse")
 	_check(radar.scale.is_equal_approx(Vector2(1.2, 1.2)), "radar ingrandito x1.2")
 	_check(dash.position == Vector2.ZERO and dash.size == CockpitDashboardScript.DASHBOARD_SIZE, "cruscotto in alto")
+	# Il cruscotto si disegna in una texture (SubViewport) aggiornata solo quando serve: nella scena
+	# resta un'unica immagine invece di ~125 draw call per frame.
+	var view := panel.get_node_or_null("DashboardView") as SubViewport
+	var img := panel.get_node_or_null("DashboardImage") as TextureRect
+	_check(view != null and img != null, "DashboardView e DashboardImage creati")
+	if view != null and img != null:
+		_check(view.transparent_bg and view.disable_3d and view.gui_disable_input, "viewport trasparente, solo 2D, senza input")
+		_check(img.texture == view.get_texture() and img.position == Vector2.ZERO and img.size == CockpitDashboardScript.DASHBOARD_SIZE
+			and img.mouse_filter == Control.MOUSE_FILTER_IGNORE, "immagine del cruscotto in alto, 248 x 492")
+		var cm := img.material as CanvasItemMaterial
+		_check(cm != null and cm.blend_mode == CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA, "alfa premoltiplicato: trasparenze come prima")
+		panel.call("fit_dashboard_view", 2.0)
+		_check(view.size == Vector2i(496, 984) and view.size_2d_override == Vector2i(248, 492) and view.size_2d_override_stretch,
+			"a scala 2 la texture e' 496 x 984 (testi nitidi): %s" % view.size)
+		panel.call("fit_dashboard_view", 1.0)
+		_check(view.size == Vector2i(248, 492), "a scala 1 la texture e' 248 x 492")
 	_check(P.radar_position(Vector2(248.0, 884.0)).is_equal_approx(Vector2(16.0, 652.0)), "radar in basso al centro (%s)" % P.radar_position(Vector2(248.0, 884.0)))
 	var side := RadarMinimapScript.RADAR_SIZE * P.RADAR_SCALE
 	for h: float in [884.0, 1064.0]:

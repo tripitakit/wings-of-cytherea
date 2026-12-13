@@ -72,6 +72,11 @@ const INFO_SEP: String = "  ·  "
 ## Lunetta aperta nella bocca inferiore dell'arco (rad oltre la scala): valore ed etichetta restano liberi.
 const BEZEL_MOUTH_MARGIN: float = 0.12
 const BALLOON_MIN_O2_PCT: float = 16.0
+## Prestazioni: ridisegno al massimo a 30 Hz e solo se cambia qualcosa di visibile (visual_key).
+const REDRAW_INTERVAL_S: float = 1.0 / 30.0
+
+## Emesso a ogni ridisegno chiesto: il pannello aggiorna una volta la texture del cruscotto.
+signal redraw_requested
 
 var last_data: Dictionary = {}
 var alt_km: float = 52.0
@@ -95,6 +100,9 @@ var suit_heat: float = 0.0
 var acid_wear: float = 0.0
 var wing_integrity: float = 100.0
 var engine_integrity: float = 100.0
+var redraws_requested: int = 0
+var _next_redraw_us: int = 0
+var _drawn_key: PackedInt32Array = PackedInt32Array()
 
 
 func _ready() -> void:
@@ -126,7 +134,37 @@ func update_from_telemetry(data: Dictionary) -> void:
 	acid_wear = clampf(_num(data.get("acid_wear", 0.0), 0.0), 0.0, 100.0)
 	wing_integrity = clampf(_num(data.get("wing_integrity", 100.0), 100.0), 0.0, 100.0)
 	engine_integrity = clampf(_num(data.get("engine_integrity", 100.0), 100.0), 0.0, 100.0)
+	_request_redraw()
+
+
+func _request_redraw() -> void:
+	var now := Time.get_ticks_usec()
+	if now < _next_redraw_us:
+		return
+	var key := visual_key(float(now) / 1e6)
+	if key == _drawn_key:
+		return
+	_drawn_key = key
+	_next_redraw_us = now + int(REDRAW_INTERVAL_S * 1e6)
+	redraws_requested += 1
 	queue_redraw()
+	redraw_requested.emit()
+
+
+## Tutto cio' che il disegno mostra, arrotondato sotto la precisione visibile (assetto a 0.1°,
+## il resto a 0.01) piu' la fase del lampeggio STALL: chiave uguale = stessa immagine.
+func visual_key(time_s: float) -> PackedInt32Array:
+	var tenths := [pitch_deg, roll_deg, aoa_deg]
+	var hundredths := [alt_km, vertical_speed, airspeed, thrust * 100.0, temp_c, wind_speed_ms, acid_intensity * 100.0,
+		pressure_bar * 100.0, energy, oxygen, balloon_stored_o2, suit_heat, acid_wear, wing_integrity, engine_integrity]
+	var key := PackedInt32Array()
+	for v: float in tenths:
+		key.append(roundi(v * 10.0))
+	for v: float in hundredths:
+		key.append(roundi(v * 100.0))
+	key.append(int(is_stalled_aoa) | int(is_flying) << 1 | int(balloon_active) << 2
+		| int(stall_alarm() and stall_text_visible(time_s)) << 3)
+	return key
 
 
 ## Posizione della quota sulla scala dell'altimetro: 0 = 40 km (basso), 1 = 70 km (alto).
