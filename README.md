@@ -15,7 +15,7 @@ Graphics, audio and animations are all procedural: the project uses no external 
 
 ## Features
 
-- **Atmosphere:** realistic profile (VIRA, surface to 70 km) with temperature, pressure, density, super-rotation wind and acid rain. Below 40 km the air grows hotter and denser: dives slow down and the suit overheats gradually (at least 20 s) long before the solid floor at 15 km.
+- **Atmosphere:** realistic profile (VIRA, surface to 70 km) with temperature, pressure, density, super-rotation wind and acid rain. Below 40 km the air grows hotter and denser: dives slow down and the suit overheats gradually (at least 20 s) long before the solid floor at 15 km. Below 42 km bioluminescent glows (green, fuchsia, acid yellow) rise from the surface and light the pilot and the haze from below.
 - **Flight:** physics with lift, drag, stall and limited thrust.
 - **Wings:** they fold in a dive and in a steep climb; collisions damage them up to total failure, and only habitats can repair them.
 - **Suit:** energy, oxygen, heat and acid wear.

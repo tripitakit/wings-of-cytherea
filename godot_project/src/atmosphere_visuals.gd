@@ -9,6 +9,7 @@ extends Node3D
 const AtmosphereModelScript := preload("res://src/atmosphere_model.gd")
 const CLOUD_SHADER := preload("res://shaders/venus_cloud_layer.gdshader")
 const STORM_FUNNEL_SHADER := preload("res://shaders/storm_funnel.gdshader")
+const SURFACE_GLOW_SHADER := preload("res://shaders/surface_glow.gdshader")
 const WeatherSystemScript := preload("res://src/weather_system.gd")
 
 ## Fulmini.
@@ -56,6 +57,18 @@ const STORM_FUNNEL_FOG_REACH: float = 0.35
 const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
 const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 
+## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM, pieni a
+## SURFACE_GLOW_FULL_KM. Piano a SURFACE_GLOW_ALT_KM (sotto il fondo di sicurezza, irraggiungibile)
+## piu' una luce dal basso che cambia tono e tinge la foschia.
+const SURFACE_GLOW_START_KM: float = 42.0
+const SURFACE_GLOW_FULL_KM: float = 32.0
+const SURFACE_GLOW_ALT_KM: float = 12.0
+const SURFACE_GLOW_SIZE_M: float = 8000.0
+const SURFACE_GLOW_COLORS: Array[Color] = [Color(0.25, 1.0, 0.45), Color(1.0, 0.2, 0.85), Color(0.85, 1.0, 0.15)]
+const SURFACE_GLOW_LIGHT_ENERGY: float = 0.6
+const SURFACE_GLOW_FOG_TINT: float = 0.2
+## Un giro completo dei tre toni della luce (s).
+const SURFACE_GLOW_CYCLE_S: float = 15.0
 const CLOUD_PLANE_SIZE: float = 5600.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
 ## lato della mesh e' 65 * 87.5 m: il passo dei vertici coincide con lo snap (niente
@@ -137,6 +150,10 @@ var _streak_material: StandardMaterial3D
 var _funnel_materials: Array[ShaderMaterial] = []
 ## Foschia di tempesta attorno al pilota (0..1), dall'ultimo update_for_altitude.
 var last_storm_haze: float = 0.0
+var surface_glow: MeshInstance3D
+var surface_glow_light: DirectionalLight3D
+var _glow_material: ShaderMaterial
+var _glow_time: float = 0.0
 var _built: bool = false
 
 
@@ -175,6 +192,10 @@ func _process(delta: float) -> void:
 		layer.position.x = snap.x
 		layer.position.z = snap.z
 	_update_billows(delta, p)
+	if surface_glow.visible:
+		surface_glow.position.x = p.x
+		surface_glow.position.z = p.z
+		_update_surface_glow(delta)
 	acid_rain.global_position = p + Vector3(0.0, 18.0, 0.0)
 	wind_streaks.global_position = p + Vector3(-40.0, 0.0, 0.0)
 
@@ -196,6 +217,10 @@ func update_for_altitude(alt_km: float, atmo: Dictionary, target_position: Vecto
 	environment.fog_light_color = fog_color.lerp(STORM_FOG_COLOR, STORM_FOG_TINT * haze)
 	# Nella fascia di quiete l'aria si apre: si vedono le creste sotto e la volta sopra.
 	environment.fog_density = fog_density * FOG_DENSITY_SCALE * lerpf(1.0, CALM_FOG_MULTIPLIER, calm) * lerpf(1.0, STORM_FOG_MULTIPLIER, haze)
+	# Sotto 42 km la luce della superficie tinge la foschia.
+	var glow := surface_glow_factor(alt_km)
+	environment.fog_light_color = environment.fog_light_color.lerp(surface_glow_color(_glow_time), SURFACE_GLOW_FOG_TINT * glow)
+	_apply_surface_glow(glow)
 	for m in _funnel_materials:
 		m.set_shader_parameter("fog_color", environment.fog_light_color)
 		m.set_shader_parameter("fog_density", environment.fog_density)
@@ -236,6 +261,7 @@ func _build() -> void:
 	_build_clouds()
 	_build_particles()
 	_build_lightning()
+	_build_surface_glow()
 
 
 # --- Fulmini ------------------------------------------------------------------------
@@ -844,3 +870,64 @@ func _build_particles() -> void:
 	wind_streaks.mesh = streak
 	wind_streaks.emitting = false
 	add_child(wind_streaks)
+
+
+# --- Bagliori dalla superficie ----------------------------------------------------
+
+## Rampa dei bagliori [0, 1]: 0 da SURFACE_GLOW_START_KM in su, 1 da SURFACE_GLOW_FULL_KM in giu',
+## smoothstep in mezzo; 0 su NaN/INF.
+static func surface_glow_factor(alt_km: float) -> float:
+	if is_nan(alt_km) or is_inf(alt_km):
+		return 0.0
+	return _smooth01((SURFACE_GLOW_START_KM - alt_km) / (SURFACE_GLOW_START_KM - SURFACE_GLOW_FULL_KM))
+
+
+## Tono corrente della luce dal basso: giro continuo tra i tre colori in SURFACE_GLOW_CYCLE_S.
+static func surface_glow_color(time_s: float) -> Color:
+	var t := 0.0 if (is_nan(time_s) or is_inf(time_s)) else time_s
+	var phase := fposmod(t / SURFACE_GLOW_CYCLE_S, 1.0) * 3.0
+	var i := int(phase) % 3
+	return SURFACE_GLOW_COLORS[i].lerp(SURFACE_GLOW_COLORS[(i + 1) % 3], _smooth01(phase - float(i)))
+
+
+func _build_surface_glow() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(SURFACE_GLOW_SIZE_M, SURFACE_GLOW_SIZE_M)
+	_glow_material = ShaderMaterial.new()
+	_glow_material.shader = SURFACE_GLOW_SHADER
+	_glow_material.set_shader_parameter("color_a", SURFACE_GLOW_COLORS[0])
+	_glow_material.set_shader_parameter("color_b", SURFACE_GLOW_COLORS[1])
+	_glow_material.set_shader_parameter("color_c", SURFACE_GLOW_COLORS[2])
+	_glow_material.set_shader_parameter("fade_radius", SURFACE_GLOW_SIZE_M * 0.5)
+	surface_glow = MeshInstance3D.new()
+	surface_glow.name = "SurfaceGlow"
+	surface_glow.mesh = plane
+	surface_glow.material_override = _glow_material
+	surface_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	surface_glow.position.y = (SURFACE_GLOW_ALT_KM - AtmosphereModelScript.ALTITUDE_MIN_KM) * AtmosphereModelScript.WORLD_Y_PER_KM
+	surface_glow.visible = false
+	add_child(surface_glow)
+	# Luce dal basso: -Z della DirectionalLight3D punta verso l'alto.
+	surface_glow_light = DirectionalLight3D.new()
+	surface_glow_light.name = "SurfaceGlowLight"
+	surface_glow_light.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	surface_glow_light.shadow_enabled = false
+	surface_glow_light.light_energy = 0.0
+	surface_glow_light.visible = false
+	add_child(surface_glow_light)
+
+
+func _apply_surface_glow(k: float) -> void:
+	var on := k > 0.0
+	surface_glow.visible = on
+	surface_glow_light.visible = on
+	_glow_material.set_shader_parameter("glow", k)
+	_glow_material.set_shader_parameter("fog_density", environment.fog_density)
+	surface_glow_light.light_energy = k * SURFACE_GLOW_LIGHT_ENERGY
+	surface_glow_light.light_color = surface_glow_color(_glow_time)
+
+
+func _update_surface_glow(delta: float) -> void:
+	if is_finite(delta) and delta > 0.0:
+		_glow_time += delta
+	surface_glow_light.light_color = surface_glow_color(_glow_time)

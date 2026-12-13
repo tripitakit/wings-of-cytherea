@@ -169,6 +169,7 @@ func _initialize() -> void:
 	_run("thunder_synthesis_near_vs_far", _test_thunder_synthesis)
 	_run("thunder_delay_by_distance", _test_thunder_delay)
 	_run("calm_band_factor", _test_calm_band_factor)
+	_run("surface_glow_factor", _test_surface_glow_factor)
 	_run("throttle_keys_and_boost", _test_throttle_keys)
 	_run("doubled_drafts", _test_doubled_drafts)
 	_run("flight_gauges_integrated", _test_flight_gauges_integrated)
@@ -256,6 +257,7 @@ func _process(_delta: float) -> bool:
 		_run("collided_feedback_wiring", _test_collided_wiring_scene)
 		_run("drafts_doubled_in_scene", _test_drafts_scene)
 		_run("storm_funnels_in_scene", _test_storm_funnels_scene)
+		_run("surface_glow_in_scene", _test_surface_glow_scene)
 		_run("throttle_in_scene", _test_throttle_scene)
 		_run("launch_outward_from_habitats_in_scene", _test_launch_outward_scene)
 		_run("first_person_camera_in_scene", _test_first_person_scene)
@@ -6580,6 +6582,82 @@ func _test_drafts_scene() -> void:
 	visuals.call("_update_weather_cells", 0.1)
 	var expected := wrapf(before + V.spiral_spin_rate(10.5, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
 	_approx(wrapf(spin.rotation.y, -PI, PI), expected, 0.0001, "termica nord ruota alla velocita' della corrente")
+
+
+## Bagliori dalla superficie: spenti sopra 42 km, pieni sotto 32 km, raccordo smoothstep.
+func _test_surface_glow_factor() -> void:
+	var V := AtmosphereVisualsScript
+	_approx(V.SURFACE_GLOW_START_KM, 42.0, 0.0, "bagliori da 42 km")
+	_approx(V.SURFACE_GLOW_FULL_KM, 32.0, 0.0, "pieni a 32 km")
+	_approx(V.surface_glow_factor(50.0), 0.0, 0.0, "50 km: spenti")
+	_approx(V.surface_glow_factor(42.0), 0.0, 0.0, "42 km: spenti")
+	_approx(V.surface_glow_factor(32.0), 1.0, 0.0, "32 km: pieni")
+	_approx(V.surface_glow_factor(20.0), 1.0, 0.0, "20 km: pieni")
+	_approx(V.surface_glow_factor(37.0), 0.5, 0.001, "37 km: meta'")
+	var prev := -1.0
+	var mono := true
+	for i in range(0, 101):
+		var f: float = V.surface_glow_factor(42.0 - 0.1 * i)
+		mono = mono and f >= prev
+		prev = f
+	_check(mono, "crescono scendendo")
+	_approx(V.surface_glow_factor(NAN), 0.0, 0.0, "NaN: spenti")
+	_approx(V.surface_glow_factor(INF), 0.0, 0.0, "INF: spenti")
+	var palette: Array = V.SURFACE_GLOW_COLORS
+	_check(palette.size() == 3, "tre colori")
+	if palette.size() == 3:
+		var g: Color = palette[0]
+		var f2: Color = palette[1]
+		var y: Color = palette[2]
+		_check(g.g > g.r and g.g > g.b, "verde")
+		_check(f2.r > f2.g and f2.b > f2.g, "fucsia")
+		_check(y.r > y.b and y.g > y.b and y.g >= y.r * 0.8, "giallo acido")
+
+
+## Sotto 42 km: piano luminoso sotto il fondo che segue il pilota, luce dal basso e foschia tinta.
+## Sopra: tutto spento e nascosto (costo zero).
+func _test_surface_glow_scene() -> void:
+	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
+	if visuals == null:
+		_check(false, "AtmosphereVisuals presente")
+		return
+	var V := AtmosphereVisualsScript
+	var model := _model()
+	var glow := visuals.get_node_or_null("SurfaceGlow") as MeshInstance3D
+	var light := visuals.get_node_or_null("SurfaceGlowLight") as DirectionalLight3D
+	_check(glow != null and light != null, "SurfaceGlow e SurfaceGlowLight presenti")
+	if glow == null or light == null:
+		return
+	var mat := glow.material_override as ShaderMaterial
+	_check(mat != null and mat.shader != null and mat.shader.resource_path == "res://shaders/surface_glow.gdshader", "shader surface_glow")
+	_check(glow.position.y < model.altitude_km_to_world_y(PlayerControllerScript.SAFETY_FLOOR_ALT_KM) - 50.0,
+		"piano sotto il fondo di sicurezza (y %.0f)" % glow.position.y)
+	_check(light.global_transform.basis.z.y < -0.99 and not light.shadow_enabled, "luce dal basso verso l'alto, senza ombre")
+	var env := visuals.get("environment") as Environment
+	visuals.call("update_for_altitude", 50.0, model.sample(50.0), Vector3.ZERO)
+	_check(not glow.visible and not light.visible, "a 50 km: bagliori e luce nascosti")
+	var a35 := model.sample(35.0)
+	visuals.call("update_for_altitude", 35.0, a35, Vector3.ZERO)
+	var k: float = V.surface_glow_factor(35.0)
+	_check(glow.visible and light.visible, "a 35 km: bagliori e luce visibili")
+	_approx(float(mat.get_shader_parameter("glow")), k, 0.0001, "intensita' dello shader = rampa")
+	_approx(light.light_energy, k * V.SURFACE_GLOW_LIGHT_ENERGY, 0.0001, "energia della luce = rampa")
+	var base_fog: Color = a35["fog_color"]
+	_check(not env.fog_light_color.is_equal_approx(base_fog), "foschia tinta dai bagliori")
+	_check(env.fog_light_color.r <= maxf(base_fog.r, 1.0) and float(mat.get_shader_parameter("fog_density")) > 0.0, "nebbia propria dello shader")
+	# Il piano segue il pilota in XZ (resta alla sua quota).
+	var target: Variant = visuals.get("follow_target")
+	if target is Node3D:
+		visuals.call("_process", 0.016)
+		var p := (target as Node3D).global_position
+		_check(absf(glow.position.x - p.x) < 1.0 and absf(glow.position.z - p.z) < 1.0, "il piano segue il pilota in XZ")
+	# Il colore della luce ruota tra i tre toni.
+	var c0 := light.light_color
+	for i in range(240):
+		visuals.call("_update_surface_glow", 0.05)
+	_check(not light.light_color.is_equal_approx(c0), "il colore della luce cambia nel tempo")
+	visuals.call("update_for_altitude", 52.0, model.sample(52.0), Vector3.ZERO)
+	_check(not glow.visible and not light.visible, "risalendo: di nuovo spenti")
 
 
 func _test_storm_funnels_scene() -> void:
