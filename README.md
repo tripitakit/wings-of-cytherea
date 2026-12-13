@@ -15,7 +15,7 @@ Graphics, audio and animations are all procedural: the project uses no external 
 
 ## Features
 
-- **Atmosphere:** realistic profile (VIRA, surface to 70 km) with temperature, pressure, density, super-rotation wind and acid rain. Below 40 km the air grows hotter and denser: dives slow down and the suit overheats gradually (at least 20 s) long before the solid floor at 15 km. Just below the lowest habitat (46 km) bioluminescent glows in fuchsia and orange start to rise from the surface, crossed by branching horizontal discharges that flash the haze; by 41 km they light the pilot and the haze from below.
+- **Atmosphere:** realistic profile (VIRA, surface to 70 km) with temperature, pressure, density, super-rotation wind and acid rain. Below 40 km the air grows hotter and denser: dives slow down and the suit overheats gradually (at least 20 s) long before the solid floor at 15 km. Just below the lowest habitat (46 km) fuchsia and orange glows from the hot depths start to rise from the surface, crossed by branching horizontal discharges that flash the haze; by 41 km they light the pilot and the haze from below.
 - **Flight:** physics with lift, drag, stall and limited thrust.
 - **Wings:** they fold in a dive and in a steep climb; collisions damage them up to total failure, and only habitats can repair them.
 - **Scale:** the world is compressed 3x in height, so a climb from the lower habitats to the highest takes minutes, not seconds. Oxygen lasts about half an hour and energy about 20 minutes at full thrust.
@@ -31,7 +31,7 @@ Graphics, audio and animations are all procedural: the project uses no external 
 
 ![Diving below 42 km: glows and deep discharges](docs/screenshots/deep_glow_discharges.png)
 
-*Diving at 42.4 km: bioluminescent glows and a deep discharge below, suit overheating (alpha build screenshot).*
+*Diving at 42.4 km: glows from the hot depths and a deep discharge below, suit overheating (alpha build screenshot).*
 
 ## Download
 
