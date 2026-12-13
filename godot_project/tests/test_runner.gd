@@ -435,9 +435,10 @@ func _test_deep_dive_dies_before_floor() -> void:
 func _test_world_y_conversion() -> void:
 	var m := _model()
 	_approx(m.altitude_km_to_world_y(40.0), 0.0, 0.0001, "40 km -> y=0")
-	_approx(m.altitude_km_to_world_y(70.0), 1200.0, 0.0001, "70 km -> y=1200")
-	_approx(m.world_y_to_altitude_km(480.0), 52.0, 0.0001, "y=480 -> 52 km")
-	_approx(m.world_y_to_altitude_km(-20.0), 39.5, 0.0001, "y=-20 -> 39.5 km (pavimento)")
+	_approx(AtmosphereModelScript.WORLD_Y_PER_KM, 1000.0 / 3.0, 0.0001, "scala verticale 3x: 333 m di mondo per km")
+	_approx(m.altitude_km_to_world_y(70.0), 10000.0, 0.001, "70 km -> y=10000")
+	_approx(m.world_y_to_altitude_km(4000.0), 52.0, 0.0001, "y=4000 -> 52 km")
+	_approx(m.world_y_to_altitude_km(-500.0), 38.5, 0.0001, "y=-500 -> 38.5 km")
 	for alt in [41.3, 52.0, 63.7]:
 		_approx(m.world_y_to_altitude_km(m.altitude_km_to_world_y(alt)), alt, 0.0001, "round trip %.1f" % alt)
 
@@ -465,11 +466,11 @@ func _test_json_habitats() -> void:
 	var by_id := {}
 	for h in m.habitats:
 		by_id[str(h["id"])] = h
-	# I 4 habitat storici restano invariati.
+	# I 4 habitat storici: stessa quota e stile, posizione orizzontale x3 (mondo allargato).
 	for ref in [["windward_rest", 52.0, Vector2(0.0, 0.0), "frontier_aerostat"],
-			["lowgale", 46.0, Vector2(320.0, -240.0), "bio_harvester"],
-			["midchannel_post", 56.0, Vector2(-360.0, -280.0), "charter_relay"],
-			["highgale", 61.5, Vector2(120.0, -620.0), "charter_aerostat"]]:
+			["lowgale", 46.0, Vector2(960.0, -720.0), "bio_harvester"],
+			["midchannel_post", 56.0, Vector2(-1080.0, -840.0), "charter_relay"],
+			["highgale", 61.5, Vector2(360.0, -1860.0), "charter_aerostat"]]:
 		var h: Dictionary = by_id.get(ref[0], {})
 		_check(not h.is_empty() and is_equal_approx(float(h["alt_km"]), ref[1]) and (h["pos_xz"] as Vector2).is_equal_approx(ref[2])
 			and str(h["style"]) == ref[3], "habitat storico %s invariato" % ref[0])
@@ -622,12 +623,12 @@ func _test_suit_hypoxia() -> void:
 	suit.step(1.0, atmo, 1.0, false, false)
 	_check(suit.energy < 100.0, "l'energia cala con il motore acceso")
 	_check(suit.oxygen < 100.0, "l'ossigeno cala in volo")
-	_approx(100.0 - suit.oxygen, SuitSystemsScript.OXYGEN_RATE, 0.0001, "consumo base 0.15 %/s")
+	_approx(100.0 - suit.oxygen, SuitSystemsScript.OXYGEN_RATE, 0.0001, "consumo base 0.05 %/s")
 	var hot := SuitSystemsScript.new()
 	hot.suit_heat = 80.0
 	hot.step(0.1, m.sample(52.0), 0.0, false, false)
 	_approx((100.0 - hot.oxygen) / 0.1, SuitSystemsScript.OXYGEN_RATE * SuitSystemsScript.OXYGEN_HEAT_MULTIPLIER, 0.0001, "consumo O2 +25% con suit_heat > 50")
-	suit.oxygen = 0.1
+	suit.oxygen = SuitSystemsScript.OXYGEN_RATE * 0.5
 	suit.step(1.0, atmo, 0.0, false, false)
 	_check(suit.status == SuitSystemsScript.Status.HYPOXIA, "oxygen = 0 -> HYPOXIA")
 	_check(suit.oxygen == 0.0, "ossigeno non negativo")
@@ -945,14 +946,15 @@ func _test_physics_habitats_reachable() -> void:
 		var top_alt := 0.0
 		for h in m.habitats:
 			top_alt = maxf(top_alt, float(h["alt_km"]))
-		while t < 180.0 and m.world_y_to_altitude_km(y) < top_alt:
+		while t < 900.0 and m.world_y_to_altitude_km(y) < top_alt:
 			v = fp.compute_step(v, basis, m.sample(m.world_y_to_altitude_km(y)), 1.0, false, dt)["velocity"]
 			y += v.y * dt
 			t += dt
 			max_vy = maxf(max_vy, v.y)
 			vy_top = v.y
-		_check(top_alt >= 62.8 and m.world_y_to_altitude_km(y) >= top_alt and t < 60.0, "habitat a %.1f km raggiungibile a %.0f gradi in < 60 s (t=%.1f s)" % [top_alt, pitch, t])
-		_check(max_vy < 12.0, "rateo di salita mai da razzo (max %.2f)" % max_vy)
+		_check(top_alt >= 62.8 and m.world_y_to_altitude_km(y) >= top_alt and t < 420.0, "habitat a %.1f km raggiungibile a %.0f gradi in < 7 min (t=%.1f s)" % [top_alt, pitch, t])
+		# Salita lunga (scala 3x): piu' tempo per accelerare, resta sotto 14 m/s di mondo.
+		_check(max_vy < 14.0, "rateo di salita mai da razzo (max %.2f)" % max_vy)
 		_check(vy_top < max_vy - 0.5, "il rateo cala salendo verso l'habitat piu' alto (%.2f vs max %.2f)" % [vy_top, max_vy])
 
 
@@ -1227,7 +1229,8 @@ func _test_ecosystem_drift() -> void:
 		for i in range(0, 1200, 3):
 			min_vx = minf(min_vx, EcosystemModelScript.compute_velocity(o, float(i) * 0.5).x)
 		_check(min_vx > 0.0, "%s: sempre sottovento +X (vx min %.2f)" % [o["id"], min_vx])
-		_check(vel_err < 0.01, "%s: velocita' = derivata della posizione (err %.4f)" % [o["id"], vel_err])
+		# Tolleranza: le posizioni (Vector3 a 32 bit) arrivano a ~10 km, la differenza finita su 0.1 s amplifica l'arrotondamento.
+		_check(vel_err < 0.03, "%s: velocita' = derivata della posizione (err %.4f)" % [o["id"], vel_err])
 		_check(EcosystemModelScript.compute_position(o, 30.0).distance_to(EcosystemModelScript.compute_position(o, 0.0)) > 1.0, "%s: l'organismo si muove" % o["id"])
 		for bad in [NAN, INF, -INF]:
 			_check(EcosystemModelScript.compute_position(o, bad).is_finite() and EcosystemModelScript.compute_velocity(o, bad).is_finite(), "%s: t non finito gestito" % o["id"])
@@ -1257,7 +1260,7 @@ func _test_ecosystem_wind_drift() -> void:
 	var E := EcosystemModelScript
 	_check(E.WIND_DRIFT_SCALE == FlightPhysicsScript.WIND_DRIFT_SCALE, "stessa scala del vento di FlightPhysics")
 	_check(E.WIND_COUPLING_FLOATER == 0.9 and E.WIND_COUPLING_HARVESTER == 0.65, "accoppiamenti 0.90 / 0.65")
-	_check(E.CORRIDOR_X_MAX - E.CORRIDOR_X_MIN == E.CORRIDOR_SPAN_M and E.CORRIDOR_SPAN_M == 6400.0 and E.CORRIDOR_X_MIN == -3200.0 and E.CORRIDOR_X_MAX == 3200.0, "corridoio -3200..3200 m")
+	_check(E.CORRIDOR_X_MAX - E.CORRIDOR_X_MIN == E.CORRIDOR_SPAN_M and E.CORRIDOR_SPAN_M == 19200.0 and E.CORRIDOR_X_MIN == -9600.0 and E.CORRIDOR_X_MAX == 9600.0, "corridoio -9600..9600 m")
 	# Campionamento del vento dagli strati.
 	var layers := [{"alt_km": 55.0, "wind_speed_ms": 75.0}, {"alt_km": 50.0, "wind_speed_ms": 65.0}, {"alt_km": 60.0, "wind_speed_ms": 90.0}]
 	_approx(E.sample_wind_speed_ms(layers, 52.5), 70.0, 0.0001, "vento interpolato a 52.5 km")
@@ -1271,9 +1274,9 @@ func _test_ecosystem_wind_drift() -> void:
 	_check(E.wind_drift_vx(E.KIND_WILD_FLOATER, NAN) > 0.0 and E.wind_drift_vx(E.KIND_HARVESTER, -10.0) == 0.0, "vento non finito o negativo gestito")
 	# Ricircolo.
 	_approx(E.corridor_wrap_shift(0.0), 0.0, 0.0, "nessuno shift dentro il corridoio")
-	_approx(E.corridor_wrap_shift(3199.0), 0.0, 0.0, "ancora dentro a 3199 m")
-	_approx(E.corridor_wrap_shift(3201.0), 6400.0, 0.0, "oltre il bordo sottovento: rientra")
-	_approx(E.corridor_wrap_shift(-3250.0), -6400.0, 0.0, "oltre il bordo sopravento")
+	_approx(E.corridor_wrap_shift(9599.0), 0.0, 0.0, "ancora dentro a 9599 m")
+	_approx(E.corridor_wrap_shift(9601.0), 19200.0, 0.0, "oltre il bordo sottovento: rientra")
+	_approx(E.corridor_wrap_shift(-9650.0), -19200.0, 0.0, "oltre il bordo sopravento")
 	_approx(E.corridor_wrap_shift(NAN), 0.0, 0.0, "x NaN gestito")
 	# Dati reali: vento per quota e tipo.
 	var eco := _ecosystem()
@@ -1477,13 +1480,13 @@ func _test_visor_state() -> void:
 
 func _test_flight_instruments_unit() -> void:
 	var I := FlightInstrumentsScript
-	_approx(I.normalized_vario(75.0), 0.5, 0.0001, "variometro: planata tipica (75 m/s di quota, 3 m/s di mondo) a meta' scala")
+	_approx(I.normalized_vario(PlayerControllerScript.vertical_speed_ms(3.0)), 0.5, 0.0001, "variometro: planata tipica (3 m/s di mondo) a meta' scala")
 	_approx(I.normalized_vario(-1000.0), -1.0, 0.0001, "variometro limitato in discesa")
 	_approx(I.normalized_vario(1000.0), 1.0, 0.0001, "variometro limitato in salita")
 	# Variometro in m/s di quota reale: coerente con l'altimetro (scala verticale compressa).
 	var PC := PlayerControllerScript
-	_approx(PC.vertical_speed_ms(1.0), 25.0, 0.0001, "1 m/s di mondo = 25 m/s di quota")
-	_approx(PC.vertical_speed_ms(-2.0), -50.0, 0.0001, "discesa convertita")
+	_approx(PC.vertical_speed_ms(1.0), 3.0, 0.0001, "1 m/s di mondo = 3 m/s di quota")
+	_approx(PC.vertical_speed_ms(-2.0), -6.0, 0.0001, "discesa convertita")
 	var atmo_v := AtmosphereModelScript.new()
 	var dkm := atmo_v.world_y_to_altitude_km(500.0 + 3.0) - atmo_v.world_y_to_altitude_km(500.0)
 	_approx(PC.vertical_speed_ms(3.0), dkm * 1000.0, 0.0001, "vario uguale alla variazione dell'altimetro in 1 s")
@@ -1949,9 +1952,9 @@ func _test_radar_projection() -> void:
 	_check(not bool(ahead["clamped"]), "entro portata non clampato")
 	var right := RadarMinimapScript.project_to_radar(Vector2.ZERO, 0.0, Vector2(300.0, 0.0))
 	_check((right["offset"] as Vector2).x > 0.0 and absf((right["offset"] as Vector2).y) < 0.001, "a destra -> +x")
-	var far := RadarMinimapScript.project_to_radar(Vector2.ZERO, 0.0, Vector2(0.0, 2000.0))
+	var far := RadarMinimapScript.project_to_radar(Vector2.ZERO, 0.0, Vector2(0.0, RadarMinimapScript.RADAR_RANGE_M + 600.0))
 	_check(bool(far["clamped"]) and absf((far["offset"] as Vector2).length() - r) < 0.001, "oltre portata clampato sul bordo")
-	_approx(float(far["distance_m"]), 2000.0, 0.001, "distanza reale")
+	_approx(float(far["distance_m"]), RadarMinimapScript.RADAR_RANGE_M + 600.0, 0.001, "distanza reale")
 	# Heading 90 (Est): un bersaglio a Est e' davanti.
 	var east := RadarMinimapScript.project_to_radar(Vector2(100.0, 50.0), 90.0, Vector2(500.0, 50.0))
 	_check((east["offset"] as Vector2).y < 0.0 and absf((east["offset"] as Vector2).x) < 0.001, "heading-up a 90 gradi")
@@ -1971,9 +1974,9 @@ func _test_radar_projection() -> void:
 	_check(R.label_origin(Vector2(30.0, 0.0), 60.0).x + 60.0 <= 30.0 - 6.0, "etichetta a sinistra dell'habitat se e' a destra del centro")
 	_check(R.label_origin(Vector2(-30.0, 0.0), 60.0).x >= -30.0 + 6.0, "etichetta a destra dell'habitat se e' a sinistra del centro")
 	var cells: Array = [
-		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -1500.0), "radius_m": 180.0},
-		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -2000.0), "radius_m": 180.0},
-		{"kind": "updraft", "pos_xz": Vector2(0.0, -1500.0), "radius_m": 180.0},
+		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -4500.0), "radius_m": 540.0},
+		{"kind": "storm_vortex", "pos_xz": Vector2(0.0, -6000.0), "radius_m": 540.0},
+		{"kind": "updraft", "pos_xz": Vector2(0.0, -4500.0), "radius_m": 540.0},
 	]
 	var rc := R.new()
 	rc.update_radar(Vector3.ZERO, 0.0, [], cells)
@@ -1986,9 +1989,9 @@ func _test_radar_projection() -> void:
 			R.CELL_COLORS["updraft"], R.CELL_COLORS["downdraft"], R.BOLT_COLOR]:
 		_check(not R.is_red(col), "solo le tempeste sono rosse (%s)" % col)
 	var near := Node3D.new()
-	near.position = Vector3(300.0, 0.0, 0.0)
+	near.position = Vector3(900.0, 0.0, 0.0)
 	var far_hab := Node3D.new()
-	far_hab.position = Vector3(0.0, 0.0, 3000.0)
+	far_hab.position = Vector3(0.0, 0.0, 9000.0)
 	var rr := R.new()
 	rr.update_radar(Vector3.ZERO, 0.0, [near, far_hab])
 	_check(bool(rr.last_blips[0]["label"]) and not bool(rr.last_blips[1]["label"]), "blip in portata etichettato, clampato no")
@@ -3105,7 +3108,7 @@ func _test_hud_phase1_layout() -> void:
 	player.set("velocity", saved_vel)
 	var dash: Variant = hud.get("cockpit_dashboard")
 	var tele: Dictionary = player.get("last_telemetry")
-	_approx(float(tele["vertical_speed"]), 50.0, 0.0001, "telemetria: vario in m/s di quota reale")
+	_approx(float(tele["vertical_speed"]), 6.0, 0.0001, "telemetria: vario in m/s di quota reale (2 m/s di mondo x 3)")
 	hud.call("on_telemetry", tele)
 	_approx(float(dash.vertical_speed), float(tele["vertical_speed"]), 0.0001, "variometro dalla telemetria")
 	_approx(float(dash.alt_km), float(tele["alt_km"]), 0.0001, "altimetro dalla telemetria")
@@ -3176,8 +3179,8 @@ func _test_target_cycling() -> void:
 	var H := HudControllerScript
 	_check(H.altitude_delta_text(1.34, 5000.0) == "+1.3 km", "lontano: dislivello in km (%s)" % H.altitude_delta_text(1.34, 5000.0))
 	_check(H.altitude_delta_text(-0.34, 1000.0) == "-0.3 km", "a 1000 m ancora in km")
-	_check(H.altitude_delta_text(0.25, 800.0) == "+10 m", "entro 1000 m: dislivello in metri del mondo 3D, 40 m/km (%s)" % H.altitude_delta_text(0.25, 800.0))
-	_check(H.altitude_delta_text(-0.0421, 120.0) == "-2 m", "entro 1000 m: metri negativi")
+	_check(H.altitude_delta_text(0.25, 800.0) == "+83 m", "entro 1000 m: dislivello in metri del mondo 3D, 333 m/km (%s)" % H.altitude_delta_text(0.25, 800.0))
+	_check(H.altitude_delta_text(-0.0421, 120.0) == "-14 m", "entro 1000 m: metri negativi")
 	_check(H.altitude_delta_text(0.0, 50.0) == "+0 m", "stessa quota: +0 m")
 	_check(HudControllerScript.clock_direction(0.0, Vector3.ZERO, Vector3(10, 0, 0)) == 3, "bersaglio a destra: ore 3")
 	_check(HudControllerScript.clock_direction(90.0, Vector3.ZERO, Vector3(10, 0, 0)) == 12, "muso a Est: bersaglio a Est davanti")
@@ -3238,10 +3241,11 @@ func _test_pause_menu_scene() -> void:
 
 func _test_suit_relaxed_balance() -> void:
 	var S := SuitSystemsScript
-	_approx(S.IDLE_ENERGY_RATE, 0.02, 0.0, "IDLE_ENERGY_RATE 0.02")
-	_approx(S.THRUST_ENERGY_RATE, 0.24, 0.0, "THRUST_ENERGY_RATE 0.24")
-	_approx(S.OXYGEN_RATE, 0.15, 0.0, "OXYGEN_RATE 0.15")
-	_check(100.0 / S.OXYGEN_RATE > 600.0, "autonomia O2 > 10 min (%.0f s)" % (100.0 / S.OXYGEN_RATE))
+	# Risorse 3 volte piu' durature per la scala verticale 3x (salite e discese piu' lunghe).
+	_approx(S.IDLE_ENERGY_RATE, 0.02 / 3.0, 0.000001, "IDLE_ENERGY_RATE 0.02 / 3")
+	_approx(S.THRUST_ENERGY_RATE, 0.24 / 3.0, 0.000001, "THRUST_ENERGY_RATE 0.24 / 3")
+	_approx(S.OXYGEN_RATE, 0.15 / 3.0, 0.000001, "OXYGEN_RATE 0.15 / 3")
+	_check(100.0 / S.OXYGEN_RATE > 1800.0, "autonomia O2 > 30 min (%.0f s)" % (100.0 / S.OXYGEN_RATE))
 	var m := _model()
 	# Spinta piena a 55 km (nessun carico termico): autonomia di energia > 350 s.
 	var suit := S.new()
@@ -3627,7 +3631,7 @@ func _test_expanded_world_data() -> void:
 	_check(flocks == 7 and herds == 10, "7 branchi e 10 mandrie (%d, %d)" % [flocks, herds])
 	for o in eco.organisms:
 		var z := float((o["base_center"] as Vector3).z + (o["member_offset"] as Vector3).z)
-		_check(absf(z) <= 2600.0, "%s: Z entro il settore +-2500 m (%.0f)" % [o["id"], z])
+		_check(absf(z) <= 7800.0, "%s: Z entro il settore +-7500 m (%.0f)" % [o["id"], z])
 		var x := float((o["base_center"] as Vector3).x + (o["member_offset"] as Vector3).x)
 		_check(x >= EcosystemModelScript.CORRIDOR_X_MIN and x < EcosystemModelScript.CORRIDOR_X_MAX, "%s nel corridoio" % o["id"])
 	# Strati di vento di riserva: senza "layers" il vento segue comunque la quota.
@@ -4116,7 +4120,7 @@ func _test_aviator_minor_fixes() -> void:
 	var t0 := Time.get_ticks_usec()
 	var st_cold: Dictionary = T.state_at(cold, classes, 250000.0)
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
-	_check((st_cold["pos"] as Vector3).is_finite() and int(st_cold["leg"]) > 1000, "a freddo dopo %d tappe: posizione finita" % int(st_cold["leg"]))
+	_check((st_cold["pos"] as Vector3).is_finite() and int(st_cold["leg"]) > 400, "a freddo dopo %d tappe: posizione finita" % int(st_cold["leg"]))
 	_check(ms < 2500.0, "a freddo: tempo lineare (%.0f ms)" % ms)
 	var warm: Dictionary = T.make_population(classes, 1, 0, 0)[0]
 	var tt := 0.0
@@ -6218,7 +6222,7 @@ func _test_cloud_decks_scene() -> void:
 	_check(layers.size() == 4, "4 strati nuvolosi")
 	for layer: MeshInstance3D in layers:
 		var plane := layer.mesh as PlaneMesh
-		_check(plane != null and plane.subdivide_width == 64 and plane.subdivide_depth == 64, "%s suddiviso 64x64" % layer.name)
+		_check(plane != null and plane.subdivide_width == 128 and plane.subdivide_depth == 128, "%s suddiviso 128x128" % layer.name)
 		var verts: PackedVector3Array = plane.get_mesh_arrays()[Mesh.ARRAY_VERTEX]
 		var xs := {}
 		for v in verts:
@@ -6232,7 +6236,7 @@ func _test_cloud_decks_scene() -> void:
 		_check(fposmod(layer.position.x, V.CLOUD_SNAP_STEP_M) < 0.001 or fposmod(layer.position.x, V.CLOUD_SNAP_STEP_M) > V.CLOUD_SNAP_STEP_M - 0.001, "strato agganciato al passo di 87.5 m")
 	var billows: Array = visuals.get("cloud_billows")
 	_check(V.BILLOW_SPAN_M == 1800.0, "cumuli in un raggio di 1800 m")
-	_check(V.CLOUD_PLANE_SIZE == 5600.0 and V.CLOUD_SNAP_STEP_M == 87.5, "piano nuvole 5600 m, passo 87.5 m")
+	_check(V.CLOUD_PLANE_SIZE == 16800.0 and V.CLOUD_SNAP_STEP_M == 131.0, "piano nuvole 16800 m, passo 131 m")
 	_check(billows.size() == 36, "36 cumuli 3D (%d)" % billows.size())
 	var root_b := visuals.get_node_or_null("CloudBillows")
 	_check(root_b != null and root_b.get_child_count() == 36, "contenitore CloudBillows")
@@ -6355,10 +6359,11 @@ func _test_throttle_keys() -> void:
 
 
 func _test_doubled_drafts() -> void:
-	var want := {"thermal_north": 180.0, "thermal_west": 160.0, "underclouds_sink": 200.0,
-		"thermal_east": 220.0, "thermal_north_west": 220.0, "eastern_abyss": 220.0,
-		"kraken_maelstrom": 150.0, "squall_cyclone": 130.0, "southern_vortex": 160.0,
-		"thermal_far_east": 240.0, "thermal_far_west": 240.0, "south_east_maelstrom": 180.0, "south_west_abyss": 220.0}
+	# Raggi x3 rispetto alle celle raddoppiate (mondo orizzontale x3).
+	var want := {"thermal_north": 540.0, "thermal_west": 480.0, "underclouds_sink": 600.0,
+		"thermal_east": 660.0, "thermal_north_west": 660.0, "eastern_abyss": 660.0,
+		"kraken_maelstrom": 450.0, "squall_cyclone": 390.0, "southern_vortex": 480.0,
+		"thermal_far_east": 720.0, "thermal_far_west": 720.0, "south_east_maelstrom": 540.0, "south_west_abyss": 660.0}
 	var from_json := _weather()
 	var fallback := WeatherSystemScript.new()
 	for w: WeatherSystemScript in [from_json, fallback]:
@@ -6368,9 +6373,9 @@ func _test_doubled_drafts() -> void:
 	# Il flusso verticale copre il nuovo raggio: a 1.5x il vecchio raggio dall'asse c'e' ancora corrente.
 	var up := _cell(from_json, "thermal_north")
 	var center := WeatherSystemScript.cell_world_center(up)
-	var probe := center + Vector3(135.0, 0.0, 0.0)
+	var probe := center + Vector3(405.0, 0.0, 0.0)
 	var flow: Dictionary = from_json.sample_flow(probe, float(up["alt_km"]))
-	_check((flow["wind_delta"] as Vector3).y > 0.5, "corrente ascensionale attiva a 135 m dall'asse (%.2f)" % (flow["wind_delta"] as Vector3).y)
+	_check((flow["wind_delta"] as Vector3).y > 0.5, "corrente ascensionale attiva a 405 m dall'asse (%.2f)" % (flow["wind_delta"] as Vector3).y)
 	# Radar: raggio in pixel proporzionale al raggio raddoppiato.
 	var radar := RadarMinimapScript.new()
 	radar.call("update_radar", Vector3.ZERO, 0.0, [], from_json.cells)
@@ -6379,7 +6384,7 @@ func _test_doubled_drafts() -> void:
 	for b: Dictionary in blips:
 		if b["kind"] == "updraft":
 			px_up = maxf(px_up, float(b["radius_px"]))
-	_approx(px_up, 240.0 * RadarMinimapScript.RADAR_RADIUS_PX / RadarMinimapScript.RADAR_RANGE_M, 0.0001, "radar: raggio massimo updraft 240 m")
+	_approx(px_up, 720.0 * RadarMinimapScript.RADAR_RADIUS_PX / RadarMinimapScript.RADAR_RANGE_M, 0.0001, "radar: raggio massimo updraft 720 m")
 	radar.free()
 
 
@@ -6594,7 +6599,7 @@ func _test_drafts_scene() -> void:
 	var mi := spin.get_child(0) as MeshInstance3D
 	var aabb := mi.mesh.get_aabb()
 	var r_max := maxf(aabb.size.x, aabb.size.z) * 0.5
-	_check(r_max > 0.75 * 180.0 and r_max <= 0.9 * 180.0, "spirale scalata sul raggio 180 m (%.1f)" % r_max)
+	_check(r_max > 0.75 * 540.0 and r_max <= 0.9 * 540.0, "spirale scalata sul raggio 540 m (%.1f)" % r_max)
 	_check(aabb.size.y >= float(cell_node.get_meta("height")) * 0.99, "spirale alta quanto la colonna")
 	_check(mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX] != null, "termica: mesh a nastro indicizzata")
 	var up_mat := mi.material_override as StandardMaterial3D
@@ -6611,10 +6616,10 @@ func _test_drafts_scene() -> void:
 		var cd := down_mat.albedo_color
 		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
 		_check(cd.a <= 0.501, "discendente semitrasparente (%.2f)" % cd.a)
-	# La rotazione per frame segue la velocita' della corrente (10.5 m/s in salita).
+	# La rotazione per frame segue la velocita' della corrente (21 m/s in salita).
 	var before := spin.rotation.y
 	visuals.call("_update_weather_cells", 0.1)
-	var expected := wrapf(before + V.spiral_spin_rate(10.5, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
+	var expected := wrapf(before + V.spiral_spin_rate(21.0, float(cell_node.get_meta("spiral_pitch"))) * 0.1, -PI, PI)
 	_approx(wrapf(spin.rotation.y, -PI, PI), expected, 0.0001, "termica nord ruota alla velocita' della corrente")
 
 
@@ -7167,7 +7172,7 @@ func _test_lightning_hit_scene() -> void:
 	var cb := func(res: Dictionary) -> void: hits.append(res)
 	player.connect("lightning_hit", cb)
 	var saved_pos: Vector3 = player.global_position
-	player.global_position = Vector3(c.x, (alt - 40.0) * 40.0, c.y)
+	player.global_position = Vector3(c.x, (alt - 40.0) * AtmosphereModelScript.WORLD_Y_PER_KM, c.y)
 	for k in 1200:
 		player.call("_update_weather", 0.1, alt)
 		if not hits.is_empty() and bool((hits[0] as Dictionary).get("hit", false)):
@@ -7207,7 +7212,7 @@ func _test_lightning_hit_scene() -> void:
 	player.call("dock_at", _habitat_by_id("windward_rest"), true)
 	var before := suit.engine_integrity
 	hits.clear()
-	player.global_position = Vector3(c.x, (alt - 40.0) * 40.0, c.y)
+	player.global_position = Vector3(c.x, (alt - 40.0) * AtmosphereModelScript.WORLD_Y_PER_KM, c.y)
 	for k in 1200:
 		player.call("_update_weather", 0.1, alt)
 	var any_hit := false
@@ -7871,21 +7876,21 @@ func _test_upgrade_suit_radar() -> void:
 	c.o2_drain_mult = -2.0
 	c.step(1.0, atmo, 0.0, false, false)
 	_check(is_equal_approx(c.acid_wear, SuitSystemsScript.ACID_WEAR_RATE) and is_equal_approx(c.oxygen, 100.0), "NaN -> 1.0, negativo -> 0")
-	# Radar: portata 1400 * moltiplicatore.
+	# Radar: portata 4200 * moltiplicatore.
 	var radar := RadarMinimapScript.new()
-	_check(is_equal_approx(radar.effective_range_m(), 1400.0), "radar: portata base 1400 m")
+	_check(is_equal_approx(radar.effective_range_m(), 4200.0), "radar: portata base 4200 m")
 	radar.range_multiplier = 1.35
-	_approx(radar.effective_range_m(), 1890.0, 0.001, "radar: portata 1400 * 1.35")
+	_approx(radar.effective_range_m(), 5670.0, 0.001, "radar: portata 4200 * 1.35")
 	radar.range_multiplier = 0.0
-	_check(is_equal_approx(radar.effective_range_m(), 1400.0), "moltiplicatore non valido -> baseline")
+	_check(is_equal_approx(radar.effective_range_m(), 4200.0), "moltiplicatore non valido -> baseline")
 	radar.range_multiplier = 1.0
 	var st := Node3D.new()
-	st.position = Vector3(0.0, 0.0, -1800.0)
+	st.position = Vector3(0.0, 0.0, -5400.0)
 	radar.update_radar(Vector3.ZERO, 0.0, [st])
-	_check(bool((radar.last_blips[0] as Dictionary)["clamped"]), "1800 m: fuori portata a 1.0")
+	_check(bool((radar.last_blips[0] as Dictionary)["clamped"]), "5400 m: fuori portata a 1.0")
 	radar.range_multiplier = 1.35
 	radar.update_radar(Vector3.ZERO, 0.0, [st])
-	_check(not bool((radar.last_blips[0] as Dictionary)["clamped"]), "1800 m: dentro portata a 1.35")
+	_check(not bool((radar.last_blips[0] as Dictionary)["clamped"]), "5400 m: dentro portata a 1.35")
 	st.free()
 	radar.free()
 
@@ -8059,7 +8064,7 @@ func _storm_crossings(cell_id: String, chaff: bool) -> Dictionary:
 			var x := center.x - 1.3 * radius
 			var hit := false
 			while x < center.x + 1.3 * radius:
-				var pos := Vector3(x, (alt - 40.0) * 40.0, center.y + o * radius)
+				var pos := Vector3(x, (alt - 40.0) * AtmosphereModelScript.WORLD_Y_PER_KM, center.y + o * radius)
 				var res: Dictionary = w.step_lightning(0.1, pos, alt, true, chaff)
 				if bool(res.get("hit", false)):
 					hit = true
@@ -8080,7 +8085,7 @@ func _test_lightning_hit_chance() -> void:
 	var cell := _cell(w, "kraken_maelstrom")
 	var center: Vector2 = cell["pos_xz"]
 	var alt := float(cell["alt_km"])
-	var core_pos := Vector3(center.x, (alt - 40.0) * 40.0, center.y)
+	var core_pos := Vector3(center.x, (alt - 40.0) * AtmosphereModelScript.WORLD_Y_PER_KM, center.y)
 	_approx(w.storm_depth_at(core_pos, alt), 1.0, 0.001, "profondita' 1 al centro della tempesta")
 	_check(w.storm_depth_at(Vector3(center.x + 2000.0, 0.0, center.y), alt) == 0.0, "profondita' 0 fuori")
 	var up := _cell(w, "thermal_north")
@@ -8433,12 +8438,12 @@ func _test_mission_flow_scene() -> void:
 	_check(terminal.buy_upgrade("comms_maser_dish"), "acquisto maser")
 	player.call("_emit_telemetry")
 	var radar: Control = hud.get("radar_minimap")
-	_approx(radar.effective_range_m(), 1400.0 * 1.35, 0.001, "radar con maser: portata 1890 m")
+	_approx(radar.effective_range_m(), 4200.0 * 1.35, 0.001, "radar con maser: portata 5670 m")
 	terminal.close_terminal()
 	player.call("launch")
 	_reset_mission_state(player, missions)
 	player.call("_emit_telemetry")
-	_approx(radar.effective_range_m(), 1400.0, 0.001, "dopo il reset il radar torna a 1400 m")
+	_approx(radar.effective_range_m(), 4200.0, 0.001, "dopo il reset il radar torna a 4200 m")
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.0) and not player.weapon_installed, "modificatori azzerati dal reset di test")
 	_check(windward != null, "Windward Rest presente")
 
@@ -8631,10 +8636,10 @@ func _test_npc_pilot_cruise() -> void:
 		_check(absf(p.pos.y - y0) < 20.0, "%.1f km: quota mantenuta (scarto %.1f m)" % [alt, p.pos.y - y0])
 		_check(absf(p.pos.z) < 30.0, "%.1f km: sulla rotta (scarto laterale %.1f m)" % [alt, p.pos.z])
 		_check(p.pos.x > 1000.0, "%.1f km: avanza lungo la rotta (%.0f m)" % [alt, p.pos.x])
-	# Salita in linea retta di una rotta mista: 54 -> 58.5 km su 900 m (pendenza ~11 gradi).
+	# Salita in linea retta di una rotta mista: +180 m su 900 m (pendenza ~11 gradi).
 	# Pendenze maggiori diventano spirali nella rotta (pianificazione del traffico).
 	var c := _calm_pilot(m, 54.0, Vector3.RIGHT)
-	var top := m.altitude_km_to_world_y(58.5)
+	var top := c.pos.y + 180.0
 	c.set_route(PackedVector3Array([c.pos, Vector3(900.0, top, 0.0)]))
 	var t_end := 0.0
 	var stall_run := 0.0
@@ -8645,7 +8650,7 @@ func _test_npc_pilot_cruise() -> void:
 		stall_run = stall_run + 1.0 / 60.0 if bool(c.last_flight.get("is_stalled_aoa", false)) else 0.0
 		max_stall_run = maxf(max_stall_run, stall_run)
 	_check(c.route_remaining() <= 1.0, "salita: fine rotta raggiunta (%.0f s)" % t_end)
-	_check(absf(c.pos.y - top) < 20.0, "salita 54 -> 58.5 km: quota raggiunta a fine rotta (scarto %.1f m)" % (c.pos.y - top))
+	_check(absf(c.pos.y - top) < 20.0, "salita da 54 km +180 m: quota raggiunta a fine rotta (scarto %.1f m)" % (c.pos.y - top))
 	_check(max_stall_run <= 2.0, "salita: mai in stallo per piu' di 2 s (%.1f s)" % max_stall_run)
 	_approx(rad_to_deg(P.climb_gamma(0.94, 25.0)), 23.0, 4.0, "pendenza massima di salita a 55 km, 25 m/s")
 	_check(P.climb_gamma(0.32, 44.0) < P.climb_gamma(0.94, 25.0), "in alto si sale meno ripido")
@@ -8753,7 +8758,7 @@ func _test_npc_pilot_balloon_and_loss() -> void:
 	var opened_at := INF
 	var retracted := false
 	var alt_at_retract := 0.0
-	for i in range(900 * 60):
+	for i in range(3600 * 60):
 		p.step(dt, i * dt)
 		if p.balloon and opened_at == INF:
 			opened_at = i * dt
@@ -8771,10 +8776,10 @@ func _test_npc_pilot_balloon_and_loss() -> void:
 	d.deep = true
 	d.basis = Basis.looking_at(Vector3(0, -0.5, -1).normalized(), Vector3.UP)
 	d.vel = Vector3(0, -6.0, -12.0)
-	d.set_route(PackedVector3Array([d.pos, d.pos + Vector3(0, -200, -2000)]))
+	d.set_route(PackedVector3Array([d.pos, d.pos + Vector3(0, -1700, -17000)]))
 	var alt_open := INF
 	var min_alt := INF
-	for i in range(60 * 60):
+	for i in range(240 * 60):
 		d.step(dt, i * dt)
 		min_alt = minf(min_alt, d.alt_km)
 		if d.balloon and alt_open == INF:
@@ -8941,9 +8946,9 @@ func _test_traffic_steep_leg() -> void:
 	_check(rest_slope <= tan(g_ok) * 1.05, "pendenza media dopo l'elica %.3f <= %.3f" % [rest_slope, tan(g_ok)])
 	_approx(route[route.size() - 1].y, (high["dock_pos"] as Vector3).y, 0.01, "la rotta finisce al pad d'arrivo")
 	# Volo vero: salita 46 -> 61.5 km e attracco.
-	var up := _fly_leg(m, low, high, 900.0)
+	var up := _fly_leg(m, low, high, 2400.0)
 	_check(bool(up["docked"]), "lowgale -> highgale: attraccato (t=%.0f s, pallone %s)" % [up["t"], up["balloon"]])
-	var down := _fly_leg(m, high, low, 900.0)
+	var down := _fly_leg(m, high, low, 2400.0)
 	_check(bool(down["docked"]), "highgale -> lowgale: attraccato (t=%.0f s, pallone %s)" % [down["t"], down["balloon"]])
 	# Tappa mista della specifica: da circa 54 km a circa 61 km.
 	var a: Dictionary = {}
@@ -8955,7 +8960,7 @@ func _test_traffic_steep_leg() -> void:
 			b = h
 	_check(not a.is_empty() and not b.is_empty(), "habitat a ~54 e ~61 km")
 	if not a.is_empty() and not b.is_empty():
-		var mix := _fly_leg(m, a, b, 900.0)
+		var mix := _fly_leg(m, a, b, 2400.0)
 		_check(bool(mix["docked"]), "%s -> %s: attraccato (t=%.0f s)" % [a["id"], b["id"], mix["t"]])
 
 

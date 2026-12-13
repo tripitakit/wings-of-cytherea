@@ -6,7 +6,7 @@ extends RefCounted
 ## Nessuna casualita': fulmini e pulsazioni usano accumulatori e fasi deterministiche,
 ## cosi' i test e le repliche numeriche sono riproducibili.
 
-const MAX_VERTICAL_FLOW_MS: float = 18.0
+const MAX_VERTICAL_FLOW_MS: float = 36.0
 const MAX_SWIRL_MS: float = 22.0
 const DEEP_LIGHTNING_MAX_ALT_KM: float = 53.0
 const FLASH_DECAY_RATE: float = 3.2
@@ -36,7 +36,7 @@ const FAR_SPREAD_MAX_M: float = 760.0
 const LIGHTNING_REACH_FACTOR: float = 2.5
 ## Fulmine sul pilota: probabilita' per fulmine = HIT_CHANCE_MAX * profondita'^HIT_DEPTH_EXPONENT
 ## (0 fuori dalle celle storm_vortex). Il chaff la divide per CHAFF_HIT_DIVISOR.
-const HIT_CHANCE_MAX: float = 0.65
+const HIT_CHANCE_MAX: float = 0.22
 const CHAFF_HIT_DIVISOR: float = 3.0
 ## Esponente < 1: il rischio cala piu' dolcemente verso il bordo della tempesta.
 const HIT_DEPTH_EXPONENT: float = 0.2
@@ -44,7 +44,7 @@ const HIT_DEPTH_EXPONENT: float = 0.2
 const PULSE_AMPLITUDE: float = 0.15
 const PULSE_SPEED: float = 0.7
 
-const WORLD_Y_PER_KM: float = 40.0
+const WORLD_Y_PER_KM: float = preload("res://src/atmosphere_model.gd").WORLD_Y_PER_KM
 const ALTITUDE_MIN_KM: float = 40.0
 
 const KIND_STORM_VORTEX: String = "storm_vortex"
@@ -54,19 +54,19 @@ const VALID_KINDS: Array = ["storm_vortex", "updraft", "downdraft"]
 
 ## Celle di riserva (uguali a venus_atmosphere.json) se i dati mancano.
 const DEFAULT_CELLS: Array = [
-	{"id": "kraken_maelstrom", "kind": "storm_vortex", "pos_xz": [200.0, -40.0], "alt_km": 46.5, "radius_m": 150.0, "height_km": 6.0, "vertical_ms": -6.5, "swirl_ms": 14.0, "lightning_rate": 0.45},
-	{"id": "squall_cyclone", "kind": "storm_vortex", "pos_xz": [-130.0, -390.0], "alt_km": 47.5, "radius_m": 130.0, "height_km": 5.0, "vertical_ms": 6.0, "swirl_ms": 12.0, "lightning_rate": 0.38},
-	{"id": "thermal_north", "kind": "updraft", "pos_xz": [70.0, -330.0], "alt_km": 53.0, "radius_m": 180.0, "height_km": 8.0, "vertical_ms": 10.5, "swirl_ms": 2.0, "lightning_rate": 0.0},
-	{"id": "thermal_west", "kind": "updraft", "pos_xz": [-220.0, -120.0], "alt_km": 50.5, "radius_m": 160.0, "height_km": 6.0, "vertical_ms": 9.0, "swirl_ms": 3.0, "lightning_rate": 0.0},
-	{"id": "underclouds_sink", "kind": "downdraft", "pos_xz": [260.0, -400.0], "alt_km": 49.0, "radius_m": 200.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.1},
-	{"id": "thermal_east", "kind": "updraft", "pos_xz": [780.0, -360.0], "alt_km": 54.5, "radius_m": 220.0, "height_km": 8.0, "vertical_ms": 11.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
-	{"id": "thermal_north_west", "kind": "updraft", "pos_xz": [-680.0, -760.0], "alt_km": 55.5, "radius_m": 220.0, "height_km": 8.0, "vertical_ms": 11.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
-	{"id": "southern_vortex", "kind": "storm_vortex", "pos_xz": [-540.0, 680.0], "alt_km": 46.8, "radius_m": 160.0, "height_km": 6.0, "vertical_ms": 7.0, "swirl_ms": 14.5, "lightning_rate": 0.42},
-	{"id": "eastern_abyss", "kind": "downdraft", "pos_xz": [1080.0, 640.0], "alt_km": 49.0, "radius_m": 220.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.12},
-	{"id": "thermal_far_east", "kind": "updraft", "pos_xz": [2040.0, -1120.0], "alt_km": 54.0, "radius_m": 240.0, "height_km": 8.0, "vertical_ms": 11.5, "swirl_ms": 2.0, "lightning_rate": 0.0},
-	{"id": "thermal_far_west", "kind": "updraft", "pos_xz": [-2060.0, -960.0], "alt_km": 55.0, "radius_m": 240.0, "height_km": 8.0, "vertical_ms": 11.5, "swirl_ms": 2.0, "lightning_rate": 0.0},
-	{"id": "south_east_maelstrom", "kind": "storm_vortex", "pos_xz": [1260.0, 1780.0], "alt_km": 46.5, "radius_m": 180.0, "height_km": 6.0, "vertical_ms": 6.5, "swirl_ms": 14.0, "lightning_rate": 0.4},
-	{"id": "south_west_abyss", "kind": "downdraft", "pos_xz": [-1860.0, 1120.0], "alt_km": 49.0, "radius_m": 220.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.12},
+	{"id": "kraken_maelstrom", "kind": "storm_vortex", "pos_xz": [810.0, 310.0], "alt_km": 46.5, "radius_m": 450.0, "height_km": 6.0, "vertical_ms": -6.5, "swirl_ms": 14.0, "lightning_rate": 0.45},
+	{"id": "squall_cyclone", "kind": "storm_vortex", "pos_xz": [-1010.0, -1600.0], "alt_km": 47.5, "radius_m": 390.0, "height_km": 5.0, "vertical_ms": 6.0, "swirl_ms": 12.0, "lightning_rate": 0.38},
+	{"id": "thermal_north", "kind": "updraft", "pos_xz": [130.0, -900.0], "alt_km": 56.5, "radius_m": 540.0, "height_km": 15.0, "vertical_ms": 21.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
+	{"id": "thermal_west", "kind": "updraft", "pos_xz": [-940.0, 30.0], "alt_km": 55.75, "radius_m": 480.0, "height_km": 16.5, "vertical_ms": 18.0, "swirl_ms": 3.0, "lightning_rate": 0.0},
+	{"id": "underclouds_sink", "kind": "downdraft", "pos_xz": [1370.0, -1820.0], "alt_km": 49.0, "radius_m": 600.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.1},
+	{"id": "thermal_east", "kind": "updraft", "pos_xz": [2750.0, -890.0], "alt_km": 57.25, "radius_m": 660.0, "height_km": 13.5, "vertical_ms": 22.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
+	{"id": "thermal_north_west", "kind": "updraft", "pos_xz": [-2220.0, -2400.0], "alt_km": 57.75, "radius_m": 660.0, "height_km": 12.5, "vertical_ms": 22.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
+	{"id": "southern_vortex", "kind": "storm_vortex", "pos_xz": [-1620.0, 2040.0], "alt_km": 46.8, "radius_m": 480.0, "height_km": 6.0, "vertical_ms": 7.0, "swirl_ms": 14.5, "lightning_rate": 0.42},
+	{"id": "eastern_abyss", "kind": "downdraft", "pos_xz": [3240.0, 1920.0], "alt_km": 49.0, "radius_m": 660.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.12},
+	{"id": "thermal_far_east", "kind": "updraft", "pos_xz": [6120.0, -3360.0], "alt_km": 57.0, "radius_m": 720.0, "height_km": 14.0, "vertical_ms": 23.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
+	{"id": "thermal_far_west", "kind": "updraft", "pos_xz": [-6180.0, -2880.0], "alt_km": 57.5, "radius_m": 720.0, "height_km": 13.0, "vertical_ms": 23.0, "swirl_ms": 2.0, "lightning_rate": 0.0},
+	{"id": "south_east_maelstrom", "kind": "storm_vortex", "pos_xz": [3780.0, 5340.0], "alt_km": 46.5, "radius_m": 540.0, "height_km": 6.0, "vertical_ms": 6.5, "swirl_ms": 14.0, "lightning_rate": 0.4},
+	{"id": "south_west_abyss", "kind": "downdraft", "pos_xz": [-5580.0, 3360.0], "alt_km": 49.0, "radius_m": 660.0, "height_km": 5.0, "vertical_ms": -10.0, "swirl_ms": 4.0, "lightning_rate": 0.12},
 ]
 
 var cells: Array = []

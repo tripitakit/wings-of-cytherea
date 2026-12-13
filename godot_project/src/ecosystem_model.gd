@@ -15,7 +15,7 @@ const MAX_RADIUS_M: float = 30.0
 const DOME_HEIGHT_RATIO: float = 0.52       # altezza della cupola / raggio (wild floater)
 const HARVESTER_DOME_RATIO: float = 0.58
 const CROWN_DOCK_HEIGHT: float = 1.4        # come HabitatStation.DOCK_HEIGHT: stivali a filo cupola
-const WORLD_Y_PER_KM: float = 40.0
+const WORLD_Y_PER_KM: float = preload("res://src/atmosphere_model.gd").WORLD_Y_PER_KM
 const ALTITUDE_MIN_KM: float = 40.0
 
 ## Deriva guidata dal vento di super-rotazione (+X, stessa scala giocabile di FlightPhysics).
@@ -26,9 +26,9 @@ const DEFAULT_WIND_SPEED_MS: float = 65.0
 const WIND_GUST_RATIO: float = 0.14           # modulazione +-14% su X -> vx sempre > 0
 const DRIFT_Z_MEANDER: float = 0.20           # meandro laterale su Z (zero collisioni tra quote)
 ## Corridoio del vento: chi esce sottovento rientra dal bordo sopravento.
-const CORRIDOR_X_MIN: float = -3200.0
-const CORRIDOR_X_MAX: float = 3200.0
-const CORRIDOR_SPAN_M: float = 6400.0
+const CORRIDOR_X_MIN: float = -9600.0
+const CORRIDOR_X_MAX: float = 9600.0
+const CORRIDOR_SPAN_M: float = 19200.0
 const MAX_DRIFT_RADIUS_M: float = 200.0
 const MAX_DRIFT_SPEED_MS: float = 12.0
 ## Fase d'orbita tra gruppi diversi e respiro individuale sfasato tra membri.
