@@ -1,7 +1,7 @@
 class_name VisorOverlay
 extends Control
-## Effetti sul visore della tuta: vignetta termica, gocce di acido solforico, tunnel da
-## ipossia e lampo dei fulmini. Le intensita' [0, 1] si calcolano in modo puro con
+## Effetti sul visore della tuta: vignetta termica, tunnel da ipossia e lampo dei fulmini.
+## Niente gocce di acido sul visore: la pioggia acida si vede solo nel mondo. Le intensita' [0, 1] si calcolano in modo puro con
 ## compute_visor_state(); visor_effects.gdshader le disegna solo ai bordi dello schermo.
 ## In prima persona aggiunge la cornice del casco e i riflessi del vetro curvo, che
 ## scorrono con beccheggio e rollio (helmet_pitch_rad, helmet_roll_rad, sun_glint).
@@ -11,8 +11,6 @@ const VISOR_SHADER := preload("res://shaders/visor_effects.gdshader")
 const HEAT_START_PCT: float = 50.0
 const HEAT_FULL_PCT: float = 95.0
 const HYPOXIA_START_PCT: float = 20.0
-const ACID_START: float = 0.4
-const ACID_SPAN: float = 0.55
 const HEAT_PULSE_SPEED: float = 6.0
 const STATE_DOCKED: int = 0
 const STATE_FLYING: int = 1
@@ -24,7 +22,6 @@ var overlay_rect: ColorRect
 var shader_material: ShaderMaterial
 var last_state: Dictionary = {
 	"heat_intensity": 0.0,
-	"acid_intensity": 0.0,
 	"hypoxia_intensity": 0.0,
 	"flash_intensity": 0.0,
 }
@@ -96,18 +93,12 @@ static func compute_visor_state(data: Dictionary, time_s: float) -> Dictionary:
 	if heat_pct > HEAT_START_PCT:
 		heat = clampf((heat_pct - HEAT_START_PCT) / (HEAT_FULL_PCT - HEAT_START_PCT), 0.0, 1.0)
 		heat *= 0.85 + 0.15 * sin(t * HEAT_PULSE_SPEED)
-	var atmo: Variant = data.get("atmo", {})
-	var acid_level := _num((atmo as Dictionary).get("acid_intensity", 0.0), 0.0) if atmo is Dictionary else 0.0
-	var acid := 0.0
-	if state == STATE_FLYING and acid_level > ACID_START:
-		acid = clampf((acid_level - ACID_START) / ACID_SPAN, 0.0, 1.0)
 	var oxygen := _num(data.get("oxygen", 100.0), 100.0)
 	var hypoxia := 0.0
 	if state != STATE_DOCKED and oxygen < HYPOXIA_START_PCT:
 		hypoxia = clampf((HYPOXIA_START_PCT - oxygen) / HYPOXIA_START_PCT, 0.0, 1.0)
 	return {
 		"heat_intensity": clampf(heat, 0.0, 1.0),
-		"acid_intensity": acid,
 		"hypoxia_intensity": hypoxia,
 		"flash_intensity": clampf(_num(data.get("flash_intensity", 0.0), 0.0), 0.0, 1.0),
 	}

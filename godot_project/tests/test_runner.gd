@@ -218,6 +218,7 @@ func _process(_delta: float) -> bool:
 		_run("hud_layout_inside_viewport", _test_hud_layout)
 		_run("hud_marker_clamp", _test_hud_marker_clamp)
 		_run("hud_aoa_and_stall_alarm", _test_hud_aoa_and_stall_alarm)
+		_run("hud_acid_rain_alarm", _test_hud_acid_rain_alarm)
 		_run("chase_camera_vertical_pitch", _test_camera_vertical)
 		_run("scene_weather_audio_radar", _test_scene_weather_audio_radar)
 		_run("scene_lightning_visuals", _test_scene_lightning_visuals)
@@ -1448,16 +1449,16 @@ func _test_flight_effects_unit() -> void:
 func _test_visor_state() -> void:
 	var V := VisorOverlayScript
 	var calm := V.compute_visor_state({"state": 1, "suit_heat": 10.0, "oxygen": 90.0, "atmo": {"acid_intensity": 0.2}, "flash_intensity": 0.0}, 1.0)
-	for key in ["heat_intensity", "acid_intensity", "hypoxia_intensity", "flash_intensity"]:
+	for key in ["heat_intensity", "hypoxia_intensity", "flash_intensity"]:
 		_approx(float(calm[key]), 0.0, 0.0001, "condizioni normali: %s nullo" % key)
 	_approx(float(V.compute_visor_state({"suit_heat": 50.0}, 0.0)["heat_intensity"]), 0.0, 0.0001, "calore 50%: nessuna vignetta")
 	var h70 := float(V.compute_visor_state({"suit_heat": 70.0}, 0.0)["heat_intensity"])
 	var h95 := float(V.compute_visor_state({"suit_heat": 95.0}, 0.0)["heat_intensity"])
 	_check(h70 > 0.0 and h95 > h70 and h95 <= 1.0, "vignetta termica crescente (%.2f %.2f)" % [h70, h95])
-	var acid_fly := float(V.compute_visor_state({"state": 1, "atmo": {"acid_intensity": 0.8}}, 0.0)["acid_intensity"])
-	_approx(acid_fly, (0.8 - 0.4) / 0.55, 0.0001, "gocce acide in volo")
-	_approx(float(V.compute_visor_state({"state": 0, "atmo": {"acid_intensity": 0.8}}, 0.0)["acid_intensity"]), 0.0, 0.0001, "niente gocce da attraccato")
-	_approx(float(V.compute_visor_state({"state": 1, "atmo": {"acid_intensity": 0.4}}, 0.0)["acid_intensity"]), 0.0, 0.0001, "acido 0.4: niente gocce")
+	var acid_fly := V.compute_visor_state({"state": 1, "atmo": {"acid_intensity": 0.95}}, 0.0)
+	_check(not acid_fly.has("acid_intensity"), "niente gocce di acido sul visore")
+	for key in acid_fly.keys():
+		_approx(float(acid_fly[key]), 0.0, 0.0001, "acido forte: %s nullo" % key)
 	_approx(float(V.compute_visor_state({"state": 1, "oxygen": 10.0}, 0.0)["hypoxia_intensity"]), 0.5, 0.0001, "ipossia a O2 10%")
 	_approx(float(V.compute_visor_state({"state": 0, "oxygen": 10.0}, 0.0)["hypoxia_intensity"]), 0.0, 0.0001, "niente ipossia da attraccato")
 	_approx(float(V.compute_visor_state({"state": 1, "oxygen": 20.0}, 0.0)["hypoxia_intensity"]), 0.0, 0.0001, "O2 20%: niente ipossia")
@@ -1668,6 +1669,48 @@ func _test_hud_aoa_and_stall_alarm() -> void:
 	_check(not alarm.text.contains("AERODYNAMIC STALL"), "nessun allarme senza stallo")
 	dash.call("update_from_telemetry", {"state": 1, "atmo": {}})
 
+
+## L'avviso ACID RAIN compare solo dove cadono davvero le gocce (stessa regola delle particelle).
+func _test_hud_acid_rain_alarm() -> void:
+	var hud := _scene.get_node_or_null("HUD")
+	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
+	_check(hud != null and visuals != null, "HUD e AtmosphereVisuals presenti")
+	if hud == null or visuals == null:
+		return
+	var V := AtmosphereVisualsScript
+	var model := _model()
+	var alarm: Label = hud.get("_alarm_label")
+	var rain := visuals.get("acid_rain") as CPUParticles3D
+	var mismatches := 0
+	var rain_seen := 0
+	var dry_seen := 0
+	var alt := 38.0
+	while alt <= 66.0:
+		var atmo := model.sample(alt)
+		visuals.call("update_for_altitude", alt, atmo, Vector3.ZERO)
+		hud.call("_update_alarms", {"state": 1, "alt_km": alt, "atmo": atmo})
+		var shown := alarm.text.contains("ACID RAIN")
+		if shown != rain.emitting:
+			mismatches += 1
+		if rain.emitting:
+			rain_seen += 1
+		else:
+			dry_seen += 1
+		alt += 0.25
+	_check(mismatches == 0, "avviso ACID RAIN = pioggia visibile a ogni quota (%d differenze)" % mismatches)
+	_check(rain_seen > 10 and dry_seen > 10, "esistono quote con e senza pioggia")
+	var a42 := model.sample(42.5)
+	_check(float(a42["acid_intensity"]) > 0.5, "a 42.5 km l'acido supera 0.5")
+	hud.call("_update_alarms", {"state": 1, "alt_km": 42.5, "atmo": a42})
+	_check(not alarm.text.contains("ACID RAIN"), "42.5 km: niente pioggia, niente avviso")
+	hud.call("_update_alarms", {"state": 1, "alt_km": 53.5, "atmo": model.sample(53.5)})
+	_check(not alarm.text.contains("ACID RAIN"), "cuore della fascia di quiete: niente avviso")
+	hud.call("_update_alarms", {"state": 1, "alt_km": 47.0, "atmo": model.sample(47.0)})
+	_check(alarm.text.contains("ACID RAIN"), "47 km: avviso")
+	hud.call("_update_alarms", {"state": 0, "alt_km": 47.0, "atmo": model.sample(47.0)})
+	_check(not alarm.text.contains("ACID RAIN"), "attraccato: niente avviso")
+	_check(not V.acid_rain_active(NAN, 47.0) and not V.acid_rain_active(0.9, NAN) and not V.acid_rain_active(0.9, INF), "NaN/INF: niente pioggia")
+	visuals.call("update_for_altitude", 50.0, model.sample(50.0), Vector3.ZERO)
 
 func _test_hud_marker_clamp() -> void:
 	var half := HudControllerScript.MARKER_SIZE * 0.5
@@ -6626,17 +6669,18 @@ func _test_drafts_scene() -> void:
 ## Bagliori dalla superficie: spenti sopra 42 km, pieni sotto 32 km, raccordo smoothstep.
 func _test_surface_glow_factor() -> void:
 	var V := AtmosphereVisualsScript
-	_approx(V.SURFACE_GLOW_START_KM, 42.0, 0.0, "bagliori da 42 km")
-	_approx(V.SURFACE_GLOW_FULL_KM, 32.0, 0.0, "pieni a 32 km")
+	_approx(V.SURFACE_GLOW_START_KM, 46.0, 0.0, "bagliori da 46 km (sotto l'habitat piu' basso)")
+	_approx(V.SURFACE_GLOW_FULL_KM, 41.0, 0.0, "pieni a 41 km")
 	_approx(V.surface_glow_factor(50.0), 0.0, 0.0, "50 km: spenti")
-	_approx(V.surface_glow_factor(42.0), 0.0, 0.0, "42 km: spenti")
-	_approx(V.surface_glow_factor(32.0), 1.0, 0.0, "32 km: pieni")
+	_approx(V.surface_glow_factor(46.0), 0.0, 0.0, "46 km: spenti")
+	_check(V.surface_glow_factor(44.0) > 0.25, "44 km, una breve picchiata: gia' ben visibili")
+	_approx(V.surface_glow_factor(41.0), 1.0, 0.0, "41 km: pieni")
 	_approx(V.surface_glow_factor(20.0), 1.0, 0.0, "20 km: pieni")
-	_approx(V.surface_glow_factor(37.0), 0.5, 0.001, "37 km: meta'")
+	_approx(V.surface_glow_factor(43.5), 0.5, 0.001, "43.5 km: meta'")
 	var prev := -1.0
 	var mono := true
 	for i in range(0, 101):
-		var f: float = V.surface_glow_factor(42.0 - 0.1 * i)
+		var f: float = V.surface_glow_factor(46.0 - 0.1 * i)
 		mono = mono and f >= prev
 		prev = f
 	_check(mono, "crescono scendendo")
@@ -6653,7 +6697,7 @@ func _test_surface_glow_factor() -> void:
 		_check(y.r > y.b and y.g > y.b and y.g >= y.r * 0.8, "giallo acido")
 
 
-## Sotto 42 km: piano luminoso sotto il fondo che segue il pilota, luce dal basso e foschia tinta.
+## Sotto 46 km: piano luminoso SURFACE_GLOW_DEPTH_M sotto il pilota, luce dal basso e foschia tinta.
 ## Sopra: tutto spento e nascosto (costo zero).
 func _test_surface_glow_scene() -> void:
 	var visuals := _scene.get_node_or_null("AtmosphereVisuals")
@@ -6669,27 +6713,28 @@ func _test_surface_glow_scene() -> void:
 		return
 	var mat := glow.material_override as ShaderMaterial
 	_check(mat != null and mat.shader != null and mat.shader.resource_path == "res://shaders/surface_glow.gdshader", "shader surface_glow")
-	_check(glow.position.y < model.altitude_km_to_world_y(PlayerControllerScript.SAFETY_FLOOR_ALT_KM) - 50.0,
-		"piano sotto il fondo di sicurezza (y %.0f)" % glow.position.y)
 	_check(light.global_transform.basis.z.y < -0.99 and not light.shadow_enabled, "luce dal basso verso l'alto, senza ombre")
 	var env := visuals.get("environment") as Environment
 	visuals.call("update_for_altitude", 50.0, model.sample(50.0), Vector3.ZERO)
 	_check(not glow.visible and not light.visible, "a 50 km: bagliori e luce nascosti")
-	var a35 := model.sample(35.0)
-	visuals.call("update_for_altitude", 35.0, a35, Vector3.ZERO)
-	var k: float = V.surface_glow_factor(35.0)
-	_check(glow.visible and light.visible, "a 35 km: bagliori e luce visibili")
+	var a35 := model.sample(43.5)
+	visuals.call("update_for_altitude", 43.5, a35, Vector3.ZERO)
+	var k: float = V.surface_glow_factor(43.5)
+	_check(glow.visible and light.visible, "a 43.5 km: bagliori e luce visibili")
 	_approx(float(mat.get_shader_parameter("glow")), k, 0.0001, "intensita' dello shader = rampa")
 	_approx(light.light_energy, k * V.SURFACE_GLOW_LIGHT_ENERGY, 0.0001, "energia della luce = rampa")
 	var base_fog: Color = a35["fog_color"]
 	_check(not env.fog_light_color.is_equal_approx(base_fog), "foschia tinta dai bagliori")
 	_check(env.fog_light_color.r <= maxf(base_fog.r, 1.0) and float(mat.get_shader_parameter("fog_density")) > 0.0, "nebbia propria dello shader")
-	# Il piano segue il pilota in XZ (resta alla sua quota).
+	# Il piano segue il pilota in XZ e resta SURFACE_GLOW_DEPTH_M sotto di lui.
 	var target: Variant = visuals.get("follow_target")
+	_check(target is Node3D, "follow_target presente")
 	if target is Node3D:
 		visuals.call("_process", 0.016)
 		var p := (target as Node3D).global_position
 		_check(absf(glow.position.x - p.x) < 1.0 and absf(glow.position.z - p.z) < 1.0, "il piano segue il pilota in XZ")
+		_approx(glow.position.y, p.y - V.SURFACE_GLOW_DEPTH_M, 0.5, "piano %.0f m sotto il pilota" % V.SURFACE_GLOW_DEPTH_M)
+	_check(V.SURFACE_GLOW_DEPTH_M >= 800.0 and V.SURFACE_GLOW_DEPTH_M <= 2500.0, "profondita' del piano entro la portata della nebbia")
 	# Il colore della luce ruota tra i tre toni.
 	var c0 := light.light_color
 	for i in range(240):
@@ -6946,7 +6991,7 @@ func _test_helmet_visor_overlay() -> void:
 	_approx(float(v.shader_material.get_shader_parameter("helmet_pitch_rad")), deg_to_rad(20.0), 0.0001, "pitch al visore")
 	_approx(float(v.shader_material.get_shader_parameter("helmet_roll_rad")), deg_to_rad(-30.0), 0.0001, "roll al visore")
 	_approx(float(v.shader_material.get_shader_parameter("sun_glint")), VisorOverlayScript.compute_sun_glint(20.0, 58.0), 0.0001, "sun_glint al visore")
-	_check(v.last_state.keys().size() == 4, "compute_visor_state: sempre 4 chiavi")
+	_check(v.last_state.keys().size() == 3 and not v.last_state.has("acid_intensity"), "compute_visor_state: sempre 3 chiavi, niente acido")
 	v.update_from_telemetry({"pitch_deg": NAN, "roll_deg": INF, "alt_km": NAN}, 0.016)
 	_check(is_finite(v.helmet_pitch_rad) and is_finite(v.helmet_roll_rad) and is_finite(v.sun_glint), "telemetria NaN: riflessi finiti")
 	v.set_first_person_mode(false)
@@ -7029,13 +7074,13 @@ func _test_first_person_scene() -> void:
 
 func _test_acid_wear_halved() -> void:
 	var S := SuitSystemsScript
-	_approx(S.ACID_WEAR_RATE, 0.25, 0.0, "ACID_WEAR_RATE 0.25")
+	_approx(S.ACID_WEAR_RATE, 0.25 / 3.0, 0.000001, "ACID_WEAR_RATE 0.25/3 (scala verticale 3x)")
 	var suit := S.new()
 	var atmo := _model().sample(52.0)
 	atmo["acid_intensity"] = 1.0
 	for i in range(100):
 		suit.step(1.0, atmo, 0.0, false, false)
-	_approx(suit.acid_wear, 25.0, 0.001, "100 s con acido pieno -> 25%% (%.3f)" % suit.acid_wear)
+	_approx(suit.acid_wear, 25.0 / 3.0, 0.001, "100 s con acido pieno -> 8.3%% (%.3f)" % suit.acid_wear)
 
 
 func _test_wing_damage_suit() -> void:

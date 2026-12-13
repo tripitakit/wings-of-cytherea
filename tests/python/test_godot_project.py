@@ -3261,25 +3261,22 @@ def test_trail_intensity_replica():
         assert trail_intensity(c, 40.0, 0.5, bad, True) == 0.0
 
 
-def visor_state(c, state=1, heat=0.0, acid=0.0, oxygen=100.0, flash=0.0, t=0.0):
+def visor_state(c, state=1, heat=0.0, oxygen=100.0, flash=0.0, t=0.0):
     """Replica di VisorOverlay.compute_visor_state."""
     h = 0.0
     if heat > c["HEAT_START_PCT"]:
         h = clamp((heat - c["HEAT_START_PCT"]) / (c["HEAT_FULL_PCT"] - c["HEAT_START_PCT"]), 0.0, 1.0)
         h *= 0.85 + 0.15 * math.sin(t * c["HEAT_PULSE_SPEED"])
-    a = 0.0
-    if state == 1 and acid > c["ACID_START"]:
-        a = clamp((acid - c["ACID_START"]) / c["ACID_SPAN"], 0.0, 1.0)
     hy = 0.0
     if state != 0 and oxygen < c["HYPOXIA_START_PCT"]:
         hy = clamp((c["HYPOXIA_START_PCT"] - oxygen) / c["HYPOXIA_START_PCT"], 0.0, 1.0)
-    return {"heat": clamp(h, 0.0, 1.0), "acid": a, "hypoxia": hy, "flash": clamp(flash, 0.0, 1.0)}
+    return {"heat": clamp(h, 0.0, 1.0), "hypoxia": hy, "flash": clamp(flash, 0.0, 1.0)}
 
 
 def test_visor_constants_and_source():
     c = gd_constants("src/visor_overlay.gd")
-    assert (c["HEAT_START_PCT"], c["HEAT_FULL_PCT"], c["HYPOXIA_START_PCT"], c["ACID_START"], c["ACID_SPAN"]) == \
-        (50.0, 95.0, 20.0, 0.4, 0.55)
+    assert (c["HEAT_START_PCT"], c["HEAT_FULL_PCT"], c["HYPOXIA_START_PCT"]) == (50.0, 95.0, 20.0)
+    assert "ACID_START" not in c and "ACID_SPAN" not in c, "niente gocce di acido sul visore"
     assert c["HEAT_PULSE_SPEED"] == 6.0
     text = read("src/visor_overlay.gd")
     assert 'preload("res://shaders/visor_effects.gdshader")' in text
@@ -3290,29 +3287,27 @@ def test_visor_constants_and_source():
 
 def test_visor_state_replica():
     c = gd_constants("src/visor_overlay.gd")
-    calm = visor_state(c, heat=10.0, acid=0.2, oxygen=90.0)
+    calm = visor_state(c, heat=10.0, oxygen=90.0)
     assert all(v == 0.0 for v in calm.values())
     assert visor_state(c, heat=50.0)["heat"] == 0.0
     h70, h95 = visor_state(c, heat=70.0)["heat"], visor_state(c, heat=95.0)["heat"]
     assert 0.0 < h70 < h95 <= 1.0
     assert visor_state(c, heat=95.0, t=math.pi / 12.0)["heat"] == pytest.approx(1.0)
-    assert visor_state(c, state=1, acid=0.8)["acid"] == pytest.approx(0.4 / 0.55)
-    assert visor_state(c, state=0, acid=0.8)["acid"] == 0.0
-    assert visor_state(c, state=2, acid=0.8)["acid"] == 0.0
     assert visor_state(c, state=1, oxygen=10.0)["hypoxia"] == pytest.approx(0.5)
     assert visor_state(c, state=0, oxygen=10.0)["hypoxia"] == 0.0
     assert visor_state(c, state=1, oxygen=20.0)["hypoxia"] == 0.0
     assert visor_state(c, flash=7.0)["flash"] == 1.0
     for t in (0.0, 0.3, 1.7, 100.0):
-        for v in visor_state(c, heat=200.0, acid=5.0, oxygen=-50.0, flash=0.5, t=t).values():
+        for v in visor_state(c, heat=200.0, oxygen=-50.0, flash=0.5, t=t).values():
             assert 0.0 <= v <= 1.0
 
 
 def test_visor_shader_static():
     text = read("shaders/visor_effects.gdshader")
     assert text.startswith("shader_type canvas_item;")
-    for u in ("heat_intensity", "acid_intensity", "hypoxia_intensity", "flash_intensity"):
+    for u in ("heat_intensity", "hypoxia_intensity", "flash_intensity"):
         assert re.search(r"uniform float %s\s*:\s*hint_range\(0\.0, 1\.0\)\s*=\s*0\.0;" % u, text), u
+    assert "acid" not in text, "niente gocce di acido sul visore"
     assert re.search(r"uniform float time_s\b", text)
     assert "sampler2D" not in text and "texture(" not in text, "il visore deve essere procedurale"
     assert "void fragment()" in text and "COLOR" in text
@@ -3854,7 +3849,12 @@ def test_calm_band_source():
     assert "const CALM_SUN_GOLD: Color = Color(1.0, 0.90, 0.68)" in text
     assert c["CALM_SKY_TOP_MIX"] == 0.55 and c["CALM_SKY_HORIZON_MIX"] == 0.5
     assert "CALM_SKY_TOP, CALM_SKY_TOP_MIX * calm" in upd and "CALM_SKY_HORIZON, CALM_SKY_HORIZON_MIX * calm" in upd
-    assert "and calm < 0.75" in upd
+    assert "acid_rain.emitting = acid_rain_active(acid, alt_km)" in upd
+    rain = func_body(text, "acid_rain_active")
+    assert "calm_band_factor(alt_km) < ACID_RAIN_CALM_MAX" in rain
+    assert (c["ACID_RAIN_MIN_INTENSITY"], c["ACID_RAIN_MIN_KM"], c["ACID_RAIN_MAX_KM"], c["ACID_RAIN_CALM_MAX"]) == (0.4, 44.0, 57.5, 0.75)
+    hud = read("src/hud_controller.gd")
+    assert "AtmosphereVisualsScript.acid_rain_active(" in func_body(hud, "_update_alarms"), "avviso ACID RAIN = pioggia visibile"
     assert calm_factor(float("nan")) == 0.0 and calm_factor(float("inf")) == 0.0
 
 
@@ -4432,15 +4432,16 @@ def test_visor_overlay_first_person_source():
         assert p in apply, p
     assert "var active := _impact_flash > 0.0 or first_person_mode" in apply
     state = func_body(text, "compute_visor_state")
-    for k in ('"heat_intensity"', '"acid_intensity"', '"hypoxia_intensity"', '"flash_intensity"'):
+    for k in ('"heat_intensity"', '"hypoxia_intensity"', '"flash_intensity"'):
         assert k in state
-    assert state.count('": ') == 4, "compute_visor_state: sempre 4 chiavi"
+    assert '"acid_intensity"' not in state, "niente gocce di acido sul visore"
+    assert state.count('": ') == 3, "compute_visor_state: sempre 3 chiavi"
 
 
 def test_helmet_visor_shader():
     sh = read("shaders/visor_effects.gdshader")
     assert "sampler2D" not in sh and "texture(" not in sh
-    for u in ("heat_intensity", "acid_intensity", "hypoxia_intensity", "flash_intensity"):
+    for u in ("heat_intensity", "hypoxia_intensity", "flash_intensity"):
         assert "uniform float %s : hint_range(0.0, 1.0) = 0.0;" % u in sh
     assert "uniform float time_s = 0.0;" in sh
     assert "uniform float helmet_visor : hint_range(0.0, 1.0) = 0.0;" in sh
@@ -4481,10 +4482,10 @@ def test_hud_camera_mode_wiring():
 # --- Iterazione: acido -50%, danni alle ali e riparazione solo sugli habitat ---
 
 def test_acid_wear_halved(suit_c):
-    assert suit_c["ACID_WEAR_RATE"] == 0.25
-    # 100 s con acido pieno: 25% (meta' del vecchio 0.5 %/s).
-    assert 100.0 * 1.0 * suit_c["ACID_WEAR_RATE"] == pytest.approx(25.0)
-    assert 100.0 / suit_c["ACID_WEAR_RATE"] == pytest.approx(400.0)
+    assert suit_c["ACID_WEAR_RATE"] == pytest.approx(0.25 / 3.0)
+    # 100 s con acido pieno: 8.3% (scala verticale 3x: un terzo del vecchio 0.25 %/s).
+    assert 100.0 * 1.0 * suit_c["ACID_WEAR_RATE"] == pytest.approx(25.0 / 3.0)
+    assert 100.0 / suit_c["ACID_WEAR_RATE"] == pytest.approx(1200.0)
 
 
 def test_wing_constants(suit_c):

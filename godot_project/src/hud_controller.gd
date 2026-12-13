@@ -7,6 +7,7 @@ const FlightPhysicsScript := preload("res://src/flight_physics.gd")
 const SuitSystemsScript := preload("res://src/suit_systems.gd")
 const RadarMinimapScript := preload("res://src/radar_minimap.gd")
 const AtmosphereModelScript := preload("res://src/atmosphere_model.gd")
+const AtmosphereVisualsScript := preload("res://src/atmosphere_visuals.gd")
 const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
@@ -515,7 +516,9 @@ func _update_alarms(data: Dictionary) -> void:
 		alarms.append("AERODYNAMIC STALL - lower the nose")
 	if bool(data.get("overheat_warning", false)) or str(atmo.get("zone_name", "")) == "LETHAL_HEAT":
 		alarms.append("OVERHEATING - suit heat %.0f%%" % float(data.get("suit_heat", 0.0)))
-	if float(atmo.get("acid_intensity", 0.0)) > 0.5 and state == STATE_FLYING:
+	# Stessa regola delle particelle: l'avviso compare solo dove piove davvero.
+	if state == STATE_FLYING and AtmosphereVisualsScript.acid_rain_active(
+			float(atmo.get("acid_intensity", 0.0)), float(data.get("alt_km", NAN))):
 		alarms.append("ACID RAIN")
 	if bool(data.get("balloon_active", false)):
 		alarms.append("BALLOON ACTIVE")

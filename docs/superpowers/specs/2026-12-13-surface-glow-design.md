@@ -37,3 +37,10 @@ deadly layer with something strange and beautiful.
 ## Left to the builder
 The exact noise, the cell size, the pulse rates and the colour values, tuned by looking at
 renders at 40, 35 and 25 km.
+
+## Update for the 3x vertical scale
+- At 3x the fixed plane at 12 km sat about 10 km below the pilot, and the fog hid it.
+  The glow never appeared during a dive.
+- The ramp now starts at 46 km, just below the lowest habitat. It is full at 41 km.
+- The plane now stays `SURFACE_GLOW_DEPTH_M` (1500 m) below the pilot. It follows the pilot
+  in X, Y and Z, so it can never be reached. The patches stay fixed in world X and Z.
