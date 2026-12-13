@@ -55,8 +55,8 @@ const PAD_GRACE_S: float = 3.0
 const PAD_CLEAR_M: float = 40.0
 ## Il corpo si accende solo se non si sovrappone gia' al pilota (niente spinte al decollo).
 const COLLISION_ARM_CLEAR_M: float = 6.0
-## Costruzione dei modelli: al massimo uno per passo (niente scatti); oltre MODEL_FREE_M il
-## modello resta in memoria nascosto e riappare senza ricostruirlo.
+## Modelli costruiti tutti in setup() (nascosti); in volo solo di riserva, al massimo uno per passo.
+## Oltre MODEL_FREE_M il modello resta in memoria nascosto e riappare senza ricostruirlo.
 const MAX_BUILDS_PER_STEP: int = 1
 const MAX_FRAME_DT_S: float = 8.0 / 60.0
 ## Posti di sosta: REST_SLOTS posizioni distinte sui due lati del pad, a passi di REST_SLOT_STEP_M.
@@ -125,6 +125,11 @@ func setup(stations: Array, player: Node3D, atmosphere = null, weather = null) -
 	records = make_population(classes, high_count, deep_count, mixed_count)
 	for r in records:
 		_place_initial(r)
+	# Modelli costruiti qui, nascosti (~16 ms l'uno): in volo compaiono senza scatti.
+	for r in records:
+		var npc := _spawn_npc(r)
+		npc.visible = false
+		npc.call("set_collision_active", false)
 
 
 ## Piazzamento all'avvio dalla fase della tappa (state_at): in sosta o in crociera lungo la rotta.

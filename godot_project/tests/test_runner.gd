@@ -3843,11 +3843,17 @@ func _test_scene_aviators_review() -> void:
 	_scene.add_child(tr)
 	tr.set_process(false)
 	tr.call("setup", stations, player)
-	# Scatto: al massimo un modello costruito per passo.
+	# Niente scatti in volo: tutti i modelli (~16 ms l'uno) si costruiscono al caricamento, nascosti.
+	var n_rec := (tr.get("records") as Array).size()
+	_check(tr.get_child_count() == n_rec and int(tr.call("model_count")) == 0,
+		"modelli costruiti al caricamento e nascosti (%d/%d)" % [tr.get_child_count(), n_rec])
+	var spawn_check := 0
+	for c in tr.get_children():
+		if (c as CollisionObject3D).collision_layer != 0:
+			spawn_check += 1
+	_check(spawn_check == 0, "modelli nascosti senza collisione")
 	tr.call("step", 1.0 / 60.0)
-	_check(tr.get_child_count() <= 1, "un solo modello costruito per passo (%d)" % tr.get_child_count())
-	for i in range(40):
-		tr.call("step", 1.0 / 60.0)
+	_check(tr.get_child_count() == n_rec, "in volo nessun modello nuovo (%d)" % tr.get_child_count())
 	var near := 0
 	for r in tr.get("records"):
 		if (r["_pos"] as Vector3).distance_to(player.global_position) < AviatorTrafficScript.MODEL_SPAWN_M:
@@ -8624,7 +8630,8 @@ func _test_traffic_physics_step() -> void:
 	var checked := 0
 	for r in records:
 		var npc: Variant = (tr.get("_npcs") as Dictionary).get(int(r["index"]))
-		if npc == null or bool(r["_resting"]):
+		# I modelli lontani esistono gia' (costruiti al caricamento) ma restano nascosti e fermi.
+		if npc == null or not (npc as Node3D).visible or bool(r["_resting"]):
 			continue
 		checked += 1
 		var pb: Basis = (r["pilot"] as NpcPilotScript).basis
