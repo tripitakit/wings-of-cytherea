@@ -12,7 +12,7 @@ const ALTITUDE_MIN_KM: float = 40.0
 const ALTITUDE_MAX_KM: float = 70.0
 ## Il profilo puo' scendere sotto ALTITUDE_MIN_KM (origine del mondo) fino alla superficie.
 const PROFILE_MIN_KM: float = 0.0
-const WORLD_Y_PER_KM: float = 100.0
+const WORLD_Y_PER_KM: float = 1000.0 / 3.0
 const DEFAULT_DATA_PATH: String = "res://data/venus_atmosphere.json"
 
 ## Confini delle zone narrative (km).

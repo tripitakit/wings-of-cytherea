@@ -196,8 +196,8 @@
       "name": "Lowgale",
       "alt_km": 46.0,
       "pos_xz": [
-        320.0,
-        -240.0
+        960.0,
+        -720.0
       ],
       "style": "bio_harvester",
       "is_spawn": false,
@@ -208,8 +208,8 @@
       "name": "Midchannel Post",
       "alt_km": 56.0,
       "pos_xz": [
-        -360.0,
-        -280.0
+        -1080.0,
+        -840.0
       ],
       "style": "charter_relay",
       "is_spawn": false,
@@ -220,8 +220,8 @@
       "name": "Highgale",
       "alt_km": 61.5,
       "pos_xz": [
-        120.0,
-        -620.0
+        360.0,
+        -1860.0
       ],
       "style": "charter_aerostat",
       "is_spawn": false,
@@ -232,8 +232,8 @@
       "name": "East Lookout",
       "alt_km": 58.4,
       "pos_xz": [
-        1180.0,
-        260.0
+        3540.0,
+        780.0
       ],
       "style": "frontier_aerostat",
       "is_spawn": false,
@@ -244,8 +244,8 @@
       "name": "Westwall Bastion",
       "alt_km": 59.4,
       "pos_xz": [
-        -1120.0,
-        220.0
+        -3360.0,
+        660.0
       ],
       "style": "charter_aerostat",
       "is_spawn": false,
@@ -256,8 +256,8 @@
       "name": "Northstar Citadel",
       "alt_km": 60.5,
       "pos_xz": [
-        960.0,
-        -980.0
+        2880.0,
+        -2940.0
       ],
       "style": "charter_aerostat",
       "is_spawn": false,
@@ -268,8 +268,8 @@
       "name": "Crow's Nest",
       "alt_km": 62.2,
       "pos_xz": [
-        -180.0,
-        -1420.0
+        -540.0,
+        -4260.0
       ],
       "style": "charter_relay",
       "is_spawn": false,
@@ -280,8 +280,8 @@
       "name": "Sextant Observatory",
       "alt_km": 62.8,
       "pos_xz": [
-        -820.0,
-        -1120.0
+        -2460.0,
+        -3360.0
       ],
       "style": "charter_relay",
       "is_spawn": false,
@@ -292,8 +292,8 @@
       "name": "Leeward Platform",
       "alt_km": 54.4,
       "pos_xz": [
-        760.0,
-        820.0
+        2280.0,
+        2460.0
       ],
       "style": "charter_relay",
       "is_spawn": false,
@@ -304,8 +304,8 @@
       "name": "Sunmast Spire",
       "alt_km": 58.6,
       "pos_xz": [
-        2150.0,
-        -720.0
+        6450.0,
+        -2160.0
       ],
       "style": "charter_spire",
       "is_spawn": false,
@@ -316,8 +316,8 @@
       "name": "Twin Gulls Catamaran",
       "alt_km": 60.2,
       "pos_xz": [
-        -2250.0,
-        -580.0
+        -6750.0,
+        -1740.0
       ],
       "style": "charter_catamaran",
       "is_spawn": false,
@@ -328,8 +328,8 @@
       "name": "Lodestar Observatory",
       "alt_km": 62.4,
       "pos_xz": [
-        1650.0,
-        -1850.0
+        4950.0,
+        -5550.0
       ],
       "style": "charter_observatory",
       "is_spawn": false,
@@ -340,8 +340,8 @@
       "name": "Marlinspike Needle",
       "alt_km": 59.8,
       "pos_xz": [
-        -1550.0,
-        -2100.0
+        -4650.0,
+        -6300.0
       ],
       "style": "charter_spire",
       "is_spawn": false,
@@ -352,8 +352,8 @@
       "name": "Petrel Catamaran",
       "alt_km": 61.0,
       "pos_xz": [
-        2480.0,
-        1280.0
+        7440.0,
+        3840.0
       ],
       "style": "charter_catamaran",
       "is_spawn": false,
@@ -364,8 +364,8 @@
       "name": "Spyglass Observatory",
       "alt_km": 62.6,
       "pos_xz": [
-        -1880.0,
-        1620.0
+        -5640.0,
+        4860.0
       ],
       "style": "charter_observatory",
       "is_spawn": false,
@@ -376,8 +376,8 @@
       "name": "Foremast Tower",
       "alt_km": 58.9,
       "pos_xz": [
-        640.0,
-        1980.0
+        1920.0,
+        5940.0
       ],
       "style": "charter_spire",
       "is_spawn": false,
@@ -388,8 +388,8 @@
       "name": "Albatross Catamaran",
       "alt_km": 61.8,
       "pos_xz": [
-        -2680.0,
-        320.0
+        -8040.0,
+        960.0
       ],
       "style": "charter_catamaran",
       "is_spawn": false,
@@ -400,8 +400,8 @@
       "name": "Fairwind Exchange",
       "alt_km": 54.6,
       "pos_xz": [
-        580.0,
-        260.0
+        1740.0,
+        780.0
       ],
       "style": "charter_market",
       "market_type": "legal",
@@ -413,8 +413,8 @@
       "name": "Shadow Cove",
       "alt_km": 46.4,
       "pos_xz": [
-        -520.0,
-        380.0
+        -1560.0,
+        1140.0
       ],
       "style": "black_market_den",
       "market_type": "illegal",
@@ -427,11 +427,11 @@
       "id": "kraken_maelstrom",
       "kind": "storm_vortex",
       "pos_xz": [
-        200.0,
-        -40.0
+        600.0,
+        -120.0
       ],
       "alt_km": 46.5,
-      "radius_m": 150.0,
+      "radius_m": 300.0,
       "height_km": 6.0,
       "vertical_ms": -6.5,
       "swirl_ms": 14.0,
@@ -442,11 +442,11 @@
       "id": "squall_cyclone",
       "kind": "storm_vortex",
       "pos_xz": [
-        -130.0,
-        -390.0
+        -390.0,
+        -1170.0
       ],
       "alt_km": 47.5,
-      "radius_m": 130.0,
+      "radius_m": 260.0,
       "height_km": 5.0,
       "vertical_ms": 6.0,
       "swirl_ms": 12.0,
@@ -457,12 +457,12 @@
       "id": "thermal_north",
       "kind": "updraft",
       "pos_xz": [
-        70.0,
-        -330.0
+        210.0,
+        -990.0
       ],
-      "alt_km": 53.0,
-      "radius_m": 180.0,
-      "height_km": 8.0,
+      "alt_km": 56.5,
+      "radius_m": 360.0,
+      "height_km": 15.0,
       "vertical_ms": 10.5,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
@@ -472,12 +472,12 @@
       "id": "thermal_west",
       "kind": "updraft",
       "pos_xz": [
-        -220.0,
-        -120.0
+        -660.0,
+        -360.0
       ],
-      "alt_km": 50.5,
-      "radius_m": 160.0,
-      "height_km": 6.0,
+      "alt_km": 55.75,
+      "radius_m": 320.0,
+      "height_km": 16.5,
       "vertical_ms": 9.0,
       "swirl_ms": 3.0,
       "lightning_rate": 0.0,
@@ -487,11 +487,11 @@
       "id": "underclouds_sink",
       "kind": "downdraft",
       "pos_xz": [
-        260.0,
-        -400.0
+        780.0,
+        -1200.0
       ],
       "alt_km": 49.0,
-      "radius_m": 200.0,
+      "radius_m": 400.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
@@ -502,12 +502,12 @@
       "id": "thermal_east",
       "kind": "updraft",
       "pos_xz": [
-        780.0,
-        -360.0
+        2340.0,
+        -1080.0
       ],
-      "alt_km": 54.5,
-      "radius_m": 220.0,
-      "height_km": 8.0,
+      "alt_km": 57.25,
+      "radius_m": 440.0,
+      "height_km": 13.5,
       "vertical_ms": 11.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
@@ -517,12 +517,12 @@
       "id": "thermal_north_west",
       "kind": "updraft",
       "pos_xz": [
-        -680.0,
-        -760.0
+        -2040.0,
+        -2280.0
       ],
-      "alt_km": 55.5,
-      "radius_m": 220.0,
-      "height_km": 8.0,
+      "alt_km": 57.75,
+      "radius_m": 440.0,
+      "height_km": 12.5,
       "vertical_ms": 11.0,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
@@ -532,11 +532,11 @@
       "id": "southern_vortex",
       "kind": "storm_vortex",
       "pos_xz": [
-        -540.0,
-        680.0
+        -1620.0,
+        2040.0
       ],
       "alt_km": 46.8,
-      "radius_m": 160.0,
+      "radius_m": 320.0,
       "height_km": 6.0,
       "vertical_ms": 7.0,
       "swirl_ms": 14.5,
@@ -547,11 +547,11 @@
       "id": "eastern_abyss",
       "kind": "downdraft",
       "pos_xz": [
-        1080.0,
-        640.0
+        3240.0,
+        1920.0
       ],
       "alt_km": 49.0,
-      "radius_m": 220.0,
+      "radius_m": 440.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
@@ -562,12 +562,12 @@
       "id": "thermal_far_east",
       "kind": "updraft",
       "pos_xz": [
-        2040.0,
-        -1120.0
+        6120.0,
+        -3360.0
       ],
-      "alt_km": 54.0,
-      "radius_m": 240.0,
-      "height_km": 8.0,
+      "alt_km": 57.0,
+      "radius_m": 480.0,
+      "height_km": 14.0,
       "vertical_ms": 11.5,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
@@ -577,12 +577,12 @@
       "id": "thermal_far_west",
       "kind": "updraft",
       "pos_xz": [
-        -2060.0,
-        -960.0
+        -6180.0,
+        -2880.0
       ],
-      "alt_km": 55.0,
-      "radius_m": 240.0,
-      "height_km": 8.0,
+      "alt_km": 57.5,
+      "radius_m": 480.0,
+      "height_km": 13.0,
       "vertical_ms": 11.5,
       "swirl_ms": 2.0,
       "lightning_rate": 0.0,
@@ -592,11 +592,11 @@
       "id": "south_east_maelstrom",
       "kind": "storm_vortex",
       "pos_xz": [
-        1260.0,
-        1780.0
+        3780.0,
+        5340.0
       ],
       "alt_km": 46.5,
-      "radius_m": 180.0,
+      "radius_m": 360.0,
       "height_km": 6.0,
       "vertical_ms": 6.5,
       "swirl_ms": 14.0,
@@ -607,11 +607,11 @@
       "id": "south_west_abyss",
       "kind": "downdraft",
       "pos_xz": [
-        -1860.0,
-        1120.0
+        -5580.0,
+        3360.0
       ],
       "alt_km": 49.0,
-      "radius_m": 220.0,
+      "radius_m": 440.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
@@ -626,8 +626,8 @@
         "name": "Leviathan Floater",
         "alt_km": 53.2,
         "pos_xz": [
-          85.0,
-          -95.0
+          255.0,
+          -285.0
         ],
         "radius_m": 24.0,
         "drift_radius_m": 45.0,
@@ -638,8 +638,8 @@
         "name": "Lone Floater",
         "alt_km": 57.5,
         "pos_xz": [
-          -190.0,
-          -340.0
+          -570.0,
+          -1020.0
         ],
         "radius_m": 12.5,
         "drift_radius_m": 55.0,
@@ -650,8 +650,8 @@
         "name": "Young Wandering Floater",
         "alt_km": 51.2,
         "pos_xz": [
-          -95.0,
-          -60.0
+          -285.0,
+          -180.0
         ],
         "radius_m": 5.2,
         "drift_radius_m": 35.0,
@@ -662,8 +662,8 @@
         "name": "Northern Titan Floater",
         "alt_km": 59.0,
         "pos_xz": [
-          420.0,
-          -1080.0
+          1260.0,
+          -3240.0
         ],
         "radius_m": 26.5,
         "drift_radius_m": 50.0,
@@ -674,8 +674,8 @@
         "name": "Western Shadow Floater",
         "alt_km": 55.4,
         "pos_xz": [
-          -980.0,
-          -480.0
+          -2940.0,
+          -1440.0
         ],
         "radius_m": 21.0,
         "drift_radius_m": 50.0,
@@ -686,8 +686,8 @@
         "name": "Southern Drift Floater",
         "alt_km": 52.6,
         "pos_xz": [
-          -320.0,
-          560.0
+          -960.0,
+          1680.0
         ],
         "radius_m": 17.5,
         "drift_radius_m": 45.0,
@@ -698,8 +698,8 @@
         "name": "High Zephyr Floater",
         "alt_km": 60.2,
         "pos_xz": [
-          -620.0,
-          -1380.0
+          -1860.0,
+          -4140.0
         ],
         "radius_m": 14.0,
         "drift_radius_m": 55.0,
@@ -710,8 +710,8 @@
         "name": "Eastern Dawn Floater",
         "alt_km": 56.8,
         "pos_xz": [
-          2750.0,
-          700.0
+          8250.0,
+          2100.0
         ],
         "radius_m": 14.0,
         "drift_radius_m": 55.0,
@@ -723,8 +723,8 @@
         "name": "Western Mist Floater",
         "alt_km": 52.4,
         "pos_xz": [
-          -2900.0,
-          -1200.0
+          -8700.0,
+          -3600.0
         ],
         "radius_m": 8.5,
         "drift_radius_m": 40.0,
@@ -736,8 +736,8 @@
         "name": "Southern Colossus",
         "alt_km": 50.2,
         "pos_xz": [
-          1400.0,
-          2300.0
+          4200.0,
+          6900.0
         ],
         "radius_m": 26.0,
         "drift_radius_m": 50.0,
@@ -749,8 +749,8 @@
         "name": "Northern Lantern Floater",
         "alt_km": 60.4,
         "pos_xz": [
-          2900.0,
-          -2400.0
+          8700.0,
+          -7200.0
         ],
         "radius_m": 6.5,
         "drift_radius_m": 35.0,
@@ -762,8 +762,8 @@
         "name": "South-West Watcher",
         "alt_km": 49.6,
         "pos_xz": [
-          -2400.0,
-          2100.0
+          -7200.0,
+          6300.0
         ],
         "radius_m": 11.0,
         "drift_radius_m": 45.0,
@@ -775,8 +775,8 @@
         "name": "High Ghost Floater",
         "alt_km": 61.2,
         "pos_xz": [
-          -300.0,
-          2350.0
+          -900.0,
+          7050.0
         ],
         "radius_m": 5.4,
         "drift_radius_m": 30.0,
@@ -788,8 +788,8 @@
         "name": "Eastern Pilgrim Floater",
         "alt_km": 57.0,
         "pos_xz": [
-          3050.0,
-          900.0
+          9150.0,
+          2700.0
         ],
         "radius_m": 18.0,
         "drift_radius_m": 60.0,
@@ -801,8 +801,8 @@
         "name": "Northern Hermit Floater",
         "alt_km": 54.8,
         "pos_xz": [
-          -540.0,
-          -2420.0
+          -1620.0,
+          -7260.0
         ],
         "radius_m": 9.0,
         "drift_radius_m": 40.0,
@@ -816,8 +816,8 @@
         "name": "Golden Haze Flock",
         "alt_km": 54.0,
         "center_xz": [
-          -180.0,
-          -180.0
+          -540.0,
+          -540.0
         ],
         "drift_radius_m": 75.0,
         "drift_speed_ms": 3.2,
@@ -869,8 +869,8 @@
         "name": "Sulphur Flock",
         "alt_km": 49.2,
         "center_xz": [
-          190.0,
-          -290.0
+          570.0,
+          -870.0
         ],
         "drift_radius_m": 65.0,
         "drift_speed_ms": 2.8,
@@ -914,8 +914,8 @@
         "name": "High Crown Flock",
         "alt_km": 57.0,
         "center_xz": [
-          640.0,
-          -760.0
+          1920.0,
+          -2280.0
         ],
         "drift_radius_m": 65.0,
         "drift_speed_ms": 3.0,
@@ -959,8 +959,8 @@
         "name": "West Wind Flock",
         "alt_km": 53.6,
         "center_xz": [
-          -1150.0,
-          -140.0
+          -3450.0,
+          -420.0
         ],
         "drift_radius_m": 65.0,
         "drift_speed_ms": 3.0,
@@ -1004,8 +1004,8 @@
         "name": "Southern Twilight Flock",
         "alt_km": 50.4,
         "center_xz": [
-          220.0,
-          740.0
+          660.0,
+          2220.0
         ],
         "drift_radius_m": 65.0,
         "drift_speed_ms": 3.0,
@@ -1049,8 +1049,8 @@
         "name": "Far East Dawn Flock",
         "alt_km": 55.6,
         "center_xz": [
-          2650.0,
-          520.0
+          7950.0,
+          1560.0
         ],
         "drift_radius_m": 70.0,
         "drift_speed_ms": 3.0,
@@ -1095,8 +1095,8 @@
         "name": "Western Dusk Flock",
         "alt_km": 51.8,
         "center_xz": [
-          -2650.0,
-          -1750.0
+          -7950.0,
+          -5250.0
         ],
         "drift_radius_m": 65.0,
         "drift_speed_ms": 3.4,
@@ -1143,8 +1143,8 @@
         "name": "Mercer Herd",
         "alt_km": 47.4,
         "center_xz": [
-          235.0,
-          -145.0
+          705.0,
+          -435.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.0,
@@ -1180,8 +1180,8 @@
         "name": "Midchannel Harvester Convoy",
         "alt_km": 51.0,
         "center_xz": [
-          125.0,
-          -255.0
+          375.0,
+          -765.0
         ],
         "drift_radius_m": 60.0,
         "drift_speed_ms": 2.4,
@@ -1225,8 +1225,8 @@
         "name": "Northern Charter Herd",
         "alt_km": 52.2,
         "center_xz": [
-          -720.0,
-          -860.0
+          -2160.0,
+          -2580.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.2,
@@ -1262,8 +1262,8 @@
         "name": "East Wind Herd",
         "alt_km": 48.2,
         "center_xz": [
-          1040.0,
-          -480.0
+          3120.0,
+          -1440.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.2,
@@ -1299,8 +1299,8 @@
         "name": "Southern Herd",
         "alt_km": 51.6,
         "center_xz": [
-          -960.0,
-          540.0
+          -2880.0,
+          1620.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.2,
@@ -1336,8 +1336,8 @@
         "name": "Hollis Abyssal Rig",
         "alt_km": 45.6,
         "center_xz": [
-          -1480.0,
-          -1420.0
+          -4440.0,
+          -4260.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.0,
@@ -1374,8 +1374,8 @@
         "name": "Marlowe Bathyscaphe Fleet",
         "alt_km": 46.2,
         "center_xz": [
-          1820.0,
-          1460.0
+          5460.0,
+          4380.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.0,
@@ -1412,8 +1412,8 @@
         "name": "Bowden Siphonophore Convoy",
         "alt_km": 47.0,
         "center_xz": [
-          -2360.0,
-          1340.0
+          -7080.0,
+          4020.0
         ],
         "drift_radius_m": 60.0,
         "drift_speed_ms": 1.8,
@@ -1450,8 +1450,8 @@
         "name": "Dunmore Sulphur Dredgers",
         "alt_km": 45.8,
         "center_xz": [
-          2320.0,
-          -1380.0
+          6960.0,
+          -4140.0
         ],
         "drift_radius_m": 55.0,
         "drift_speed_ms": 2.2,
@@ -1488,8 +1488,8 @@
         "name": "Vance Deep Watch",
         "alt_km": 46.8,
         "center_xz": [
-          480.0,
-          -2180.0
+          1440.0,
+          -6540.0
         ],
         "drift_radius_m": 50.0,
         "drift_speed_ms": 2.0,

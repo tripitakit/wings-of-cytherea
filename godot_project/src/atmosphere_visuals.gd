@@ -63,20 +63,20 @@ const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
 const SURFACE_GLOW_START_KM: float = 42.0
 const SURFACE_GLOW_FULL_KM: float = 32.0
 const SURFACE_GLOW_ALT_KM: float = 12.0
-const SURFACE_GLOW_SIZE_M: float = 8000.0
+const SURFACE_GLOW_SIZE_M: float = 24000.0
 const SURFACE_GLOW_COLORS: Array[Color] = [Color(0.25, 1.0, 0.45), Color(1.0, 0.2, 0.85), Color(0.85, 1.0, 0.15)]
 const SURFACE_GLOW_LIGHT_ENERGY: float = 0.6
 const SURFACE_GLOW_FOG_TINT: float = 0.2
 ## Un giro completo dei tre toni della luce (s).
 const SURFACE_GLOW_CYCLE_S: float = 15.0
-const CLOUD_PLANE_SIZE: float = 5600.0
+const CLOUD_PLANE_SIZE: float = 16800.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
 ## lato della mesh e' 65 * 87.5 m: il passo dei vertici coincide con lo snap (niente
 ## "nuoto" del rilievo mentre gli strati seguono il pilota).
 const CLOUD_SUBDIVISIONS: int = 64
 const CLOUD_SNAP_STEP_M: float = 87.5
 const CLOUD_MESH_SIZE_M: float = CLOUD_SNAP_STEP_M * (CLOUD_SUBDIVISIONS + 1)
-const FOG_DENSITY_SCALE: float = 0.55
+const FOG_DENSITY_SCALE: float = 0.3
 ## Fascia di quiete tra i due oceani di nuvole.
 const CALM_BAND_MIN_KM: float = 51.0
 const CALM_BAND_MAX_KM: float = 56.5
