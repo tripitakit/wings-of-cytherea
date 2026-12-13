@@ -61,6 +61,7 @@ func _initialize() -> void:
 	_run("atmosphere_json_habitats", _test_json_habitats)
 	_run("atmosphere_out_of_range_layers", _test_out_of_range_layers)
 	_run("suit_overheat_at_42km", _test_suit_overheat_42km)
+	_run("suit_heat_rise_capped", _test_suit_heat_rise_capped)
 	_run("suit_cooling_compensates_at_47km", _test_suit_cooling_47km)
 	_run("suit_no_energy_dangerous_at_47km", _test_suit_no_energy)
 	_run("suit_resources_drain_and_hypoxia", _test_suit_hypoxia)
@@ -258,6 +259,7 @@ func _process(_delta: float) -> bool:
 		_run("first_person_camera_in_scene", _test_first_person_scene)
 		_run("wing_damage_in_scene", _test_wing_damage_scene)
 		_run("lightning_hit_in_scene", _test_lightning_hit_scene)
+		_run("safety_floor_not_instant_death", _test_safety_floor_scene)
 		_run("lightning_hit_hud", _test_lightning_hit_hud)
 		_run("scene_performance_budget", _test_scene_performance_budget)
 		_run("habitat_lod_physics_and_animation", _test_habitat_lod)
@@ -449,6 +451,76 @@ func _test_suit_overheat_42km() -> void:
 	var t2 := _simulate_suit(suit2, m.sample(43.5), 90.0, 1.0 / 60.0, 0.0, false)
 	_check(suit2.status == SuitSystemsScript.Status.OVERHEAT, "OVERHEAT a 43.5 km")
 	_check(t2 >= 32.0 and t2 <= 50.0, "a 43.5 km morte in ~32-50 s (t=%.2f)" % t2)
+
+
+## Il calore della tuta sale al massimo di MAX_HEAT_RISE_PER_S: da 0 a 100 servono almeno 20 s,
+## a qualsiasi temperatura, anche senza energia e con la tuta corrosa. Niente salti.
+func _test_suit_heat_rise_capped() -> void:
+	_approx(SuitSystemsScript.MAX_HEAT_RISE_PER_S, 5.0, 0.0, "calore: al massimo +5%/s")
+	var m := _model()
+	for case in [[143.0, false], [160.0, false], [250.0, false], [143.0, true]]:
+		var suit := SuitSystemsScript.new()
+		if bool(case[1]):
+			suit.energy = 0.0
+			suit.acid_wear = 100.0
+		var atmo := m.sample(40.0)
+		atmo["temp_c"] = float(case[0])
+		var dt := 1.0 / 60.0
+		var t := 0.0
+		var max_jump := 0.0
+		var prev := suit.suit_heat
+		while t < 60.0 and suit.status == SuitSystemsScript.Status.ALIVE:
+			suit.step(dt, atmo, 0.0, false, false)
+			max_jump = maxf(max_jump, suit.suit_heat - prev)
+			prev = suit.suit_heat
+			t += dt
+		var label := "%.0f C%s" % [float(case[0]), " senza energia, tuta corrosa" if bool(case[1]) else ""]
+		_check(suit.status == SuitSystemsScript.Status.OVERHEAT, "%s: alla fine OVERHEAT" % label)
+		_check(t >= 20.0 - 0.001, "%s: almeno 20 s da 0 a 100 (t=%.2f)" % [label, t])
+		_check(max_jump <= SuitSystemsScript.MAX_HEAT_RISE_PER_S * dt + 1e-5, "%s: nessun salto (max %.4f per passo)" % [label, max_jump])
+
+
+## Bug: a 39.5 km (143 C) il pavimento di sicurezza uccideva all'istante con il calore a 100%.
+## Ora e' un fondo solido: il pilota resta in vita e il calore sale gradualmente fino alla morte.
+func _test_safety_floor_scene() -> void:
+	var player := _scene.get_node_or_null("Player") as CharacterBody3D
+	if player == null:
+		_check(false, "Player presente")
+		return
+	if int(player.get("state")) == 2:
+		player.call("respawn")
+	if int(player.get("state")) == 0:
+		player.call("launch")
+	var suit: SuitSystemsScript = player.get("suit")
+	suit.reset()
+	var atmo_model: Variant = player.get("atmosphere")
+	var floor_y: float = atmo_model.call("altitude_km_to_world_y", PlayerControllerScript.SAFETY_FLOOR_ALT_KM)
+	var saved := player.global_position
+	player.global_position = Vector3(saved.x + 3000.0, floor_y - 5.0, saved.z)
+	player.velocity = Vector3(0.0, -30.0, 20.0)
+	player.set("pad_zone_station", null)   # lontano dagli habitat (le Area non si aggiornano qui)
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var prev := suit.suit_heat
+	var max_jump := 0.0
+	var lowest := INF
+	while t < 40.0 and int(player.get("state")) == 1:
+		player.velocity.y = minf(player.velocity.y, -5.0)   # continua a picchiare verso il basso
+		player.set("pad_zone_station", null)
+		player.call("_physics_process", dt)
+		max_jump = maxf(max_jump, suit.suit_heat - prev)
+		prev = suit.suit_heat
+		lowest = minf(lowest, player.global_position.y)
+		t += dt
+		if is_equal_approx(t, 1.0):
+			_check(suit.status == SuitSystemsScript.Status.ALIVE and suit.suit_heat < 10.0,
+				"dopo 1 s sul fondo: vivo, calore %.1f%%" % suit.suit_heat)
+	_check(lowest >= floor_y - 0.01, "il pilota non scende sotto il fondo (%.2f / %.2f)" % [lowest, floor_y])
+	_check(int(player.get("state")) == 2 and suit.status == SuitSystemsScript.Status.OVERHEAT, "alla fine muore di calore (stato %d, causa %s, calore %.1f, O2 %.1f, energia %.1f)" % [int(player.get("state")), str(player.get("death_cause")), suit.suit_heat, suit.oxygen, suit.energy])
+	_check(t >= 20.0 - 0.001, "morte dopo almeno 20 s (t=%.2f)" % t)
+	_check(max_jump <= SuitSystemsScript.MAX_HEAT_RISE_PER_S * dt + 1e-4, "calore senza salti (max %.4f per passo)" % max_jump)
+	player.call("respawn")
+	player.global_position = saved
 
 
 func _test_suit_cooling_47km() -> void:

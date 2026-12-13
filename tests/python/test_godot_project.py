@@ -256,7 +256,8 @@ class Suit:
         active = 0.0
         if self.energy > 0.0 and (heat_in > 0.0 or self.suit_heat > 0.0):
             active = c["ACTIVE_COOLING_MAX"] * eff
-        self.suit_heat = clamp(self.suit_heat + (heat_in - passive - active) * dt, 0.0, 100.0)
+        rate_heat = min(heat_in - passive - active, c["MAX_HEAT_RISE_PER_S"])
+        self.suit_heat = clamp(self.suit_heat + rate_heat * dt, 0.0, 100.0)
         use = c["IDLE_ENERGY_RATE"]
         if self.energy > 0.0:
             use += c["THRUST_ENERGY_RATE"] * thrust
@@ -723,6 +724,23 @@ def test_overheat_43_5km_32_to_50s(data, atmo_c, suit_c):
     assert 32.0 <= t <= 50.0, "a 43.5 km morte in ~32-50 s (t=%.1f)" % t
 
 
+def test_heat_rise_capped_20s_minimum(data, atmo_c, suit_c):
+    # Bug: a 40 km (143 C) il calore saliva a ~7.5%/s; ora al massimo 5%/s (>= 20 s da 0 a 100).
+    a = Atmosphere(data, atmo_c)
+    for temp in (143.0, 200.0):
+        atmo = dict(a.sample(40.0))
+        atmo["temp_c"] = temp
+        suit = Suit(suit_c)
+        t = run_suit(suit, atmo, 60.0)
+        assert suit.status == "OVERHEAT"
+        assert t >= 20.0 - 1e-6, "a %.0f C morte dopo almeno 20 s (t=%.1f)" % (temp, t)
+
+
+def test_safety_floor_is_not_instant_death():
+    text = read("src/player_controller.gd")
+    assert "suit.kill(SuitSystemsScript.Status.OVERHEAT)" not in text
+    assert "velocity.y = maxf(velocity.y, 0.0)" in text
+
 def test_active_cooling_compensates_up_to_about_107c(suit_c):
     s = Suit(suit_c)
     cap = suit_c["PASSIVE_COOLING"] + suit_c["ACTIVE_COOLING_MAX"]
@@ -881,7 +899,8 @@ def test_relaxed_balance_constants(suit_c):
     expect = {"HEAT_GAIN_PER_C": 0.14, "LETHAL_HEAT_BASE": 0.45, "LETHAL_HEAT_GAIN_PER_C": 0.08,
               "PASSIVE_COOLING": 0.7, "ACTIVE_COOLING_MAX": 3.1, "IDLE_ENERGY_RATE": 0.02,
               "THRUST_ENERGY_RATE": 0.24, "COOLING_ENERGY_RATE": 0.14, "OXYGEN_RATE": 0.15,
-              "OXYGEN_HEAT_MULTIPLIER": 1.25, "HEAT_THRESHOLD_C": 80.0, "LETHAL_TEMP_C": 117.0}
+              "OXYGEN_HEAT_MULTIPLIER": 1.25, "HEAT_THRESHOLD_C": 80.0, "LETHAL_TEMP_C": 117.0,
+              "MAX_HEAT_RISE_PER_S": 5.0}
     for k, v in expect.items():
         assert suit_c[k] == v, k
 

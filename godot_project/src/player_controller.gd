@@ -261,11 +261,12 @@ func _process_flying(delta: float, alt: float) -> void:
 	# Pallone a circuito chiuso: nessun ritiro automatico (il gas non si consuma).
 	suit.step(delta, last_atmo, thrust_ratio, balloon_active, false)
 
-	# Pavimento di sicurezza: sotto 39.5 km la tuta cede istantaneamente.
+	# Fondo solido a 39.5 km: non si scende oltre (fine dei dati dell'atmosfera). Nessuna morte
+	# istantanea: a ~143 C la tuta continua a scaldarsi gradualmente (SuitSystems.MAX_HEAT_RISE_PER_S).
 	var floor_y := atmosphere.altitude_km_to_world_y(SAFETY_FLOOR_ALT_KM)
 	if global_position.y < floor_y or alt < SAFETY_FLOOR_ALT_KM:
 		global_position.y = floor_y
-		suit.kill(SuitSystemsScript.Status.OVERHEAT)
+		velocity.y = maxf(velocity.y, 0.0)
 
 	if suit.status != SuitSystemsScript.Status.ALIVE:
 		_die(suit.status)
