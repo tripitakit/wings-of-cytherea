@@ -44,3 +44,13 @@ renders at 40, 35 and 25 km.
 - The ramp now starts at 46 km, just below the lowest habitat. It is full at 41 km.
 - The plane now stays `SURFACE_GLOW_DEPTH_M` (1500 m) below the pilot. It follows the pilot
   in X, Y and Z, so it can never be reached. The patches stay fixed in world X and Z.
+
+## Update: two tones and deep discharges
+- The palette is now fuchsia and orange only. Green and yellow are removed.
+- Deep electromagnetic discharges appear on the glow plane while the glow is on.
+  - Each one is a horizontal, jagged bolt with three branches. It lasts 0.7 s, with a flicker.
+  - At full glow a new bolt appears every 0.8–3.2 s, within 4.5 km of the pilot. They are
+    rarer while the ramp is low.
+  - At most three bolts are live at once.
+  - `AtmosphereVisuals` decides when and where bolts appear. It passes them to the shader and
+    flashes the light from below with the same envelope (`surface_bolt_envelope`).

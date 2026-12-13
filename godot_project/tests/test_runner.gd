@@ -6687,14 +6687,26 @@ func _test_surface_glow_factor() -> void:
 	_approx(V.surface_glow_factor(NAN), 0.0, 0.0, "NaN: spenti")
 	_approx(V.surface_glow_factor(INF), 0.0, 0.0, "INF: spenti")
 	var palette: Array = V.SURFACE_GLOW_COLORS
-	_check(palette.size() == 3, "tre colori")
-	if palette.size() == 3:
-		var g: Color = palette[0]
-		var f2: Color = palette[1]
-		var y: Color = palette[2]
-		_check(g.g > g.r and g.g > g.b, "verde")
-		_check(f2.r > f2.g and f2.b > f2.g, "fucsia")
-		_check(y.r > y.b and y.g > y.b and y.g >= y.r * 0.8, "giallo acido")
+	_check(palette.size() == 2, "due colori: fucsia e arancio")
+	if palette.size() == 2:
+		var f2: Color = palette[0]
+		var o: Color = palette[1]
+		_check(f2.r > f2.g * 3.0 and f2.b > f2.g * 2.0, "fucsia")
+		_check(o.r > o.g and o.g > o.b and o.g < o.r * 0.6, "arancio, non giallo")
+	for i in range(60):
+		var c: Color = V.surface_glow_color(0.5 * i)
+		_check(c.g < c.r * 0.6, "mai verde o giallo (t %.1f)" % (0.5 * i))
+	# Scariche: inviluppo del lampo, nullo fuori dalla durata.
+	_approx(V.surface_bolt_envelope(-0.1), 0.0, 0.0, "scarica non iniziata: buio")
+	_approx(V.surface_bolt_envelope(V.SURFACE_BOLT_DURATION_S), 0.0, 0.0, "scarica finita: buio")
+	_approx(V.surface_bolt_envelope(NAN), 0.0, 0.0, "NaN: buio")
+	_check(V.surface_bolt_envelope(0.0) > 0.9, "scarica: picco all'inizio")
+	var env_ok := true
+	for i in range(50):
+		var e: float = V.surface_bolt_envelope(V.SURFACE_BOLT_DURATION_S * i / 50.0)
+		env_ok = env_ok and e >= 0.0 and e <= 1.0
+	_check(env_ok, "inviluppo in [0, 1]")
+	_check(V.SURFACE_BOLT_SLOTS >= 2 and V.SURFACE_BOLT_BRANCHES >= 2, "piu' scariche insieme, ramificate")
 
 
 ## Sotto 46 km: piano luminoso SURFACE_GLOW_DEPTH_M sotto il pilota, luce dal basso e foschia tinta.
@@ -6740,8 +6752,42 @@ func _test_surface_glow_scene() -> void:
 	for i in range(240):
 		visuals.call("_update_surface_glow", 0.05)
 	_check(not light.light_color.is_equal_approx(c0), "il colore della luce cambia nel tempo")
+	# Scariche elettromagnetiche di profondita': nascono solo con i bagliori accesi e fanno
+	# lampeggiare la luce dal basso.
+	visuals.call("update_for_altitude", 41.0, model.sample(41.0), Vector3.ZERO)
+	var k41: float = V.surface_glow_factor(41.0)
+	var seen_bolt := false
+	var max_flash := 0.0
+	var bolt_in_shader := false
+	for i in range(600):
+		visuals.call("_update_surface_glow", 0.05)
+		var bolts: Array = visuals.get("surface_bolts")
+		if i == 0:
+			_check(bolts.size() == V.SURFACE_BOLT_SLOTS, "slot delle scariche")
+		for b: Dictionary in bolts:
+			if float(b["age"]) >= 0.0:
+				seen_bolt = true
+				var ab: float = (b["b"] as Vector2).distance_to(b["a"])
+				if i % 50 == 0:
+					_check(ab >= V.SURFACE_BOLT_LEN_M.x - 1.0 and ab <= V.SURFACE_BOLT_LEN_M.y + 1.0, "lunghezza della scarica (%.0f m)" % ab)
+		var flash: float = visuals.call("surface_bolt_flash")
+		max_flash = maxf(max_flash, flash)
+		if flash > 0.0:
+			if i % 25 == 0:
+				_approx(light.light_energy, k41 * (V.SURFACE_GLOW_LIGHT_ENERGY + flash * V.SURFACE_BOLT_FLASH_ENERGY), 0.0001, "lampo sulla luce dal basso")
+			var ages: Variant = mat.get_shader_parameter("bolt_age")
+			if ages is PackedFloat32Array or ages is Array:
+				for a in ages:
+					bolt_in_shader = bolt_in_shader or float(a) >= 0.0
+	_check(seen_bolt, "in 30 s sotto 41 km almeno una scarica")
+	_check(max_flash > 0.5, "lampo visibile (%.2f)" % max_flash)
+	_check(bolt_in_shader, "le scariche arrivano allo shader")
 	visuals.call("update_for_altitude", 52.0, model.sample(52.0), Vector3.ZERO)
 	_check(not glow.visible and not light.visible, "risalendo: di nuovo spenti")
+	var any_left := false
+	for b: Dictionary in visuals.get("surface_bolts"):
+		any_left = any_left or float(b["age"]) >= 0.0
+	_check(not any_left and float(visuals.call("surface_bolt_flash")) == 0.0, "sopra 46 km nessuna scarica")
 
 
 func _test_storm_funnels_scene() -> void:
