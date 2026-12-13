@@ -933,8 +933,10 @@ def test_resources_drain_in_flight(data, atmo_c, suit_c):
 def test_draft_spiral_voronoi():
     sh = read("shaders/draft_spiral.gdshader")
     assert "uniform float noise_cell_m" in sh
-    assert "vec3 voronoi(" in sh and re.search(r"voronoi\(UV / max\(noise_cell_m", sh), "rumore voronoi agganciato alle UV del nastro"
+    assert "vec3 voronoi(" in sh and re.search(r"UV\.x - flow_ms \* TIME", sh) and "voronoi(flow_uv / max(noise_cell_m" in sh, "rumore voronoi agganciato alle UV del nastro"
     assert "st.set_uv(" in func_body(read("src/atmosphere_visuals.gd"), "spiral_ribbon_mesh")
+    assert "uniform float flow_ms" in sh and "TIME" in sh, "celle che scorrono lungo il filo"
+    assert "uniform vec4 deck_y" in sh and "CAMERA_POSITION_WORLD" in sh, "nastro dietro i banchi attenuato"
 
 
 def test_acid_burns(data, atmo_c, suit_c):
