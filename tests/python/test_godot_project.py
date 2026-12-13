@@ -4972,6 +4972,11 @@ def test_hud_terminal_and_mission_panel_source():
         assert sig in text, sig
     assert "_mission_label" not in text, "contratto e crediti ora nel pannello strumenti"
     assert "instrument_panel.set_mission_info(" in func_body(text, "update_mission_panel")
+    assert "instrument_panel.set_upgrade_badges(" in func_body(text, "update_mission_panel"), "badge degli upgrade nel pannello"
+    panel = read("src/instrument_panel.gd")
+    assert "UpgradeCardScript.draw_category_icon(self" in func_body(panel, "_draw_badges"), "badge con le icone del mercato"
+    card = read("src/upgrade_card.gd")
+    assert "static func draw_category_icon(ci: CanvasItem, cat: String, c: Vector2, col: Color, w: float) -> void:" in card
     assert "set_anchors_preset" not in text.replace("control.set_anchors_preset(preset)", ""), "ancora solo via _place()"
     assert '"DOCKED - %s (resupply) [SPACE/F to take off]" % station_name' in text, "stringa DOCKED invariata"
     alarms = func_body(text, "_update_alarms")

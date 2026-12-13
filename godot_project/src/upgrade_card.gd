@@ -191,136 +191,140 @@ func _process(delta: float) -> void:
 
 func _draw_icon() -> void:
 	var col := ILLEGAL_LINE if illegal else LEGAL_LINE
-	var c := ICON_SIZE * 0.5
-	var w := 2.5
-	match category:
-		"engine":
-			_draw_turbine(c, col, w)
-		"suit":
-			_draw_shield(c, col, w)
-		"oxygen":
-			_draw_tank(c, col, w)
-		"wing_kit":
-			_draw_wing(c, col, w)
-		"comms_maser":
-			_draw_dish(c, col, w)
-		"floater_tech":
-			_draw_floater(c, col, w)
-		"weapons":
-			_draw_lance(c, col, w)
-		"defense":
-			_draw_chaff(c, col, w)
-		"illegal_tweaks":
-			_draw_governor(c, col, w)
-		_:
-			_draw_gear(c, col, w)
+	draw_category_icon(_icon, category, ICON_SIZE * 0.5, col, 2.5)
 	if state == STATE_INSTALLED:
 		var b := Vector2(ICON_SIZE.x - 9.0, 9.0)
 		_icon.draw_circle(b, 8.0, INSTALLED_COLOR)
 		_icon.draw_polyline(PackedVector2Array([b + Vector2(-4, 0), b + Vector2(-1, 3), b + Vector2(4, -3)]), Color.WHITE, 2.0, true)
 
 
-func _draw_turbine(c: Vector2, col: Color, w: float) -> void:
-	_icon.draw_arc(c, 22.0, 0.0, TAU, 40, col, w, true)
-	_icon.draw_arc(c, 4.0, 0.0, TAU, 16, col, w, true)
+## Icona della categoria centrata in c (circa 56 x 52 unita'), su qualsiasi CanvasItem:
+## la usano le schede del mercato e i badge del pannello strumenti (scalata).
+static func draw_category_icon(ci: CanvasItem, cat: String, c: Vector2, col: Color, w: float) -> void:
+	match cat:
+		"engine":
+			_draw_turbine(ci, c, col, w)
+		"suit":
+			_draw_shield(ci, c, col, w)
+		"oxygen":
+			_draw_tank(ci, c, col, w)
+		"wing_kit":
+			_draw_wing(ci, c, col, w)
+		"comms_maser":
+			_draw_dish(ci, c, col, w)
+		"floater_tech":
+			_draw_floater(ci, c, col, w)
+		"weapons":
+			_draw_lance(ci, c, col, w)
+		"defense":
+			_draw_chaff(ci, c, col, w)
+		"illegal_tweaks":
+			_draw_governor(ci, c, col, w)
+		_:
+			_draw_gear(ci, c, col, w)
+
+
+static func _draw_turbine(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	ci.draw_arc(c, 22.0, 0.0, TAU, 40, col, w, true)
+	ci.draw_arc(c, 4.0, 0.0, TAU, 16, col, w, true)
 	for i in 8:
 		var a := TAU * float(i) / 8.0
 		var d := Vector2(cos(a), sin(a))
 		var p := Vector2(-d.y, d.x)
-		_icon.draw_line(c + d * 5.0, c + d * 20.0 + p * 6.0, col, w * 0.8, true)
+		ci.draw_line(c + d * 5.0, c + d * 20.0 + p * 6.0, col, w * 0.8, true)
 
 
-func _draw_shield(c: Vector2, col: Color, w: float) -> void:
+static func _draw_shield(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
 	var pts := PackedVector2Array([c + Vector2(0, -24), c + Vector2(18, -17), c + Vector2(18, -2),
 		c + Vector2(12, 14), c + Vector2(0, 24), c + Vector2(-12, 14), c + Vector2(-18, -2),
 		c + Vector2(-18, -17), c + Vector2(0, -24)])
-	_icon.draw_polyline(pts, col, w, true)
+	ci.draw_polyline(pts, col, w, true)
 	for i in 3:
 		var y := -10.0 + float(i) * 9.0
-		_icon.draw_line(c + Vector2(-11, y), c + Vector2(11, y + 4.0), col, 1.5, true)
+		ci.draw_line(c + Vector2(-11, y), c + Vector2(11, y + 4.0), col, 1.5, true)
 
 
-func _draw_tank(c: Vector2, col: Color, w: float) -> void:
-	_rounded_rect(Rect2(c + Vector2(-11, -16), Vector2(22, 40)), 9.0, col, w)
-	_icon.draw_polyline(PackedVector2Array([c + Vector2(-4, -16), c + Vector2(-4, -23), c + Vector2(4, -23), c + Vector2(4, -16)]), col, w, true)
-	_icon.draw_line(c + Vector2(4, -21), c + Vector2(12, -21), col, w, true)
+static func _draw_tank(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	_rounded_rect(ci, Rect2(c + Vector2(-11, -16), Vector2(22, 40)), 9.0, col, w)
+	ci.draw_polyline(PackedVector2Array([c + Vector2(-4, -16), c + Vector2(-4, -23), c + Vector2(4, -23), c + Vector2(4, -16)]), col, w, true)
+	ci.draw_line(c + Vector2(4, -21), c + Vector2(12, -21), col, w, true)
 	var font := ThemeDB.fallback_font
 	if font != null:
-		_icon.draw_string(font, c + Vector2(-11, 9), "O2", HORIZONTAL_ALIGNMENT_CENTER, 22, 13, col)
+		ci.draw_string(font, c + Vector2(-11, 9), "O2", HORIZONTAL_ALIGNMENT_CENTER, 22, 13, col)
 
 
-func _draw_wing(c: Vector2, col: Color, w: float) -> void:
+static func _draw_wing(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
 	var a := c + Vector2(-28, 10)
 	var b := c + Vector2(28, -14)
 	var d := c + Vector2(10, 14)
-	_icon.draw_polyline(PackedVector2Array([a, b, d, a]), col, w, true)
+	ci.draw_polyline(PackedVector2Array([a, b, d, a]), col, w, true)
 	for i in 3:
 		var t := 0.3 + float(i) * 0.22
 		var top := a.lerp(b, t)
-		_icon.draw_line(top, top + Vector2(3, 8 - float(i) * 2.0), col, 1.8, true)
+		ci.draw_line(top, top + Vector2(3, 8 - float(i) * 2.0), col, 1.8, true)
 
 
-func _draw_dish(c: Vector2, col: Color, w: float) -> void:
+static func _draw_dish(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
 	var o := c + Vector2(-6, 6)
-	_icon.draw_arc(o, 18.0, PI * 0.75, PI * 1.75, 20, col, w, true)
-	_icon.draw_line(o + Vector2(-12.7, 12.7), o + Vector2(12.7, -12.7), col, w, true)
-	_icon.draw_line(o, o + Vector2(10, -10), col, w, true)
-	_icon.draw_line(o + Vector2(0, 2), o + Vector2(-4, 20), col, w, true)
+	ci.draw_arc(o, 18.0, PI * 0.75, PI * 1.75, 20, col, w, true)
+	ci.draw_line(o + Vector2(-12.7, 12.7), o + Vector2(12.7, -12.7), col, w, true)
+	ci.draw_line(o, o + Vector2(10, -10), col, w, true)
+	ci.draw_line(o + Vector2(0, 2), o + Vector2(-4, 20), col, w, true)
 	for r: float in [10.0, 17.0]:
-		_icon.draw_arc(o + Vector2(10, -10), r, -PI * 0.45, -PI * 0.05, 10, col, 1.8, true)
+		ci.draw_arc(o + Vector2(10, -10), r, -PI * 0.45, -PI * 0.05, 10, col, 1.8, true)
 
 
-func _draw_floater(c: Vector2, col: Color, w: float) -> void:
+static func _draw_floater(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
 	var o := c + Vector2(0, -8)
-	_icon.draw_arc(o, 18.0, PI, TAU, 24, col, w, true)
-	_icon.draw_line(o + Vector2(-18, 0), o + Vector2(18, 0), col, w, true)
+	ci.draw_arc(o, 18.0, PI, TAU, 24, col, w, true)
+	ci.draw_line(o + Vector2(-18, 0), o + Vector2(18, 0), col, w, true)
 	for x: float in [-11.0, -4.0, 4.0, 11.0]:
-		_icon.draw_polyline(PackedVector2Array([o + Vector2(x, 0), o + Vector2(x - 3.0, 10), o + Vector2(x + 2.0, 20), o + Vector2(x - 1.0, 28)]), col, 1.8, true)
+		ci.draw_polyline(PackedVector2Array([o + Vector2(x, 0), o + Vector2(x - 3.0, 10), o + Vector2(x + 2.0, 20), o + Vector2(x - 1.0, 28)]), col, 1.8, true)
 
 
-func _draw_lance(c: Vector2, col: Color, w: float) -> void:
-	_icon.draw_line(c + Vector2(-22, 20), c + Vector2(14, -16), col, w, true)
-	_icon.draw_line(c + Vector2(-14, 20), c + Vector2(-22, 12), col, w, true)
-	_icon.draw_polyline(PackedVector2Array([c + Vector2(14, -16), c + Vector2(10, -8), c + Vector2(18, -10), c + Vector2(22, -24)]), col, w, true)
-	_icon.draw_polyline(PackedVector2Array([c + Vector2(20, -20), c + Vector2(26, -14), c + Vector2(23, -8), c + Vector2(28, -2)]), col, 1.6, true)
+static func _draw_lance(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	ci.draw_line(c + Vector2(-22, 20), c + Vector2(14, -16), col, w, true)
+	ci.draw_line(c + Vector2(-14, 20), c + Vector2(-22, 12), col, w, true)
+	ci.draw_polyline(PackedVector2Array([c + Vector2(14, -16), c + Vector2(10, -8), c + Vector2(18, -10), c + Vector2(22, -24)]), col, w, true)
+	ci.draw_polyline(PackedVector2Array([c + Vector2(20, -20), c + Vector2(26, -14), c + Vector2(23, -8), c + Vector2(28, -2)]), col, 1.6, true)
 
 
-func _draw_chaff(c: Vector2, col: Color, w: float) -> void:
-	_icon.draw_arc(c + Vector2(-14, 14), 7.0, 0.0, TAU, 16, col, w, true)
+static func _draw_chaff(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	ci.draw_arc(c + Vector2(-14, 14), 7.0, 0.0, TAU, 16, col, w, true)
 	for i in 6:
 		var a := -PI * 0.5 + PI * 0.5 * float(i) / 5.0 - 0.1
 		var d := Vector2(cos(a), sin(a))
 		var s := c + Vector2(-14, 14) + d * 12.0
-		_icon.draw_line(s, s + d * (8.0 + float(i % 2) * 8.0), col, w * 0.8, true)
-		_icon.draw_rect(Rect2(s + d * 22.0 - Vector2(1.5, 1.5), Vector2(3, 3)), col)
+		ci.draw_line(s, s + d * (8.0 + float(i % 2) * 8.0), col, w * 0.8, true)
+		ci.draw_rect(Rect2(s + d * 22.0 - Vector2(1.5, 1.5), Vector2(3, 3)), col)
 
 
-func _draw_governor(c: Vector2, col: Color, w: float) -> void:
-	_icon.draw_arc(c + Vector2(0, 4), 20.0, PI, TAU, 24, col, w, true)
-	_icon.draw_line(c + Vector2(-20, 4), c + Vector2(20, 4), col, w, true)
-	_icon.draw_line(c + Vector2(0, 4), c + Vector2(15, -11), col, w, true)
+static func _draw_governor(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	ci.draw_arc(c + Vector2(0, 4), 20.0, PI, TAU, 24, col, w, true)
+	ci.draw_line(c + Vector2(-20, 4), c + Vector2(20, 4), col, w, true)
+	ci.draw_line(c + Vector2(0, 4), c + Vector2(15, -11), col, w, true)
 	# Sigillo spezzato: una X sopra la lancetta.
-	_icon.draw_line(c + Vector2(-9, 10), c + Vector2(9, 24), col, w, true)
-	_icon.draw_line(c + Vector2(9, 10), c + Vector2(-9, 24), col, w, true)
+	ci.draw_line(c + Vector2(-9, 10), c + Vector2(9, 24), col, w, true)
+	ci.draw_line(c + Vector2(9, 10), c + Vector2(-9, 24), col, w, true)
 
 
-func _draw_gear(c: Vector2, col: Color, w: float) -> void:
-	_icon.draw_arc(c, 14.0, 0.0, TAU, 32, col, w, true)
-	_icon.draw_arc(c, 5.0, 0.0, TAU, 16, col, w, true)
+static func _draw_gear(ci: CanvasItem, c: Vector2, col: Color, w: float) -> void:
+	ci.draw_arc(c, 14.0, 0.0, TAU, 32, col, w, true)
+	ci.draw_arc(c, 5.0, 0.0, TAU, 16, col, w, true)
 	for i in 8:
 		var a := TAU * float(i) / 8.0
 		var d := Vector2(cos(a), sin(a))
-		_icon.draw_line(c + d * 14.0, c + d * 21.0, col, w * 1.6, true)
+		ci.draw_line(c + d * 14.0, c + d * 21.0, col, w * 1.6, true)
 
 
-func _rounded_rect(r: Rect2, radius: float, col: Color, w: float) -> void:
+static func _rounded_rect(ci: CanvasItem, r: Rect2, radius: float, col: Color, w: float) -> void:
 	var tl := r.position
 	var br := r.end
-	_icon.draw_line(Vector2(tl.x + radius, tl.y), Vector2(br.x - radius, tl.y), col, w, true)
-	_icon.draw_line(Vector2(tl.x + radius, br.y), Vector2(br.x - radius, br.y), col, w, true)
-	_icon.draw_line(Vector2(tl.x, tl.y + radius), Vector2(tl.x, br.y - radius), col, w, true)
-	_icon.draw_line(Vector2(br.x, tl.y + radius), Vector2(br.x, br.y - radius), col, w, true)
-	_icon.draw_arc(Vector2(tl.x + radius, tl.y + radius), radius, PI, PI * 1.5, 8, col, w, true)
-	_icon.draw_arc(Vector2(br.x - radius, tl.y + radius), radius, PI * 1.5, TAU, 8, col, w, true)
-	_icon.draw_arc(Vector2(br.x - radius, br.y - radius), radius, 0.0, PI * 0.5, 8, col, w, true)
-	_icon.draw_arc(Vector2(tl.x + radius, br.y - radius), radius, PI * 0.5, PI, 8, col, w, true)
+	ci.draw_line(Vector2(tl.x + radius, tl.y), Vector2(br.x - radius, tl.y), col, w, true)
+	ci.draw_line(Vector2(tl.x + radius, br.y), Vector2(br.x - radius, br.y), col, w, true)
+	ci.draw_line(Vector2(tl.x, tl.y + radius), Vector2(tl.x, br.y - radius), col, w, true)
+	ci.draw_line(Vector2(br.x, tl.y + radius), Vector2(br.x, br.y - radius), col, w, true)
+	ci.draw_arc(Vector2(tl.x + radius, tl.y + radius), radius, PI, PI * 1.5, 8, col, w, true)
+	ci.draw_arc(Vector2(br.x - radius, tl.y + radius), radius, PI * 1.5, TAU, 8, col, w, true)
+	ci.draw_arc(Vector2(br.x - radius, br.y - radius), radius, 0.0, PI * 0.5, 8, col, w, true)
+	ci.draw_arc(Vector2(tl.x + radius, br.y - radius), radius, PI * 0.5, PI, 8, col, w, true)

@@ -255,29 +255,36 @@ func select_target_station_by_id(habitat_id: String) -> Node3D:
 	return null
 
 
-## Crediti + contratto attivo (obiettivo e distanza) nella targa del pannello strumenti.
+## Crediti + contratto attivo (obiettivo e distanza) nella targa del pannello strumenti,
+## badge degli upgrade installati sopra.
 func update_mission_panel() -> void:
 	if instrument_panel == null:
 		return
 	if mission_system == null:
 		instrument_panel.set_mission_info(0, "")
+		instrument_panel.set_upgrade_badges([])
 		return
+	var badges: Array = []
+	for id: Variant in mission_system.purchased_upgrade_ids:
+		var u := mission_system.get_upgrade(str(id))
+		if not u.is_empty():
+			badges.append({"category": str(u.get("category", "")), "illegal": str(u.get("market", "")) == "illegal"})
+	instrument_panel.set_upgrade_badges(badges)
 	var lines := PackedStringArray()
 	var m := mission_system.get_active_mission()
 	if m.is_empty():
-		lines.append("No active contract")
-		lines.append("Open the terminal [M] at a habitat")
+		lines.append("No contract · [M] at a habitat")
 	else:
-		lines.append("T%d  %s" % [int(m["tier"]), str(m["title"])])
+		# Ricompensa in testa: se il titolo e' lungo si tronca il titolo, non i crediti.
+		lines.append("T%d  +%d CR  %s" % [int(m["tier"]), int(m["reward_credits"]), str(m["title"])])
 		var objective_id := mission_system.get_objective_station_id()
-		var verb := "PICK UP at" if mission_system.active_stage == MissionSystemScript.Stage.PICKUP else "DELIVER to"
-		lines.append("%s %s" % [verb, _habitat_name(objective_id)])
-		var tail := "+%d CR" % int(m["reward_credits"])
+		var verb := "PICK UP" if mission_system.active_stage == MissionSystemScript.Stage.PICKUP else "DELIVER"
+		var parts := PackedStringArray(["%s %s" % [verb, _habitat_name(objective_id)]])
 		var tgt := _station_by_id(objective_id)
 		if tgt != null and player != null:
 			var tp := tgt.global_position if tgt.is_inside_tree() else tgt.position
-			tail = "%s  ·  %s" % [distance_text(player.global_position.distance_to(tp)), tail]
-		lines.append(tail)
+			parts.append(distance_text(player.global_position.distance_to(tp)))
+		lines.append(" · ".join(parts))
 	instrument_panel.set_mission_info(mission_system.credits, "\n".join(lines))
 
 
