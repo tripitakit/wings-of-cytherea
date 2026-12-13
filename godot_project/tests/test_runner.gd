@@ -6277,46 +6277,14 @@ func _test_cloud_decks_scene() -> void:
 		_check(float(mat.get_shader_parameter("relief_height")) > 0.0, "rilievo 3D attivo su %s" % layer.name)
 		_check(mat.get_shader_parameter("sun_dir") is Vector3, "direzione del sole passata allo shader")
 		_check(fposmod(layer.position.x, V.CLOUD_SNAP_STEP_M) < 0.001 or fposmod(layer.position.x, V.CLOUD_SNAP_STEP_M) > V.CLOUD_SNAP_STEP_M - 0.001, "strato agganciato al passo di 87.5 m")
-	var billows: Array = visuals.get("cloud_billows")
-	_check(V.BILLOW_SPAN_M == 1800.0, "cumuli in un raggio di 1800 m")
 	_check(V.CLOUD_PLANE_SIZE == 16800.0 and V.CLOUD_SNAP_STEP_M == 131.0, "piano nuvole 16800 m, passo 131 m")
-	_check(billows.size() == 36, "36 cumuli 3D (%d)" % billows.size())
-	var root_b := visuals.get_node_or_null("CloudBillows")
-	_check(root_b != null and root_b.get_child_count() == 36, "contenitore CloudBillows")
-	var model := _model()
-	var lower := 0
-	var upper := 0
-	for b: Node3D in billows:
-		var alt := model.world_y_to_altitude_km(b.global_position.y)
-		var is_lower := bool(b.get_meta("lower", false))
-		if is_lower and alt >= 50.3 - 0.01 and alt <= 50.8 + 0.01:
-			lower += 1
-		elif not is_lower and alt >= 56.2 - 0.01 and alt <= 56.7 + 0.01:
-			upper += 1
-		var lobes := b.get_child_count()
-		_check(lobes >= 3 and lobes <= 4, "3-4 lobi per cumulo")
-		for lobe: MeshInstance3D in b.get_children():
-			var sm := lobe.mesh as SphereMesh
-			_check(sm != null and sm.radius >= 35.0 and sm.radius <= 95.0, "lobo di raggio 35-95 m")
-			_check(lobe.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "cumuli senza ombre")
-			var m := lobe.material_override as StandardMaterial3D
-			var want_alpha := V.BILLOW_LOWER_ALPHA if bool(b.get_meta("lower", false)) else V.BILLOW_UPPER_ALPHA
-			_check(m != null and m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and m.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL,
-				"cumulo illuminato per pixel")
-			_check(m != null and is_equal_approx(m.roughness, 0.95) and m.emission_enabled and is_equal_approx(m.albedo_color.a, want_alpha),
-				"cumulo ruvido, emissione morbida, opacita' %.2f" % want_alpha)
-	_check(lower == 22 and upper == 14, "22 torri sul mare inferiore e 14 banchi sotto la volta (%d / %d)" % [lower, upper])
-	# Deriva col vento e riposizionamento attorno al pilota.
-	var player := _scene.get_node_or_null("Player") as Node3D
-	var b0: Node3D = billows[0]
-	var base0: Vector2 = b0.get_meta("base_xz")
-	visuals.call("_update_billows", 1.0, player.global_position)
-	var base1: Vector2 = b0.get_meta("base_xz")
-	_check(base1.x > base0.x, "i cumuli derivano verso +X col vento")
-	for b: Node3D in billows:
-		var off := Vector2(b.position.x - player.global_position.x, b.position.z - player.global_position.z)
-		_check(absf(off.x) <= V.BILLOW_SPAN_M * 0.5 + 0.01 and absf(off.y) <= V.BILLOW_SPAN_M * 0.5 + 0.01, "cumulo attorno al pilota")
-
+	# Niente cumuli 3D isolati (sferoidi gialli): si confondevano con i floater.
+	_check(visuals.get_node_or_null("CloudBillows") == null and visuals.get("cloud_billows") == null, "nessun cumulo 3D isolato")
+	var spheres := 0
+	for n in visuals.find_children("*", "MeshInstance3D", true, false):
+		if (n as MeshInstance3D).mesh is SphereMesh:
+			spheres += 1
+	_check(spheres == 0, "nessuna sfera nelle nuvole (%d)" % spheres)
 
 func _test_calm_band_visuals() -> void:
 	var visuals := _scene.get_node_or_null("AtmosphereVisuals")

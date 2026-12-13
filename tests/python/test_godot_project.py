@@ -2910,7 +2910,6 @@ def test_expanded_visual_constants():
     assert "far = 25000.0" in func_body(cam, "_ready")
     c = gd_constants("src/atmosphere_visuals.gd")
     assert (c["CLOUD_PLANE_SIZE"], c["CLOUD_SNAP_STEP_M"], c["CLOUD_SUBDIVISIONS"]) == (16800.0, 131.0, 128)
-    assert (c["BILLOW_SPAN_M"], c["BILLOW_CLUSTER_COUNT"], c["BILLOW_LOWER_COUNT"]) == (1800.0, 36, 22)
     # La nebbia delle nuvole sfuma entro il bordo della mesh (lato = 65 * 87.5 = 5687.5 m).
     assert c["CLOUD_PLANE_SIZE"] * 0.5 < c["CLOUD_SNAP_STEP_M"] * (c["CLOUD_SUBDIVISIONS"] + 1) * 0.5
 
@@ -3869,32 +3868,16 @@ def test_cloud_decks_two_oceans():
     assert all(not (51.0 <= float(a) <= 56.5) for a, _r, _s in decks)
     c = gd_constants("src/atmosphere_visuals.gd")
     assert c["CLOUD_PLANE_SIZE"] == 16800.0 and c["CLOUD_SUBDIVISIONS"] == 128 and c["CLOUD_SNAP_STEP_M"] == 131.0
-    assert c["BILLOW_CLUSTER_COUNT"] == 36 and c["BILLOW_LOWER_COUNT"] == 22 and c["BILLOW_SPAN_M"] == 1800.0
-    assert (c["BILLOW_LOWER_ALPHA"], c["BILLOW_UPPER_ALPHA"]) == (0.78, 0.72)
-    assert (c["BILLOW_LOWER_EMISSION"], c["BILLOW_UPPER_EMISSION"], c["BILLOW_ROUGHNESS"]) == (0.18, 0.22, 0.95)
-    assert "const BILLOW_LOWER_ALT_KM: Vector2 = Vector2(50.3, 50.8)" in text
-    assert "const BILLOW_UPPER_ALT_KM: Vector2 = Vector2(56.2, 56.7)" in text
+    # Niente cumuli 3D isolati: sferoidi gialli che si confondevano con i floater.
+    assert "BILLOW" not in text and "_billow" not in text and "SphereMesh" not in text
     # PlaneMesh: suddivisioni + 1 segmenti -> passo dei vertici = lato / 65 = 87.5 m (= snap).
     assert "const CLOUD_MESH_SIZE_M: float = CLOUD_SNAP_STEP_M * (CLOUD_SUBDIVISIONS + 1)" in text
     build = func_body(text, "_build_clouds")
     for k in ("plane.subdivide_width = CLOUD_SUBDIVISIONS", "plane.subdivide_depth = CLOUD_SUBDIVISIONS",
-              '"relief_height"', '"deck_seed"', '"sun_dir"', "_build_billows()", "extra_cull_margin"):
+              '"relief_height"', '"deck_seed"', '"sun_dir"', "extra_cull_margin"):
         assert k in build, k
     proc = func_body(text, "_process")
     assert "snappedf(p.x, CLOUD_SNAP_STEP_M)" in proc and "snappedf(p.z, CLOUD_SNAP_STEP_M)" in proc
-    assert "_update_billows(delta, p)" in proc
-    bill = func_body(text, "_build_billows")
-    for k in ('"CloudBillows"', "BILLOW_LOWER_ALT_KM if lower else BILLOW_UPPER_ALT_KM", "lerpf(band.x, band.y",
-              "lerpf(35.0, 95.0", "SHADOW_CASTING_SETTING_OFF", "BILLOW_LOWER_COUNT",
-              "BILLOW_LOWER_ALPHA, BILLOW_LOWER_EMISSION", "BILLOW_UPPER_ALPHA, BILLOW_UPPER_EMISSION"):
-        assert k in bill, k
-    mat = func_body(text, "_billow_material")
-    for k in ("TRANSPARENCY_ALPHA", "SHADING_MODE_PER_PIXEL", "m.roughness = BILLOW_ROUGHNESS",
-              "m.emission_enabled = true", "color.r * emission_k"):
-        assert k in mat, k
-    assert "SHADING_MODE_UNSHADED" not in mat
-    assert "fposmod(" in func_body(text, "_update_billows")
-    assert "var cloud_billows: Array[Node3D] = []" in text
 
 
 def test_helmet_wind_constants_and_source():
