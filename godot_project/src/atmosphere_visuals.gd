@@ -25,8 +25,8 @@ const LIGHTNING_LIGHT_ENERGY: float = 16.0
 const SPIRAL_STRANDS: int = 2
 const SPIRAL_RADIUS_RATIO: float = 0.8
 const SPIRAL_PITCH_RATIO: float = 0.8
-## Larghezza del nastro rispetto al raggio della colonna (20-30 m).
-const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.12
+## Larghezza del nastro rispetto al raggio della colonna (85-130 m a scala 3x).
+const SPIRAL_RIBBON_WIDTH_RATIO: float = 0.18
 ## Frazione d'altezza in cui il nastro svanisce in cima e in fondo.
 const SPIRAL_END_FADE: float = 0.15
 const SPIRAL_SEGMENTS_PER_TURN: int = 40
@@ -34,6 +34,9 @@ const SPIRAL_FLOW: float = 0.3
 ## Il nastro svanisce vicino alla camera: invisibile sotto MIN, pieno da MAX (m).
 const SPIRAL_FADE_NEAR_M: float = 15.0
 const SPIRAL_FADE_FAR_M: float = 60.0
+## Nebbia propria del nastro, frazione di quella della scena (come per i vortici).
+const SPIRAL_FOG_REACH: float = 0.18
+const DRAFT_SPIRAL_SHADER := preload("res://shaders/draft_spiral.gdshader")
 ## Salita calda (rosso corallo), discesa fredda (blu ardesia): saturi quanto basta per non
 ## sparire nella nebbia dorata. Opacita' 0.5 al centro del nastro, sfumata a 0 sui bordi.
 ## Vortici di tempesta: imbuto a gusci concentrici animati da shader (rumore sulla GPU).
@@ -54,8 +57,8 @@ const STORM_FOG_COLOR: Color = Color(0.3, 0.22, 0.28)
 const STORM_FOG_TINT: float = 0.5
 ## L'imbuto ha una nebbia propria pari a questa frazione di quella della scena.
 const STORM_FUNNEL_FOG_REACH: float = 0.35
-const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.5)
-const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.25, 0.3, 0.6, 0.5)
+const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.6)
+const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.18, 0.26, 0.72, 0.6)
 
 ## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM (appena sotto
 ## l'habitat piu' basso), pieni a SURFACE_GLOW_FULL_KM. Il piano resta SURFACE_GLOW_DEPTH_M sotto
@@ -153,6 +156,8 @@ var _rain_material: StandardMaterial3D
 var _streak_material: StandardMaterial3D
 ## Materiali degli imbuti di tempesta (ricevono il lampo dei fulmini).
 var _funnel_materials: Array[ShaderMaterial] = []
+## Materiali con nebbia propria da tenere allineata alla scena (vortici e nastri delle correnti).
+var _fogged_materials: Array[ShaderMaterial] = []
 ## Foschia di tempesta attorno al pilota (0..1), dall'ultimo update_for_altitude.
 var last_storm_haze: float = 0.0
 var surface_glow: MeshInstance3D
@@ -229,7 +234,7 @@ func update_for_altitude(alt_km: float, atmo: Dictionary, target_position: Vecto
 	var glow := surface_glow_factor(alt_km)
 	environment.fog_light_color = environment.fog_light_color.lerp(surface_glow_color(_glow_time), SURFACE_GLOW_FOG_TINT * glow)
 	_apply_surface_glow(glow)
-	for m in _funnel_materials:
+	for m in _funnel_materials + _fogged_materials:
 		m.set_shader_parameter("fog_color", environment.fog_light_color)
 		m.set_shader_parameter("fog_density", environment.fog_density)
 
@@ -418,6 +423,7 @@ func setup_weather(cells: Array) -> void:
 		n.queue_free()
 	weather_nodes.clear()
 	_funnel_materials.clear()
+	_fogged_materials.clear()
 	_weather_cells = cells.duplicate()
 	for cell in _weather_cells:
 		if not (cell is Dictionary):
@@ -450,22 +456,20 @@ func _build_weather_cell(cell: Dictionary) -> Node3D:
 			color = UPDRAFT_RIBBON_COLOR
 		"downdraft":
 			color = DOWNDRAFT_RIBBON_COLOR
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = color
-	mat.disable_receive_shadows = true
 	if kind == "updraft" or kind == "downdraft":
 		var spiral_r := radius * SPIRAL_RADIUS_RATIO
 		var pitch := radius * SPIRAL_PITCH_RATIO
 		root.set_meta("spiral_pitch", pitch)
 		root.set_meta("spiral_rate", spiral_spin_rate(float(cell.get("vertical_ms", 0.0)), pitch))
-		# Trasparenza dai vertici (bordi e estremita' sfumati) e svanisce vicino alla camera.
-		mat.vertex_color_use_as_albedo = true
-		mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-		mat.distance_fade_min_distance = SPIRAL_FADE_NEAR_M
-		mat.distance_fade_max_distance = SPIRAL_FADE_FAR_M
+		# Trasparenza dai vertici (bordi e estremita' sfumati), svanisce vicino alla camera e ha
+		# una nebbia propria piu' leggera: aggiornata con quella dei vortici.
+		var mat := ShaderMaterial.new()
+		mat.shader = DRAFT_SPIRAL_SHADER
+		mat.set_shader_parameter("ribbon_color", color)
+		mat.set_shader_parameter("near_fade_min", SPIRAL_FADE_NEAR_M)
+		mat.set_shader_parameter("near_fade_max", SPIRAL_FADE_FAR_M)
+		mat.set_shader_parameter("fog_reach", SPIRAL_FOG_REACH)
+		_fogged_materials.append(mat)
 		var mi := MeshInstance3D.new()
 		mi.name = "Spiral"
 		mi.mesh = spiral_ribbon_mesh(spiral_r, height, pitch, radius * SPIRAL_RIBBON_WIDTH_RATIO)
