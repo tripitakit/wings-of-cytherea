@@ -6,6 +6,7 @@ extends CanvasLayer
 const FlightPhysicsScript := preload("res://src/flight_physics.gd")
 const SuitSystemsScript := preload("res://src/suit_systems.gd")
 const RadarMinimapScript := preload("res://src/radar_minimap.gd")
+const AtmosphereModelScript := preload("res://src/atmosphere_model.gd")
 const VisorOverlayScript := preload("res://src/visor_overlay.gd")
 const CockpitDashboardScript := preload("res://src/cockpit_dashboard.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
@@ -413,10 +414,11 @@ func _update_target_label(data: Dictionary) -> void:
 		_target_name(target), p.distance_to(tp), altitude_delta_text(delta_km, horizontal_m), arrow, clock_direction(heading, p, tp)]
 
 
-## Dislivello col bersaglio: in km da lontano, in metri entro NEAR_TARGET_M in orizzontale.
+## Dislivello col bersaglio: in km di quota da lontano; entro NEAR_TARGET_M in orizzontale in
+## metri del mondo 3D (scala verticale compressa, 40 m per km), come la distanza.
 static func altitude_delta_text(delta_km: float, horizontal_m: float) -> String:
 	if horizontal_m < NEAR_TARGET_M:
-		return "%+.0f m" % (delta_km * 1000.0)
+		return "%+.0f m" % (delta_km * AtmosphereModelScript.WORLD_Y_PER_KM)
 	return "%+.1f km" % delta_km
 
 
