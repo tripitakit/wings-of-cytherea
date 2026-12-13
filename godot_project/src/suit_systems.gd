@@ -6,7 +6,7 @@ extends RefCounted
 ## bilancio termico, usura da acido solforico, rifornimento e condizioni di morte.
 ## Tutte le grandezze sono percentuali in [0, 100]; i tassi sono in %/s.
 
-enum Status { ALIVE, OVERHEAT, HYPOXIA, IMPACT }
+enum Status { ALIVE, OVERHEAT, HYPOXIA, IMPACT, ACID_BURNS }
 
 const RESOURCE_MAX: float = 100.0
 
@@ -33,7 +33,7 @@ const LETHAL_HEAT_GAIN_PER_C: float = 0.08
 const PASSIVE_COOLING: float = 0.7
 ## Raffreddamento attivo massimo (richiede energia). Passivo + attivo compensano fino a ~107 C.
 const ACTIVE_COOLING_MAX: float = 3.1
-## Con acid_wear = 100 il raffreddamento perde il 30% di efficienza.
+## Con acid_wear = 100 il raffreddamento perde il 30% di efficienza; in aria acida la tuta cede (ACID_BURNS).
 const ACID_COOLING_PENALTY: float = 0.3
 const OVERHEAT_WARNING_HEAT: float = 50.0
 ## Salita massima del calore (%/s): da 0 a 100 servono almeno 20 s a qualsiasi temperatura.
@@ -170,6 +170,9 @@ func step(dt: float, atmo: Dictionary, thrust_ratio: float, balloon_active: bool
 		status = Status.OVERHEAT
 	elif oxygen <= 0.0:
 		status = Status.HYPOXIA
+	elif acid_wear >= RESOURCE_MAX and acid > 0.0:
+		# Tuta consumata dall'acido: ustioni profonde.
+		status = Status.ACID_BURNS
 	return status
 
 
@@ -280,7 +283,7 @@ func kill(cause: int) -> void:
 		suit_heat = RESOURCE_MAX
 	elif cause == Status.HYPOXIA:
 		oxygen = 0.0
-	elif cause == Status.IMPACT:
+	elif cause == Status.IMPACT or cause == Status.ACID_BURNS:
 		acid_wear = RESOURCE_MAX
 
 
@@ -341,6 +344,8 @@ static func status_name(value: int) -> String:
 			return "HYPOXIA"
 		Status.IMPACT:
 			return "IMPACT"
+		Status.ACID_BURNS:
+			return "ACID_BURNS"
 		_:
 			return "ALIVE"
 

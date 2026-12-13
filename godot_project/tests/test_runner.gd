@@ -68,6 +68,7 @@ func _initialize() -> void:
 	_run("suit_cooling_compensates_at_47km", _test_suit_cooling_47km)
 	_run("suit_no_energy_dangerous_at_47km", _test_suit_no_energy)
 	_run("suit_resources_drain_and_hypoxia", _test_suit_hypoxia)
+	_run("suit_acid_burns", _test_suit_acid_burns)
 	_run("suit_balloon_gas", _test_suit_balloon)
 	_run("suit_refuel", _test_suit_refuel)
 	_run("suit_docked_no_consumption", _test_suit_docked)
@@ -219,6 +220,7 @@ func _process(_delta: float) -> bool:
 		_run("hud_marker_clamp", _test_hud_marker_clamp)
 		_run("hud_aoa_and_stall_alarm", _test_hud_aoa_and_stall_alarm)
 		_run("hud_acid_rain_alarm", _test_hud_acid_rain_alarm)
+		_run("hud_acid_wear_alarm", _test_hud_acid_wear_alarm)
 		_run("chase_camera_vertical_pitch", _test_camera_vertical)
 		_run("scene_weather_audio_radar", _test_scene_weather_audio_radar)
 		_run("scene_lightning_visuals", _test_scene_lightning_visuals)
@@ -539,6 +541,8 @@ func _test_suit_heat_rise_capped() -> void:
 			suit.acid_wear = 100.0
 		var atmo := m.sample(40.0)
 		atmo["temp_c"] = float(case[0])
+		# Solo il calore: senza acido nell'aria la tuta consumata non uccide per ustioni.
+		atmo["acid_intensity"] = 0.0
 		var dt := 1.0 / 60.0
 		var t := 0.0
 		var max_jump := 0.0
@@ -5382,6 +5386,53 @@ func _test_collision_rebound() -> void:
 		_check((r["velocity"] as Vector3).is_finite() and is_finite(float(r["effective_speed"])), "vettori non finiti gestiti")
 
 
+## Usura da acido al 100%: ustioni profonde e morte (ACID_BURNS). Avviso dal 75%.
+func _test_suit_acid_burns() -> void:
+	var S := SuitSystemsScript
+	_check(S.Status.ACID_BURNS == 4 and S.status_name(S.Status.ACID_BURNS) == "ACID_BURNS", "stato ACID_BURNS")
+	_check(str(HudControllerScript.DEATH_TEXT.get("ACID_BURNS", "")).begins_with("ACID BURNS"), "testo di morte per acido")
+	var atmo := _model().sample(52.0)
+	atmo["acid_intensity"] = 1.0
+	var suit := S.new()
+	var t := 0.0
+	while suit.status == S.Status.ALIVE and t < 3000.0:
+		suit.step(1.0, atmo, 0.0, false, false)
+		t += 1.0
+	_check(suit.status == S.Status.ACID_BURNS, "acido pieno: morte per ustioni (%s)" % S.status_name(suit.status))
+	_approx(t, 100.0 / S.ACID_WEAR_RATE, 2.0, "morte quando l'usura arriva al 100%% (%.0f s)" % t)
+	_check(suit.oxygen > 0.0 and suit.suit_heat < 100.0, "non per ossigeno o calore")
+	# Usura piena senza acido nell'aria: nessuna ustione nuova.
+	var clean := S.new()
+	clean.acid_wear = 100.0
+	var dry := atmo.duplicate()
+	dry["acid_intensity"] = 0.0
+	clean.step(1.0, dry, 0.0, false, false)
+	_check(clean.status == S.Status.ALIVE, "usura piena ma aria senza acido: vivo")
+	clean.step(1.0, atmo, 0.0, false, false)
+	_check(clean.status == S.Status.ACID_BURNS, "usura piena e acido: morte")
+	# Da attraccati nessuna ustione (l'habitat ripara).
+	var docked := S.new()
+	docked.acid_wear = 100.0
+	docked.step(1.0, atmo, 0.0, false, true)
+	_check(docked.status == S.Status.ALIVE, "attraccato: nessuna ustione")
+	var k := S.new()
+	k.kill(S.Status.ACID_BURNS)
+	_check(k.status == S.Status.ACID_BURNS and k.acid_wear == 100.0, "kill(ACID_BURNS): usura piena")
+
+
+## Avviso d'usura da acido nell'HUD dal 75% (in volo).
+func _test_hud_acid_wear_alarm() -> void:
+	var hud := _scene.get_node_or_null("HUD")
+	_check(hud != null, "HUD presente")
+	if hud != null:
+		var alarm: Label = hud.get("_alarm_label")
+		hud.call("_update_alarms", {"state": 1, "alt_km": 60.0, "atmo": {}, "acid_wear": 70.0})
+		_check(not alarm.text.contains("ACID WEAR"), "usura 70%: nessun avviso")
+		hud.call("_update_alarms", {"state": 1, "alt_km": 60.0, "atmo": {}, "acid_wear": 82.0})
+		_check(alarm.text.contains("ACID WEAR 82%"), "usura 82%: avviso (%s)" % alarm.text.replace("\n", " | "))
+		hud.call("_update_alarms", {"state": 0, "alt_km": 60.0, "atmo": {}, "acid_wear": 82.0, "station_name": "X"})
+		_check(not alarm.text.contains("ACID WEAR"), "attraccato: nessun avviso d'usura")
+
 func _test_suit_apply_impact() -> void:
 	var S := SuitSystemsScript
 	_check(S.Status.IMPACT == 3 and S.status_name(S.Status.IMPACT) == "IMPACT", "stato IMPACT")
@@ -6614,6 +6665,22 @@ func _test_drafts_scene() -> void:
 		for i in idx:
 			tidy = tidy and i >= 0 and i < verts.size()
 		_check(tidy, "indici validi")
+		# UV in metri: u = lunghezza percorsa lungo il filo, v = distanza dal centro del nastro.
+		# Servono al rumore voronoi, che cosi' gira con il nastro e mostra salita e discesa.
+		var uvs = arr[Mesh.ARRAY_TEX_UV]
+		if uvs == null or (uvs as PackedVector2Array).size() != verts.size():
+			_check(false, "nastro: UV per ogni vertice")
+		else:
+			var full := 300.0 / 120.0 * sqrt(pow(TAU * 100.0, 2.0) + 120.0 * 120.0)
+			_approx(uvs[1].x, 0.0, 0.0001, "u parte da 0 in fondo")
+			_approx(uvs[segs * 3 + 1].x, full, full * 0.01, "u in cima = lunghezza del filo (%.0f m)" % full)
+			var grows := true
+			for i in range(segs):
+				grows = grows and uvs[(i + 1) * 3 + 1].x > uvs[i * 3 + 1].x
+			_check(grows, "u cresce lungo il filo")
+			_approx(uvs[mid].y, -6.0, 0.0001, "v bordo = -meta' larghezza")
+			_approx(uvs[mid + 1].y, 0.0, 0.0001, "v centro = 0")
+			_approx(uvs[mid + 2].y, 6.0, 0.0001, "v altro bordo = +meta' larghezza")
 	_check(V.spiral_ribbon_mesh(NAN, 300.0, 120.0, 12.0).get_surface_count() == 0, "raggio NaN: mesh vuota")
 	_check(V.spiral_ribbon_mesh(100.0, 300.0, 0.0, 12.0).get_surface_count() == 0, "passo nullo: mesh vuota")
 
@@ -6639,8 +6706,11 @@ func _test_drafts_scene() -> void:
 		return
 	_approx(float(up_mat.get_shader_parameter("near_fade_min")), 15.0, 0.0, "invisibile sotto 15 m")
 	_approx(float(up_mat.get_shader_parameter("near_fade_max")), 60.0, 0.0, "pieno da 60 m")
+	_approx(float(up_mat.get_shader_parameter("noise_cell_m")), 540.0 * V.SPIRAL_RIBBON_WIDTH_RATIO * V.SPIRAL_NOISE_CELL_RATIO, 0.01, "celle voronoi in proporzione alla larghezza del nastro")
+	_check(V.SPIRAL_RIBBON_WIDTH_RATIO >= 0.25, "nastro largo (%.2f del raggio)" % V.SPIRAL_RIBBON_WIDTH_RATIO)
+	_check(V.SPIRAL_NOISE_CELL_RATIO > 0.2 and V.SPIRAL_NOISE_CELL_RATIO <= 1.0, "celle piu' piccole del nastro")
 	var cu: Color = up_mat.get_shader_parameter("ribbon_color")
-	_check(cu.a > 0.0 and cu.a <= 0.601, "nastro semitrasparente (%.2f)" % cu.a)
+	_check(cu.a > 0.0 and cu.a <= 0.451, "nastro semitrasparente (%.2f)" % cu.a)
 	# Nebbia propria piu' leggera di quella della scena: le correnti, larghe piu' di un km,
 	# si leggono da lontano come i vortici (a 50 km la nebbia della scena chiude in ~450 m).
 	var model := _model()
@@ -6659,7 +6729,7 @@ func _test_drafts_scene() -> void:
 		_check(down_mat != null and down_mat.shader == up_mat.shader, "discendente: stesso shader")
 		var cd: Color = down_mat.get_shader_parameter("ribbon_color")
 		_check(Vector3(cu.r - cd.r, cu.g - cd.g, cu.b - cd.b).length() > 0.5, "colori diversi per salita e discesa")
-		_check(cd.a <= 0.601, "discendente semitrasparente (%.2f)" % cd.a)
+		_check(cd.a <= 0.451, "discendente semitrasparente (%.2f)" % cd.a)
 		_approx(float(down_mat.get_shader_parameter("fog_density")), env.fog_density, 0.000001, "nebbia del discendente aggiornata")
 	# La rotazione per frame segue la velocita' della corrente (21 m/s in salita).
 	var before := spin.rotation.y
