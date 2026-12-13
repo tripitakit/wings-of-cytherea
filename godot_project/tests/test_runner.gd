@@ -2440,6 +2440,11 @@ func _test_aviator_base_body() -> void:
 				_check(bb.end.z >= 0.35, "%s: punta dello stivale oltre la caviglia (%.2f)" % [kind, bb.end.z])
 				_check(bb.size.y <= 0.32, "%s: stivale snello (%.2f)" % [kind, bb.size.y])
 				_approx(bb.end.y, A.ANKLE_HEIGHT, 0.01, "%s: suola piatta a ANKLE_HEIGHT" % kind)
+				# In volo (caviglia dritta) il tallone sporge sul dorso e il collo del piede resta
+				# a filo dello stinco sul lato ventrale: nessuna gobba che sembri un tallone in basso.
+				var in_shin := ankle.transform * bb
+				_check(in_shin.position.y >= -0.10, "%s: collo del piede a filo dello stinco sul ventre (%.3f)" % [kind, in_shin.position.y])
+				_check(in_shin.end.y >= 0.13, "%s: tallone sporgente sul dorso (%.3f)" % [kind, in_shin.end.y])
 		var helmet := pivot.get_node_or_null("Helmet") as Node3D
 		var shell := helmet.get_node_or_null("HelmetShell") as MeshInstance3D if helmet != null else null
 		var visor_name := "SilverVisor" if kind == A.KIND_STEAMPUNK else "DarkVisor"
@@ -3674,7 +3679,7 @@ func _test_impact_shake_flash_unit() -> void:
 
 ## Impronta del pilota (rig di AviatorModel + scia azzurra del motore): cambia solo di proposito.
 const SNAPSHOT_MESH_COUNT: int = 123
-const SNAPSHOT_GEO: float = 429.985
+const SNAPSHOT_GEO: float = 430.008
 const SNAPSHOT_NAMES: Array = ["AnkleLeft", "AnkleRight", "Arm", "Arm", "ArmLeft", "ArmRight", "Balloon", "BodyRig", "Boot", "Boot", "BootCuff", "BootCuff", "Bracer", "Bracer", "Feather_0", "Feather_0", "Feather_1", "Feather_1", "Feather_2", "Feather_2", "Feather_3", "Feather_3", "Feather_4", "Feather_4", "FlatpackBody", "FlatpackEngine", "Glove", "Glove", "Helmet", "HelmetShell", "KneeLeft", "KneeRight", "LegLeft", "LegRight", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Membrane", "Nozzle_L", "Nozzle_R", "Pauldron", "Pauldron", "Plume", "PlumeOrigin", "PressureGauge", "PressureSuit", "Primaries", "Primaries", "Shaft_0", "Shaft_0", "Shaft_1", "Shaft_1", "Shaft_2", "Shaft_2", "Shaft_3", "Shaft_3", "Shaft_4", "Shaft_4", "Shin", "Shin", "SilverVisor", "Thigh", "Thigh", "Torso", "Visual", "WingLeft", "WingRight", "WingSegment_0", "WingSegment_0", "WingSegment_1", "WingSegment_1", "WingSegment_2", "WingSegment_2", "WingTipLeft", "WingTipRight"]
 const SNAPSHOT_COLORS: Array = ["0.140,0.120,0.130", "0.220,0.210,0.220", "0.300,0.600,0.900", "0.450,0.800,1.000", "0.465,0.420,0.345", "0.620,0.560,0.460", "0.658,0.604,0.514", "0.720,0.380,0.200", "0.780,0.580,0.260", "0.835,0.685,0.445", "0.860,0.900,0.950", "0.950,0.920,0.800"]
 
