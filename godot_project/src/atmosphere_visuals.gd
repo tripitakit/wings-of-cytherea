@@ -65,11 +65,25 @@ const SURFACE_GLOW_START_KM: float = 46.0
 const SURFACE_GLOW_FULL_KM: float = 41.0
 const SURFACE_GLOW_DEPTH_M: float = 1500.0
 const SURFACE_GLOW_SIZE_M: float = 24000.0
-const SURFACE_GLOW_COLORS: Array[Color] = [Color(0.25, 1.0, 0.45), Color(1.0, 0.2, 0.85), Color(0.85, 1.0, 0.15)]
+## Due toni soltanto: fucsia e arancio.
+const SURFACE_GLOW_COLORS: Array[Color] = [Color(1.0, 0.16, 0.72), Color(1.0, 0.42, 0.06)]
 const SURFACE_GLOW_LIGHT_ENERGY: float = 0.6
 const SURFACE_GLOW_FOG_TINT: float = 0.2
-## Un giro completo dei tre toni della luce (s).
+## Un giro completo dei toni della luce (s).
 const SURFACE_GLOW_CYCLE_S: float = 15.0
+## Scariche elettromagnetiche di profondita': saette orizzontali ramificate sul piano dei
+## bagliori, con un lampo della luce dal basso. Ne vivono al massimo SURFACE_BOLT_SLOTS insieme.
+const SURFACE_BOLT_SLOTS: int = 3
+## Rami per scarica (devono combaciare con BRANCHES nello shader).
+const SURFACE_BOLT_BRANCHES: int = 3
+const SURFACE_BOLT_DURATION_S: float = 0.7
+## Intervallo tra due scariche a bagliori pieni (s, min/max); piu' rade con la rampa bassa.
+const SURFACE_BOLT_INTERVAL_S: Vector2 = Vector2(0.8, 3.2)
+## Lunghezza della saetta principale (m, min/max) e distanza massima del centro dal pilota.
+const SURFACE_BOLT_LEN_M: Vector2 = Vector2(1400.0, 3800.0)
+const SURFACE_BOLT_RANGE_M: float = 4500.0
+const SURFACE_BOLT_FLASH_ENERGY: float = 1.6
+const SURFACE_BOLT_COLOR: Color = Color(1.0, 0.82, 0.98)
 const CLOUD_PLANE_SIZE: float = 16800.0
 ## Griglia degli strati: 64 suddivisioni. PlaneMesh crea suddivisioni + 1 segmenti, quindi il
 ## lato della mesh e' 65 * 87.5 m: il passo dei vertici coincide con lo snap (niente
@@ -160,6 +174,12 @@ var surface_glow: MeshInstance3D
 var surface_glow_light: DirectionalLight3D
 var _glow_material: ShaderMaterial
 var _glow_time: float = 0.0
+var _glow_k: float = 0.0
+## Scariche attive: {"a": Vector2, "b": Vector2 (XZ del mondo), "seed": float, "age": float};
+## age < 0 = slot libero.
+var surface_bolts: Array[Dictionary] = []
+var _bolt_timer: float = 0.0
+var _bolt_rng := RandomNumberGenerator.new()
 var _built: bool = false
 
 
@@ -895,12 +915,29 @@ static func surface_glow_factor(alt_km: float) -> float:
 	return _smooth01((SURFACE_GLOW_START_KM - alt_km) / (SURFACE_GLOW_START_KM - SURFACE_GLOW_FULL_KM))
 
 
-## Tono corrente della luce dal basso: giro continuo tra i tre colori in SURFACE_GLOW_CYCLE_S.
+## Tono corrente della luce dal basso: giro continuo tra i colori in SURFACE_GLOW_CYCLE_S.
 static func surface_glow_color(time_s: float) -> Color:
 	var t := 0.0 if (is_nan(time_s) or is_inf(time_s)) else time_s
-	var phase := fposmod(t / SURFACE_GLOW_CYCLE_S, 1.0) * 3.0
-	var i := int(phase) % 3
-	return SURFACE_GLOW_COLORS[i].lerp(SURFACE_GLOW_COLORS[(i + 1) % 3], _smooth01(phase - float(i)))
+	var n := SURFACE_GLOW_COLORS.size()
+	var phase := fposmod(t / SURFACE_GLOW_CYCLE_S, 1.0) * float(n)
+	var i := int(phase) % n
+	return SURFACE_GLOW_COLORS[i].lerp(SURFACE_GLOW_COLORS[(i + 1) % n], _smooth01(phase - float(i)))
+
+
+## Luminosita' [0, 1] di una scarica di eta' age_s: picco subito, decadimento e sfarfallio.
+## Stessa formula in surface_glow.gdshader (bolt_env).
+static func surface_bolt_envelope(age_s: float) -> float:
+	if is_nan(age_s) or is_inf(age_s) or age_s < 0.0 or age_s >= SURFACE_BOLT_DURATION_S:
+		return 0.0
+	return clampf(exp(-3.5 * age_s) * (0.6 + 0.4 * cos(age_s * 45.0)), 0.0, 1.0)
+
+
+## Lampo corrente delle scariche: la piu' luminosa tra quelle attive.
+func surface_bolt_flash() -> float:
+	var f := 0.0
+	for b in surface_bolts:
+		f = maxf(f, surface_bolt_envelope(float(b["age"])))
+	return f
 
 
 func _build_surface_glow() -> void:
@@ -910,7 +947,12 @@ func _build_surface_glow() -> void:
 	_glow_material.shader = SURFACE_GLOW_SHADER
 	_glow_material.set_shader_parameter("color_a", SURFACE_GLOW_COLORS[0])
 	_glow_material.set_shader_parameter("color_b", SURFACE_GLOW_COLORS[1])
-	_glow_material.set_shader_parameter("color_c", SURFACE_GLOW_COLORS[2])
+	_glow_material.set_shader_parameter("bolt_color", SURFACE_BOLT_COLOR)
+	_bolt_rng.seed = 7331
+	surface_bolts.clear()
+	for i in range(SURFACE_BOLT_SLOTS):
+		surface_bolts.append({"a": Vector2.ZERO, "b": Vector2.ZERO, "seed": 0.0, "age": -1.0})
+	_push_surface_bolts()
 	_glow_material.set_shader_parameter("fade_radius", SURFACE_GLOW_SIZE_M * 0.5)
 	surface_glow = MeshInstance3D.new()
 	surface_glow.name = "SurfaceGlow"
@@ -932,15 +974,77 @@ func _build_surface_glow() -> void:
 
 func _apply_surface_glow(k: float) -> void:
 	var on := k > 0.0
+	_glow_k = k
 	surface_glow.visible = on
 	surface_glow_light.visible = on
+	if not on:
+		_clear_surface_bolts()
 	_glow_material.set_shader_parameter("glow", k)
 	_glow_material.set_shader_parameter("fog_density", environment.fog_density)
-	surface_glow_light.light_energy = k * SURFACE_GLOW_LIGHT_ENERGY
-	surface_glow_light.light_color = surface_glow_color(_glow_time)
+	_apply_glow_light()
 
 
 func _update_surface_glow(delta: float) -> void:
-	if is_finite(delta) and delta > 0.0:
-		_glow_time += delta
-	surface_glow_light.light_color = surface_glow_color(_glow_time)
+	var dt := delta if (is_finite(delta) and delta > 0.0) else 0.0
+	_glow_time += dt
+	_update_surface_bolts(dt)
+	_apply_glow_light()
+
+
+## Luce dal basso: rampa piu' lampo delle scariche, tono che ruota.
+func _apply_glow_light() -> void:
+	surface_glow_light.light_energy = _glow_k * (SURFACE_GLOW_LIGHT_ENERGY + surface_bolt_flash() * SURFACE_BOLT_FLASH_ENERGY)
+	surface_glow_light.light_color = surface_glow_color(_glow_time).lerp(SURFACE_BOLT_COLOR, 0.5 * surface_bolt_flash())
+
+
+## Invecchia le scariche, libera le finite e ne accende di nuove attorno al pilota.
+func _update_surface_bolts(dt: float) -> void:
+	if _glow_k <= 0.0:
+		_clear_surface_bolts()
+		return
+	for b in surface_bolts:
+		if float(b["age"]) >= 0.0:
+			b["age"] = float(b["age"]) + dt
+			if float(b["age"]) >= SURFACE_BOLT_DURATION_S:
+				b["age"] = -1.0
+	_bolt_timer -= dt
+	if _bolt_timer <= 0.0:
+		_bolt_timer = _bolt_rng.randf_range(SURFACE_BOLT_INTERVAL_S.x, SURFACE_BOLT_INTERVAL_S.y) / maxf(_glow_k, 0.25)
+		for b in surface_bolts:
+			if float(b["age"]) < 0.0:
+				var center := Vector2(surface_glow.position.x, surface_glow.position.z)
+				center += Vector2.from_angle(_bolt_rng.randf() * TAU) * _bolt_rng.randf_range(0.0, SURFACE_BOLT_RANGE_M)
+				var half := Vector2.from_angle(_bolt_rng.randf() * TAU) * _bolt_rng.randf_range(SURFACE_BOLT_LEN_M.x, SURFACE_BOLT_LEN_M.y) * 0.5
+				b["a"] = center - half
+				b["b"] = center + half
+				b["seed"] = _bolt_rng.randf() * 100.0
+				b["age"] = 0.0
+				break
+	_push_surface_bolts()
+
+
+func _clear_surface_bolts() -> void:
+	var any := false
+	for b in surface_bolts:
+		any = any or float(b["age"]) >= 0.0
+		b["age"] = -1.0
+	if any:
+		_push_surface_bolts()
+
+
+func _push_surface_bolts() -> void:
+	if _glow_material == null:
+		return
+	var a := PackedVector2Array()
+	var bb := PackedVector2Array()
+	var seeds := PackedFloat32Array()
+	var ages := PackedFloat32Array()
+	for b in surface_bolts:
+		a.append(b["a"])
+		bb.append(b["b"])
+		seeds.append(float(b["seed"]))
+		ages.append(float(b["age"]))
+	_glow_material.set_shader_parameter("bolt_a", a)
+	_glow_material.set_shader_parameter("bolt_b", bb)
+	_glow_material.set_shader_parameter("bolt_seed", seeds)
+	_glow_material.set_shader_parameter("bolt_age", ages)
