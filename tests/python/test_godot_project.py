@@ -175,8 +175,8 @@ class Atmosphere:
     def sample(self, alt):
         if alt != alt:  # NaN
             alt = self.min
-        a = clamp(alt, self.min, self.max)
         layers = self.layers
+        a = clamp(alt, layers[0]["alt_km"], self.max)
         if a <= layers[0]["alt_km"]:
             lo = hi = layers[0]
             t = 0.0
@@ -256,7 +256,8 @@ class Suit:
         active = 0.0
         if self.energy > 0.0 and (heat_in > 0.0 or self.suit_heat > 0.0):
             active = c["ACTIVE_COOLING_MAX"] * eff
-        self.suit_heat = clamp(self.suit_heat + (heat_in - passive - active) * dt, 0.0, 100.0)
+        rate_heat = min(heat_in - passive - active, c["MAX_HEAT_RISE_PER_S"])
+        self.suit_heat = clamp(self.suit_heat + rate_heat * dt, 0.0, 100.0)
         use = c["IDLE_ENERGY_RATE"]
         if self.energy > 0.0:
             use += c["THRUST_ENERGY_RATE"] * thrust
@@ -599,9 +600,11 @@ def test_hud_alarms_present():
 
 def test_json_layers_schema(data):
     layers = data["layers"]
-    assert len(layers) == 7
+    # VIRA dalla superficie (0 km) a 70 km: sotto i 40 km rallenta la discesa fino al fondo.
+    assert len(layers) == 15
     alts = [l["alt_km"] for l in layers]
-    assert alts == sorted(alts) and alts[0] == 40.0 and alts[-1] == 70.0
+    assert alts == sorted(alts) and alts[0] == 0.0 and alts[-1] == 70.0
+    assert data["constants"]["safety_floor_alt_km"] == 15.0
     for l in layers:
         for key in ("alt_km", "temp_c", "pressure_bar", "density_kg_m3", "wind_speed_ms",
                     "acid_intensity", "fog_density"):
@@ -658,7 +661,7 @@ def test_atmosphere_reference_values(data, atmo_c):
 
 def test_atmosphere_clamping(data, atmo_c):
     a = Atmosphere(data, atmo_c)
-    assert a.sample(10.0)["temp_c"] == a.sample(40.0)["temp_c"]
+    assert a.sample(-10.0)["temp_c"] == a.sample(0.0)["temp_c"]
     assert a.sample(99.0)["temp_c"] == a.sample(70.0)["temp_c"]
     nan_sample = a.sample(float("nan"))
     assert all(not math.isnan(nan_sample[k]) for k in Atmosphere.KEYS)
@@ -722,6 +725,23 @@ def test_overheat_43_5km_32_to_50s(data, atmo_c, suit_c):
     assert suit.status == "OVERHEAT"
     assert 32.0 <= t <= 50.0, "a 43.5 km morte in ~32-50 s (t=%.1f)" % t
 
+
+def test_heat_rise_capped_20s_minimum(data, atmo_c, suit_c):
+    # Bug: a 40 km (143 C) il calore saliva a ~7.5%/s; ora al massimo 5%/s (>= 20 s da 0 a 100).
+    a = Atmosphere(data, atmo_c)
+    for temp in (143.0, 200.0):
+        atmo = dict(a.sample(40.0))
+        atmo["temp_c"] = temp
+        suit = Suit(suit_c)
+        t = run_suit(suit, atmo, 60.0)
+        assert suit.status == "OVERHEAT"
+        assert t >= 20.0 - 1e-6, "a %.0f C morte dopo almeno 20 s (t=%.1f)" % (temp, t)
+
+
+def test_safety_floor_is_not_instant_death():
+    text = read("src/player_controller.gd")
+    assert "suit.kill(SuitSystemsScript.Status.OVERHEAT)" not in text
+    assert "velocity.y = maxf(velocity.y, 0.0)" in text
 
 def test_active_cooling_compensates_up_to_about_107c(suit_c):
     s = Suit(suit_c)
@@ -881,7 +901,8 @@ def test_relaxed_balance_constants(suit_c):
     expect = {"HEAT_GAIN_PER_C": 0.14, "LETHAL_HEAT_BASE": 0.45, "LETHAL_HEAT_GAIN_PER_C": 0.08,
               "PASSIVE_COOLING": 0.7, "ACTIVE_COOLING_MAX": 3.1, "IDLE_ENERGY_RATE": 0.02,
               "THRUST_ENERGY_RATE": 0.24, "COOLING_ENERGY_RATE": 0.14, "OXYGEN_RATE": 0.15,
-              "OXYGEN_HEAT_MULTIPLIER": 1.25, "HEAT_THRESHOLD_C": 80.0, "LETHAL_TEMP_C": 117.0}
+              "OXYGEN_HEAT_MULTIPLIER": 1.25, "HEAT_THRESHOLD_C": 80.0, "LETHAL_TEMP_C": 117.0,
+              "MAX_HEAT_RISE_PER_S": 5.0}
     for k, v in expect.items():
         assert suit_c[k] == v, k
 
@@ -1218,7 +1239,7 @@ def test_weather_cells_schema(data):
     for c in downs:
         assert 47.0 <= c["alt_km"] <= 51.0 and c["vertical_ms"] <= -8.0
     # Le sezioni esistenti restano intatte.
-    assert len(data["layers"]) == 7 and len(data["habitats"]) == 20 and "constants" in data
+    assert len(data["layers"]) == 15 and len(data["habitats"]) == 20 and "constants" in data
 
 
 def test_weather_cells_do_not_swallow_habitat_pads(data):
@@ -1957,7 +1978,8 @@ def eco_drift_vx(kind, wind, c):
 
 # Replica di EcosystemModel.DEFAULT_LAYERS (vento per quota se "layers" manca).
 DEFAULT_LAYERS = [{"alt_km": a, "wind_speed_ms": w} for a, w in
-                  ((40.0, 45.0), (45.0, 55.0), (50.0, 65.0), (55.0, 75.0), (60.0, 90.0), (65.0, 100.0), (70.0, 108.0))]
+                  ((0.0, 1.0), (5.0, 2.0), (10.0, 5.0), (15.0, 10.0), (20.0, 15.0), (25.0, 22.0), (30.0, 30.0),
+                   (35.0, 38.0), (40.0, 45.0), (45.0, 55.0), (50.0, 65.0), (55.0, 75.0), (60.0, 90.0), (65.0, 100.0), (70.0, 108.0))]
 
 
 def eco_organisms(data, c):
@@ -2292,7 +2314,7 @@ def test_ecosystem_wind_drift_replica(data, eco_c):
             assert math.dist(fd, eco_velocity(eco_c, o, t)) < 1e-4
 
 
-@pytest.mark.parametrize("alt,expected", [(30.0, 45.0), (52.5, 70.0), (57.5, 82.5), (80.0, 108.0), (float("nan"), 65.0)])
+@pytest.mark.parametrize("alt,expected", [(30.0, 30.0), (-5.0, 1.0), (52.5, 70.0), (57.5, 82.5), (80.0, 108.0), (float("nan"), 65.0)])
 def test_ecosystem_wind_sampling_replica(data, eco_c, alt, expected):
     assert eco_wind(data["layers"], alt, eco_c) == pytest.approx(expected)
     assert eco_wind([], 52.0, eco_c) == 65.0

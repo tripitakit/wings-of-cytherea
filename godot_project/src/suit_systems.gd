@@ -36,6 +36,8 @@ const ACTIVE_COOLING_MAX: float = 3.1
 ## Con acid_wear = 100 il raffreddamento perde il 30% di efficienza.
 const ACID_COOLING_PENALTY: float = 0.3
 const OVERHEAT_WARNING_HEAT: float = 50.0
+## Salita massima del calore (%/s): da 0 a 100 servono almeno 20 s a qualsiasi temperatura.
+const MAX_HEAT_RISE_PER_S: float = 5.0
 
 # --- Energia (~3x autonomia) --------------------------------------------------
 const IDLE_ENERGY_RATE: float = 0.02
@@ -136,7 +138,8 @@ func step(dt: float, atmo: Dictionary, thrust_ratio: float, balloon_active: bool
 	var active := 0.0
 	if energy > 0.0 and (heat_in > 0.0 or suit_heat > 0.0):
 		active = ACTIVE_COOLING_MAX * efficiency
-	suit_heat = clampf(suit_heat + (heat_in - passive - active) * dt, 0.0, RESOURCE_MAX)
+	var heat_rate := minf(heat_in - passive - active, MAX_HEAT_RISE_PER_S)
+	suit_heat = clampf(suit_heat + heat_rate * dt, 0.0, RESOURCE_MAX)
 	last_heat_in = heat_in
 	last_cooling = passive + active
 
@@ -267,7 +270,7 @@ func is_alive() -> bool:
 	return status == Status.ALIVE
 
 
-## Morte forzata (es. caduta sotto il pavimento di sicurezza a 39.5 km).
+## Morte forzata (usata dai test e da eventuali cause esterne; il fondo di sicurezza non uccide all'istante).
 func kill(cause: int) -> void:
 	if status != Status.ALIVE:
 		return

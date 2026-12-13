@@ -26,7 +26,8 @@ signal lightning_struck(intensity: float, distance_m: float)
 signal lightning_hit(result: Dictionary)
 signal collided(impact_speed: float, severity: float, obstacle_name: String)
 
-const SAFETY_FLOOR_ALT_KM: float = 39.5
+## Fondo solido: la picchiata piu' veloce muore di calore verso 24 km, rallentata dall'aria densa.
+const SAFETY_FLOOR_ALT_KM: float = 15.0
 const DOCK_MAX_SPEED: float = 8.0
 const DOCK_SPEED_BY_ALT: Array = [[49.0, 8.0], [50.0, 9.5], [52.0, 11.0], [54.0, 12.5], [56.0, 14.5], [58.0, 16.0],
 	[59.0, 17.5], [60.0, 20.5], [61.0, 23.0], [62.0, 25.5], [63.0, 28.0], [64.0, 30.0]]
@@ -261,11 +262,12 @@ func _process_flying(delta: float, alt: float) -> void:
 	# Pallone a circuito chiuso: nessun ritiro automatico (il gas non si consuma).
 	suit.step(delta, last_atmo, thrust_ratio, balloon_active, false)
 
-	# Pavimento di sicurezza: sotto 39.5 km la tuta cede istantaneamente.
+	# Fondo solido a SAFETY_FLOOR_ALT_KM: non si scende oltre. Nessuna morte istantanea: la tuta
+	# continua a scaldarsi gradualmente (SuitSystems.MAX_HEAT_RISE_PER_S).
 	var floor_y := atmosphere.altitude_km_to_world_y(SAFETY_FLOOR_ALT_KM)
 	if global_position.y < floor_y or alt < SAFETY_FLOOR_ALT_KM:
 		global_position.y = floor_y
-		suit.kill(SuitSystemsScript.Status.OVERHEAT)
+		velocity.y = maxf(velocity.y, 0.0)
 
 	if suit.status != SuitSystemsScript.Status.ALIVE:
 		_die(suit.status)

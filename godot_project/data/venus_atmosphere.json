@@ -1,6 +1,6 @@
 {
   "meta": {
-    "name": "Venus VIRA cloud-layer profile (Wings of Cytherea PoC)",
+    "name": "Venus VIRA profile 0..70 km (Wings of Cytherea PoC)",
     "source": "Venus International Reference Atmosphere (VIRA, Seiff et al. 1985), rounded for gameplay",
     "units": {
       "alt_km": "km",
@@ -23,10 +23,90 @@
     "lethal_heat_alt_km": 44.0,
     "lethal_temp_c": 117.0,
     "overheat_temp_threshold_c": 80.0,
-    "safety_floor_alt_km": 39.5,
+    "safety_floor_alt_km": 15.0,
     "dock_max_speed_ms": 18.0
   },
   "layers": [
+    {
+      "alt_km": 0.0,
+      "temp_c": 462.0,
+      "pressure_bar": 92.1,
+      "density_kg_m3": 64.8,
+      "wind_speed_ms": 1.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#200602",
+      "fog_density": 0.038
+    },
+    {
+      "alt_km": 5.0,
+      "temp_c": 424.0,
+      "pressure_bar": 66.6,
+      "density_kg_m3": 50.4,
+      "wind_speed_ms": 2.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#260702",
+      "fog_density": 0.035
+    },
+    {
+      "alt_km": 10.0,
+      "temp_c": 385.0,
+      "pressure_bar": 47.4,
+      "density_kg_m3": 37.6,
+      "wind_speed_ms": 5.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#2e0903",
+      "fog_density": 0.032
+    },
+    {
+      "alt_km": 15.0,
+      "temp_c": 350.0,
+      "pressure_bar": 33.0,
+      "density_kg_m3": 27.6,
+      "wind_speed_ms": 10.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#380b04",
+      "fog_density": 0.029
+    },
+    {
+      "alt_km": 20.0,
+      "temp_c": 307.0,
+      "pressure_bar": 22.5,
+      "density_kg_m3": 20.4,
+      "wind_speed_ms": 15.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#430e05",
+      "fog_density": 0.026
+    },
+    {
+      "alt_km": 25.0,
+      "temp_c": 266.0,
+      "pressure_bar": 15.9,
+      "density_kg_m3": 15.4,
+      "wind_speed_ms": 22.0,
+      "acid_intensity": 0.0,
+      "fog_color_hex": "#501206",
+      "fog_density": 0.023
+    },
+    {
+      "alt_km": 30.0,
+      "temp_c": 224.0,
+      "pressure_bar": 9.85,
+      "density_kg_m3": 10.4,
+      "wind_speed_ms": 30.0,
+      "acid_intensity": 0.05,
+      "fog_color_hex": "#5e1708",
+      "fog_density": 0.02
+    },
+    {
+      "alt_km": 35.0,
+      "temp_c": 180.0,
+      "pressure_bar": 5.92,
+      "density_kg_m3": 6.8,
+      "wind_speed_ms": 38.0,
+      "acid_intensity": 0.15,
+      "fog_color_hex": "#6c1c0a",
+      "fog_density": 0.017
+    },
     {
       "alt_km": 40.0,
       "temp_c": 143.0,

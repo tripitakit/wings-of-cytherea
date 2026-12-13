@@ -56,11 +56,14 @@ func _initialize() -> void:
 	_run("storm_funnel_geometry", _test_storm_funnel_geometry)
 	_run("storm_haze_factor", _test_storm_haze_factor)
 	_run("atmosphere_clamping_and_nan", _test_atmosphere_clamping)
+	_run("atmosphere_deep_profile", _test_atmosphere_deep_profile)
+	_run("deep_dive_dies_before_floor", _test_deep_dive_dies_before_floor)
 	_run("atmosphere_world_y_conversion", _test_world_y_conversion)
 	_run("atmosphere_zones", _test_zones)
 	_run("atmosphere_json_habitats", _test_json_habitats)
 	_run("atmosphere_out_of_range_layers", _test_out_of_range_layers)
 	_run("suit_overheat_at_42km", _test_suit_overheat_42km)
+	_run("suit_heat_rise_capped", _test_suit_heat_rise_capped)
 	_run("suit_cooling_compensates_at_47km", _test_suit_cooling_47km)
 	_run("suit_no_energy_dangerous_at_47km", _test_suit_no_energy)
 	_run("suit_resources_drain_and_hypoxia", _test_suit_hypoxia)
@@ -258,6 +261,7 @@ func _process(_delta: float) -> bool:
 		_run("first_person_camera_in_scene", _test_first_person_scene)
 		_run("wing_damage_in_scene", _test_wing_damage_scene)
 		_run("lightning_hit_in_scene", _test_lightning_hit_scene)
+		_run("safety_floor_not_instant_death", _test_safety_floor_scene)
 		_run("lightning_hit_hud", _test_lightning_hit_hud)
 		_run("scene_performance_budget", _test_scene_performance_budget)
 		_run("habitat_lod_physics_and_animation", _test_habitat_lod)
@@ -347,15 +351,76 @@ func _test_atmosphere_reference_values() -> void:
 
 func _test_atmosphere_clamping() -> void:
 	var m := _model()
-	var low := m.sample(10.0)
+	var low := m.sample(-10.0)
 	var high := m.sample(120.0)
-	_approx(low["temp_c"], 143.0, 0.001, "clamp sotto 40 km")
+	_approx(low["temp_c"], 462.0, 0.001, "clamp sotto 0 km (superficie)")
 	_approx(high["temp_c"], -43.0, 0.001, "clamp sopra 70 km")
 	var nan_s := m.sample(NAN)
 	for key in ["temp_c", "pressure_bar", "density_kg_m3", "wind_speed_ms", "acid_intensity", "fog_density"]:
 		_check(not is_nan(float(nan_s[key])), "sample(NAN) senza NaN su %s" % key)
 	var inf_s := m.sample(INF)
 	_check(not is_nan(float(inf_s["temp_c"])), "sample(INF) senza NaN")
+
+
+## Sotto i 40 km il profilo VIRA continua fino alla superficie: piu' caldo e piu' denso.
+func _test_atmosphere_deep_profile() -> void:
+	var m := _model()
+	_approx(float((m.layers[0] as Dictionary)["alt_km"]), 0.0, 0.0, "profilo fino alla superficie (0 km)")
+	_approx(m.sample(35.0)["temp_c"], 180.0, 0.5, "35 km ~180 C")
+	_approx(m.sample(30.0)["density_kg_m3"], 10.4, 0.05, "30 km ~10.4 kg/m3")
+	_approx(m.sample(15.0)["density_kg_m3"], 27.6, 0.05, "15 km ~27.6 kg/m3")
+	_approx(m.sample(0.0)["temp_c"], 462.0, 0.5, "superficie ~462 C")
+	var prev := m.sample(70.0)
+	var mono := true
+	for k in range(69, -1, -1):
+		var cur := m.sample(float(k))
+		mono = mono and float(cur["density_kg_m3"]) > float(prev["density_kg_m3"]) and float(cur["pressure_bar"]) > float(prev["pressure_bar"])
+		if k <= 55:
+			mono = mono and float(cur["temp_c"]) > float(prev["temp_c"])
+		prev = cur
+	_check(mono, "scendendo densita', pressione e (sotto 55 km) temperatura crescono sempre")
+	_check(float(m.sample(20.0)["wind_speed_ms"]) < float(m.sample(40.0)["wind_speed_ms"]), "vento piu' debole in profondita'")
+	_approx(m.sample(25.0)["acid_intensity"], 0.0, 0.0001, "sotto le nubi l'acido evapora (25 km)")
+	_check(float(m.sample(20.0)["fog_density"]) > float(m.sample(40.0)["fog_density"]), "foschia piu' fitta in profondita'")
+	_approx(PlayerControllerScript.SAFETY_FLOOR_ALT_KM, 15.0, 0.0, "fondo a 15 km")
+	_approx(float(m.constants.get("safety_floor_alt_km", 0.0)), 15.0, 0.0, "fondo a 15 km anche nei dati")
+
+
+## La picchiata piu' veloce (verticale, gas pieno) rallenta nell'aria densa e muore di calore
+## ben sopra il fondo: il pilota non sbatte mai contro un muro invisibile.
+func _test_deep_dive_dies_before_floor() -> void:
+	var m := _model()
+	for c in [[-90.0, 1.0], [-90.0, 0.0], [-60.0, 1.0]]:
+		var fp := FlightPhysicsScript.new()
+		fp.turbulence_enabled = false
+		var suit := SuitSystemsScript.new()
+		var pitch := deg_to_rad(float(c[0]))
+		var dir := Vector3(0.0, sin(pitch), -cos(pitch)).normalized()
+		var b := Basis.looking_at(dir, Vector3.FORWARD if absf(float(c[0])) > 89.0 else Vector3.UP)
+		var y := m.altitude_km_to_world_y(47.0)
+		var v := dir * 25.0
+		var dt := 1.0 / 60.0
+		var t := 0.0
+		var max_down := 0.0
+		var down_at_30 := -1.0
+		while suit.status == SuitSystemsScript.Status.ALIVE and t < 300.0:
+			var alt := m.world_y_to_altitude_km(y)
+			var a := m.sample(alt)
+			v = fp.compute_step(v, b, a, float(c[1]), false, dt)["velocity"]
+			y += v.y * dt
+			suit.step(dt, a, float(c[1]), false, false)
+			max_down = maxf(max_down, -v.y)
+			if down_at_30 < 0.0 and alt <= 30.0:
+				down_at_30 = -v.y
+			t += dt
+		var death_alt := m.world_y_to_altitude_km(y)
+		var label := "picchiata %.0f gradi, gas %.0f" % [float(c[0]), float(c[1])]
+		_check(suit.status == SuitSystemsScript.Status.OVERHEAT, "%s: muore di calore" % label)
+		_check(death_alt > PlayerControllerScript.SAFETY_FLOOR_ALT_KM + 5.0,
+			"%s: morte a %.1f km, ben sopra il fondo (%.0f km)" % [label, death_alt, PlayerControllerScript.SAFETY_FLOOR_ALT_KM])
+		_check(t >= 20.0, "%s: almeno 20 s (t=%.1f)" % [label, t])
+		if down_at_30 > 0.0:
+			_check(down_at_30 < 0.75 * max_down, "%s: l'aria densa rallenta la discesa (%.0f m/s a 30 km, max %.0f)" % [label, down_at_30, max_down])
 
 
 func _test_world_y_conversion() -> void:
@@ -449,6 +514,76 @@ func _test_suit_overheat_42km() -> void:
 	var t2 := _simulate_suit(suit2, m.sample(43.5), 90.0, 1.0 / 60.0, 0.0, false)
 	_check(suit2.status == SuitSystemsScript.Status.OVERHEAT, "OVERHEAT a 43.5 km")
 	_check(t2 >= 32.0 and t2 <= 50.0, "a 43.5 km morte in ~32-50 s (t=%.2f)" % t2)
+
+
+## Il calore della tuta sale al massimo di MAX_HEAT_RISE_PER_S: da 0 a 100 servono almeno 20 s,
+## a qualsiasi temperatura, anche senza energia e con la tuta corrosa. Niente salti.
+func _test_suit_heat_rise_capped() -> void:
+	_approx(SuitSystemsScript.MAX_HEAT_RISE_PER_S, 5.0, 0.0, "calore: al massimo +5%/s")
+	var m := _model()
+	for case in [[143.0, false], [160.0, false], [250.0, false], [143.0, true]]:
+		var suit := SuitSystemsScript.new()
+		if bool(case[1]):
+			suit.energy = 0.0
+			suit.acid_wear = 100.0
+		var atmo := m.sample(40.0)
+		atmo["temp_c"] = float(case[0])
+		var dt := 1.0 / 60.0
+		var t := 0.0
+		var max_jump := 0.0
+		var prev := suit.suit_heat
+		while t < 60.0 and suit.status == SuitSystemsScript.Status.ALIVE:
+			suit.step(dt, atmo, 0.0, false, false)
+			max_jump = maxf(max_jump, suit.suit_heat - prev)
+			prev = suit.suit_heat
+			t += dt
+		var label := "%.0f C%s" % [float(case[0]), " senza energia, tuta corrosa" if bool(case[1]) else ""]
+		_check(suit.status == SuitSystemsScript.Status.OVERHEAT, "%s: alla fine OVERHEAT" % label)
+		_check(t >= 20.0 - 0.001, "%s: almeno 20 s da 0 a 100 (t=%.2f)" % [label, t])
+		_check(max_jump <= SuitSystemsScript.MAX_HEAT_RISE_PER_S * dt + 1e-5, "%s: nessun salto (max %.4f per passo)" % [label, max_jump])
+
+
+## Bug: a 39.5 km (143 C) il pavimento di sicurezza uccideva all'istante con il calore a 100%.
+## Ora e' un fondo solido: il pilota resta in vita e il calore sale gradualmente fino alla morte.
+func _test_safety_floor_scene() -> void:
+	var player := _scene.get_node_or_null("Player") as CharacterBody3D
+	if player == null:
+		_check(false, "Player presente")
+		return
+	if int(player.get("state")) == 2:
+		player.call("respawn")
+	if int(player.get("state")) == 0:
+		player.call("launch")
+	var suit: SuitSystemsScript = player.get("suit")
+	suit.reset()
+	var atmo_model: Variant = player.get("atmosphere")
+	var floor_y: float = atmo_model.call("altitude_km_to_world_y", PlayerControllerScript.SAFETY_FLOOR_ALT_KM)
+	var saved := player.global_position
+	player.global_position = Vector3(saved.x + 3000.0, floor_y - 5.0, saved.z)
+	player.velocity = Vector3(0.0, -30.0, 20.0)
+	player.set("pad_zone_station", null)   # lontano dagli habitat (le Area non si aggiornano qui)
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var prev := suit.suit_heat
+	var max_jump := 0.0
+	var lowest := INF
+	while t < 40.0 and int(player.get("state")) == 1:
+		player.velocity.y = minf(player.velocity.y, -5.0)   # continua a picchiare verso il basso
+		player.set("pad_zone_station", null)
+		player.call("_physics_process", dt)
+		max_jump = maxf(max_jump, suit.suit_heat - prev)
+		prev = suit.suit_heat
+		lowest = minf(lowest, player.global_position.y)
+		t += dt
+		if is_equal_approx(t, 1.0):
+			_check(suit.status == SuitSystemsScript.Status.ALIVE and suit.suit_heat < 10.0,
+				"dopo 1 s sul fondo: vivo, calore %.1f%%" % suit.suit_heat)
+	_check(lowest >= floor_y - 0.01, "il pilota non scende sotto il fondo (%.2f / %.2f)" % [lowest, floor_y])
+	_check(int(player.get("state")) == 2 and suit.status == SuitSystemsScript.Status.OVERHEAT, "alla fine muore di calore (stato %d, causa %s, calore %.1f, O2 %.1f, energia %.1f)" % [int(player.get("state")), str(player.get("death_cause")), suit.suit_heat, suit.oxygen, suit.energy])
+	_check(t >= 20.0 - 0.001, "morte dopo almeno 20 s (t=%.2f)" % t)
+	_check(max_jump <= SuitSystemsScript.MAX_HEAT_RISE_PER_S * dt + 1e-4, "calore senza salti (max %.4f per passo)" % max_jump)
+	player.call("respawn")
+	player.global_position = saved
 
 
 func _test_suit_cooling_47km() -> void:
@@ -3463,7 +3598,7 @@ func _test_expanded_world_data() -> void:
 	var bare := EcosystemModelScript.new()
 	bare.load_from_dict({"ecosystem": {"solo_floaters": [{"id": "hi", "alt_km": 60.0, "pos_xz": [0.0, 0.0], "radius_m": 10.0}]}})
 	_approx(float(bare.organisms[0]["wind_speed_ms"]), 90.0, 0.001, "DEFAULT_LAYERS: 90 m/s a 60 km")
-	_check(EcosystemModelScript.DEFAULT_LAYERS.size() == 7, "DEFAULT_LAYERS con 7 strati")
+	_check(EcosystemModelScript.DEFAULT_LAYERS.size() == 15, "DEFAULT_LAYERS con 15 strati (0..70 km, come il JSON)")
 
 
 func _test_impact_shake_flash_unit() -> void:
