@@ -427,11 +427,11 @@
       "id": "kraken_maelstrom",
       "kind": "storm_vortex",
       "pos_xz": [
-        600.0,
-        -120.0
+        810,
+        310
       ],
       "alt_km": 46.5,
-      "radius_m": 300.0,
+      "radius_m": 450.0,
       "height_km": 6.0,
       "vertical_ms": -6.5,
       "swirl_ms": 14.0,
@@ -442,11 +442,11 @@
       "id": "squall_cyclone",
       "kind": "storm_vortex",
       "pos_xz": [
-        -390.0,
-        -1170.0
+        -1010,
+        -1600
       ],
       "alt_km": 47.5,
-      "radius_m": 260.0,
+      "radius_m": 390.0,
       "height_km": 5.0,
       "vertical_ms": 6.0,
       "swirl_ms": 12.0,
@@ -457,11 +457,11 @@
       "id": "thermal_north",
       "kind": "updraft",
       "pos_xz": [
-        210.0,
-        -990.0
+        130,
+        -900
       ],
       "alt_km": 56.5,
-      "radius_m": 360.0,
+      "radius_m": 540.0,
       "height_km": 15.0,
       "vertical_ms": 21.0,
       "swirl_ms": 2.0,
@@ -472,11 +472,11 @@
       "id": "thermal_west",
       "kind": "updraft",
       "pos_xz": [
-        -660.0,
-        -360.0
+        -940,
+        30
       ],
       "alt_km": 55.75,
-      "radius_m": 320.0,
+      "radius_m": 480.0,
       "height_km": 16.5,
       "vertical_ms": 18.0,
       "swirl_ms": 3.0,
@@ -487,11 +487,11 @@
       "id": "underclouds_sink",
       "kind": "downdraft",
       "pos_xz": [
-        780.0,
-        -1200.0
+        1370,
+        -1820
       ],
       "alt_km": 49.0,
-      "radius_m": 400.0,
+      "radius_m": 600.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
@@ -502,11 +502,11 @@
       "id": "thermal_east",
       "kind": "updraft",
       "pos_xz": [
-        2340.0,
-        -1080.0
+        2750,
+        -890
       ],
       "alt_km": 57.25,
-      "radius_m": 440.0,
+      "radius_m": 660.0,
       "height_km": 13.5,
       "vertical_ms": 22.0,
       "swirl_ms": 2.0,
@@ -517,11 +517,11 @@
       "id": "thermal_north_west",
       "kind": "updraft",
       "pos_xz": [
-        -2040.0,
-        -2280.0
+        -2220,
+        -2400
       ],
       "alt_km": 57.75,
-      "radius_m": 440.0,
+      "radius_m": 660.0,
       "height_km": 12.5,
       "vertical_ms": 22.0,
       "swirl_ms": 2.0,
@@ -532,11 +532,11 @@
       "id": "southern_vortex",
       "kind": "storm_vortex",
       "pos_xz": [
-        -1620.0,
-        2040.0
+        -1620,
+        2040
       ],
       "alt_km": 46.8,
-      "radius_m": 320.0,
+      "radius_m": 480.0,
       "height_km": 6.0,
       "vertical_ms": 7.0,
       "swirl_ms": 14.5,
@@ -547,11 +547,11 @@
       "id": "eastern_abyss",
       "kind": "downdraft",
       "pos_xz": [
-        3240.0,
-        1920.0
+        3240,
+        1920
       ],
       "alt_km": 49.0,
-      "radius_m": 440.0,
+      "radius_m": 660.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
@@ -562,11 +562,11 @@
       "id": "thermal_far_east",
       "kind": "updraft",
       "pos_xz": [
-        6120.0,
-        -3360.0
+        6120,
+        -3360
       ],
       "alt_km": 57.0,
-      "radius_m": 480.0,
+      "radius_m": 720.0,
       "height_km": 14.0,
       "vertical_ms": 23.0,
       "swirl_ms": 2.0,
@@ -577,11 +577,11 @@
       "id": "thermal_far_west",
       "kind": "updraft",
       "pos_xz": [
-        -6180.0,
-        -2880.0
+        -6180,
+        -2880
       ],
       "alt_km": 57.5,
-      "radius_m": 480.0,
+      "radius_m": 720.0,
       "height_km": 13.0,
       "vertical_ms": 23.0,
       "swirl_ms": 2.0,
@@ -592,11 +592,11 @@
       "id": "south_east_maelstrom",
       "kind": "storm_vortex",
       "pos_xz": [
-        3780.0,
-        5340.0
+        3780,
+        5340
       ],
       "alt_km": 46.5,
-      "radius_m": 360.0,
+      "radius_m": 540.0,
       "height_km": 6.0,
       "vertical_ms": 6.5,
       "swirl_ms": 14.0,
@@ -607,11 +607,11 @@
       "id": "south_west_abyss",
       "kind": "downdraft",
       "pos_xz": [
-        -5580.0,
-        3360.0
+        -5580,
+        3360
       ],
       "alt_km": 49.0,
-      "radius_m": 440.0,
+      "radius_m": 660.0,
       "height_km": 5.0,
       "vertical_ms": -10.0,
       "swirl_ms": 4.0,
