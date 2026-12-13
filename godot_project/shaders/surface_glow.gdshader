@@ -1,5 +1,5 @@
 shader_type spatial;
-// Bagliori bioluminescenti dalla superficie di Venere (sotto 46 km): chiazze organiche in
+// Bagliori dalle profondita' roventi di Venere (sotto 46 km): chiazze irregolari in
 // coordinate del mondo (non scivolano col pilota), fucsia e arancio, pulsazione lenta per chiazza.
 // Sopra, scariche elettromagnetiche di profondita': saette orizzontali ramificate e brevi, decise
 // da AtmosphereVisuals (bolt_*), con lo stesso inviluppo di surface_bolt_envelope().

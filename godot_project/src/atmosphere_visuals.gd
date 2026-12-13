@@ -68,7 +68,7 @@ const STORM_FUNNEL_FOG_REACH: float = 0.35
 const UPDRAFT_RIBBON_COLOR: Color = Color(0.95, 0.3, 0.2, 0.45)
 const DOWNDRAFT_RIBBON_COLOR: Color = Color(0.18, 0.26, 0.72, 0.45)
 
-## Bagliori bioluminescenti dalla superficie: compaiono sotto SURFACE_GLOW_START_KM (appena sotto
+## Bagliori dalle profondita' roventi della superficie: compaiono sotto SURFACE_GLOW_START_KM (appena sotto
 ## l'habitat piu' basso), pieni a SURFACE_GLOW_FULL_KM. Il piano resta SURFACE_GLOW_DEPTH_M sotto
 ## il pilota (irraggiungibile): a scala 3x un piano fisso a 12 km sarebbe 10 km sotto e la nebbia
 ## lo cancellerebbe. Piu' una luce dal basso che cambia tono e tinge la foschia.
