@@ -4,7 +4,7 @@ extends Node3D
 ## banchi nuvolosi procedurali animati dal vento, pioggia acida e scie di vento.
 ## Due "oceani" di nuvole (sotto 46.5-50.2 km, sopra 56.8-64.5 km) con superfici 3D
 ## irregolari e, in mezzo, il canyon di quiete 51-56.5 km: aria molto piu' limpida, cielo
-## piu' chiaro, sole piu' dorato, niente pioggia acida e cumuli illuminati che derivano col vento.
+## piu' chiaro, sole piu' dorato, niente pioggia acida. Niente cumuli 3D isolati: si confondevano con i floater.
 
 const AtmosphereModelScript := preload("res://src/atmosphere_model.gd")
 const CLOUD_SHADER := preload("res://shaders/venus_cloud_layer.gdshader")
@@ -111,18 +111,6 @@ const CALM_SKY_TOP: Color = Color(0.68, 0.78, 0.88)
 const CALM_SKY_HORIZON: Color = Color(0.96, 0.88, 0.68)
 const CALM_SKY_TOP_MIX: float = 0.55
 const CALM_SKY_HORIZON_MIX: float = 0.5
-## Cumuli volumetrici: 22 torri sul mare inferiore, 14 banchi sotto la volta superiore.
-const BILLOW_CLUSTER_COUNT: int = 36
-const BILLOW_LOWER_COUNT: int = 22
-const BILLOW_SPAN_M: float = 1800.0
-const BILLOW_LOWER_ALT_KM: Vector2 = Vector2(50.3, 50.8)
-const BILLOW_UPPER_ALT_KM: Vector2 = Vector2(56.2, 56.7)
-const BILLOW_LOWER_ALPHA: float = 0.78
-const BILLOW_UPPER_ALPHA: float = 0.72
-const BILLOW_LOWER_EMISSION: float = 0.18
-const BILLOW_UPPER_EMISSION: float = 0.22
-const BILLOW_ROUGHNESS: float = 0.95
-const BILLOW_WIND_SCALE: float = 0.12
 
 ## Strati nuvolosi: quota (km), colore chiaro, colore ombra, copertura, opacita',
 ## rilievo 3D (m) e seme del rumore.
@@ -141,9 +129,6 @@ var environment: Environment
 var sky_material: ProceduralSkyMaterial
 var sun: DirectionalLight3D
 var cloud_layers: Array[MeshInstance3D] = []
-## Cumuli 3D che derivano col vento attorno al pilota.
-var cloud_billows: Array[Node3D] = []
-var billow_root: Node3D
 ## Ultimo fattore di quiete applicato (0 fuori fascia, 1 al centro).
 var last_calm_factor: float = 0.0
 var acid_rain: CPUParticles3D
@@ -199,7 +184,6 @@ func setup(model: AtmosphereModelScript, target: Node3D) -> void:
 		layer.position.y = atmosphere.altitude_km_to_world_y(float(deck["alt_km"]))
 		var mat := layer.material_override as ShaderMaterial
 		mat.set_shader_parameter("wind_speed", float(atmosphere.sample(float(deck["alt_km"]))["wind_speed_ms"]))
-	_place_billows_altitude()
 	if follow_target != null and follow_target.has_method("get_altitude_km"):
 		var alt: float = follow_target.call("get_altitude_km")
 		update_for_altitude(alt, atmosphere.sample(alt), follow_target.global_position)
@@ -217,7 +201,6 @@ func _process(delta: float) -> void:
 	for layer in cloud_layers:
 		layer.position.x = snap.x
 		layer.position.z = snap.z
-	_update_billows(delta, p)
 	if surface_glow.visible:
 		surface_glow.position = Vector3(p.x, p.y - SURFACE_GLOW_DEPTH_M, p.z)
 		_update_surface_glow(delta)
@@ -735,7 +718,6 @@ func _build_clouds() -> void:
 		mi.extra_cull_margin = float(deck["relief_m"]) * 2.0
 		add_child(mi)
 		cloud_layers.append(mi)
-	_build_billows()
 
 
 ## Fattore di quiete [0, 1]: 1 tra 51.5 e 56.0 km, raccordo smoothstep su 50.0-51.5 e
@@ -768,93 +750,6 @@ static func calm_band_factor(alt_km: float) -> float:
 static func _smooth01(x: float) -> float:
 	var t := clampf(x, 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
-
-
-## Cumuli volumetrici: 3-4 lobi schiacciati, illuminati per pixel, senza ombre proiettate.
-## Posizioni deterministiche.
-func _build_billows() -> void:
-	billow_root = Node3D.new()
-	billow_root.name = "CloudBillows"
-	add_child(billow_root)
-	var lower_deck: Dictionary = CLOUD_DECKS[1]
-	var upper_deck: Dictionary = CLOUD_DECKS[2]
-	var lower_mat := _billow_material(lower_deck["color"], BILLOW_LOWER_ALPHA, BILLOW_LOWER_EMISSION)
-	var upper_mat := _billow_material(upper_deck["color"], BILLOW_UPPER_ALPHA, BILLOW_UPPER_EMISSION)
-	for i in range(BILLOW_CLUSTER_COUNT):
-		var lower := i < BILLOW_LOWER_COUNT
-		var k := float(i)
-		var cluster := Node3D.new()
-		cluster.name = "Billow_%d" % i
-		# Quota: torri sul mare inferiore 50.3-50.8 km, banchi sotto la volta 56.2-56.7 km.
-		var band := BILLOW_LOWER_ALT_KM if lower else BILLOW_UPPER_ALT_KM
-		var alt_km := lerpf(band.x, band.y, fposmod(k * 0.618, 1.0))
-		cluster.set_meta("alt_km", alt_km)
-		cluster.set_meta("lower", lower)
-		# Offset di base nel riquadro di deriva (sequenza aurea).
-		var base := Vector2(fposmod(k * 0.7548776662 + 0.11, 1.0), fposmod(k * 0.5698402910 + 0.37, 1.0)) * BILLOW_SPAN_M
-		cluster.set_meta("base_xz", base)
-		var lobes := 3 + (i % 2)
-		for j in range(lobes):
-			var r := lerpf(35.0, 95.0, fposmod(k * 0.381966 + float(j) * 0.2763, 1.0))
-			var sphere := SphereMesh.new()
-			sphere.radius = r
-			sphere.height = r * 2.0
-			sphere.radial_segments = 16
-			sphere.rings = 8
-			var lobe := MeshInstance3D.new()
-			lobe.name = "Lobe_%d" % j
-			lobe.mesh = sphere
-			lobe.material_override = lower_mat if lower else upper_mat
-			lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var ang := float(j) * 2.1 + k
-			lobe.position = Vector3(cos(ang) * r * 0.9, (float(j % 2) - 0.3) * r * 0.25, sin(ang) * r * 0.6)
-			lobe.scale = Vector3(1.0, 0.42, 0.8)
-			cluster.add_child(lobe)
-		billow_root.add_child(cluster)
-		cloud_billows.append(cluster)
-	_place_billows_altitude()
-
-
-## Materiale opaco e ruvido, illuminato dal sole; l'emissione calda ammorbidisce le ombre.
-func _billow_material(color: Color, alpha: float, emission_k: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(color.r, color.g, color.b, alpha)
-	m.roughness = BILLOW_ROUGHNESS
-	m.metallic = 0.0
-	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	m.emission_enabled = true
-	m.emission = Color(color.r * emission_k, color.g * emission_k, color.b * emission_k)
-	m.disable_receive_shadows = true
-	return m
-
-
-func _place_billows_altitude() -> void:
-	for cluster in cloud_billows:
-		var alt := float(cluster.get_meta("alt_km", 50.0))
-		var y := (alt - AtmosphereModelScript.ALTITUDE_MIN_KM) * AtmosphereModelScript.WORLD_Y_PER_KM
-		var wind := 65.0
-		if atmosphere != null:
-			y = atmosphere.altitude_km_to_world_y(alt)
-			wind = float(atmosphere.sample(alt)["wind_speed_ms"])
-		cluster.position.y = y
-		cluster.set_meta("wind_ms", wind)
-
-
-## I cumuli derivano col vento (+X) e vengono riposizionati attorno al pilota con un
-## modulo spaziale: restano sempre nel riquadro BILLOW_SPAN_M centrato sul pilota.
-func _update_billows(delta: float, center: Vector3) -> void:
-	if cloud_billows.is_empty() or is_nan(delta):
-		return
-	var half := BILLOW_SPAN_M * 0.5
-	for cluster in cloud_billows:
-		var base: Vector2 = cluster.get_meta("base_xz", Vector2.ZERO)
-		var wind := float(cluster.get_meta("wind_ms", 65.0))
-		base.x += wind * BILLOW_WIND_SCALE * maxf(delta, 0.0)
-		cluster.set_meta("base_xz", base)
-		cluster.position.x = center.x + fposmod(base.x - center.x + half, BILLOW_SPAN_M) - half
-		cluster.position.z = center.z + fposmod(base.y - center.z + half, BILLOW_SPAN_M) - half
 
 
 func _build_particles() -> void:
