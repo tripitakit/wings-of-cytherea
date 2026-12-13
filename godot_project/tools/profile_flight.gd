@@ -16,6 +16,7 @@ func _init() -> void:
 	Engine.max_fps = 0
 	main = load("res://scenes/main.tscn").instantiate()
 	main.set("show_title_on_start", false)
+	main.set("save_path", "")
 	get_root().add_child(main)
 	get_root().size = Vector2i(1600, 900)
 	for i in 10:

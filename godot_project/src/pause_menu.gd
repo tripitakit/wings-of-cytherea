@@ -5,17 +5,24 @@ extends Control
 ## di volo, atterraggi per tipo). Resta attivo in pausa (PROCESS_MODE_ALWAYS).
 
 signal resume_requested
+## "New game" confermato: azzerare progressi e salvataggio.
+signal new_game_requested
 
 const STATE_FLYING: int = 1
 ## Salto di posizione oltre il quale il campione non conta come distanza volata (respawn).
 const MAX_STEP_JUMP_M: float = 150.0
 const ControlsHelpScript := preload("res://src/controls_help.gd")
+const NEW_GAME_TEXT: String = "New game"
+const NEW_GAME_CONFIRM_TEXT: String = "Confirm: erase all progress?"
 
 var is_paused_menu: bool = false
 var audio_ref: Node = null
 var volume_slider: HSlider
 var mute_button: Button
 var resume_button: Button
+var new_game_button: Button
+## Primo click su New game: aspetta il secondo per confermare.
+var _new_game_armed: bool = false
 var stats_label: Label
 var stats: Dictionary = {}
 
@@ -44,6 +51,7 @@ func setup_audio(audio_node: Node) -> void:
 func set_paused(paused: bool) -> void:
 	is_paused_menu = paused
 	visible = paused
+	_disarm_new_game()
 	mouse_filter = Control.MOUSE_FILTER_STOP if paused else Control.MOUSE_FILTER_IGNORE
 	stats_label.text = format_stats()
 	if is_inside_tree():
@@ -136,6 +144,22 @@ func _on_mute_pressed() -> void:
 	_refresh_mute_label()
 
 
+## Due click: il primo chiede conferma, il secondo chiude il menu e avvia la nuova partita.
+func _on_new_game_pressed() -> void:
+	if not _new_game_armed:
+		_new_game_armed = true
+		new_game_button.text = NEW_GAME_CONFIRM_TEXT
+		return
+	set_paused(false)
+	new_game_requested.emit()
+
+
+func _disarm_new_game() -> void:
+	_new_game_armed = false
+	if new_game_button != null:
+		new_game_button.text = NEW_GAME_TEXT
+
+
 func _on_resume_pressed() -> void:
 	set_paused(false)
 	resume_requested.emit()
@@ -198,6 +222,12 @@ func _build() -> void:
 	stats_label = _label("", 14, Color(0.85, 1.0, 0.8))
 	stats_label.name = "StatsLabel"
 	box.add_child(stats_label)
+
+	new_game_button = Button.new()
+	new_game_button.name = "NewGameButton"
+	new_game_button.text = NEW_GAME_TEXT
+	new_game_button.pressed.connect(_on_new_game_pressed)
+	box.add_child(new_game_button)
 
 	resume_button = Button.new()
 	resume_button.name = "ResumeButton"

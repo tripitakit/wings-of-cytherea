@@ -10,6 +10,7 @@ const EcosystemModelScript := preload("res://src/ecosystem_model.gd")
 const FloatingOrganismScript := preload("res://src/floating_organism.gd")
 const AviatorTrafficScript := preload("res://src/aviator_traffic.gd")
 const MissionSystemScript := preload("res://src/mission_system.gd")
+const SaveGameScript := preload("res://src/save_game.gd")
 ## Velocita' del suono per ritardare il tuono rispetto al lampo (con un tetto giocabile).
 const SPEED_OF_SOUND_MS: float = 343.0
 const MAX_THUNDER_DELAY_S: float = 2.6
@@ -37,6 +38,8 @@ const DEFAULT_INPUTS: Dictionary = {
 
 ## Schermata iniziale (titolo e comandi) all'avvio; i test la spengono prima di add_child.
 @export var show_title_on_start: bool = true
+## File del salvataggio; vuoto = niente salvataggi (i test lo svuotano prima di add_child).
+@export var save_path: String = SaveGameScript.DEFAULT_PATH
 
 @onready var visuals: Node3D = $AtmosphereVisuals
 @onready var habitats_root: Node3D = $Habitats
@@ -55,6 +58,8 @@ var organisms: Array = []
 var ecosystem_root: Node3D
 var aviator_traffic: AviatorTrafficScript
 var _spawn_done: bool = false
+## Vero dopo il caricamento: prima nessun salvataggio (non sovrascrive quello su disco).
+var _save_loaded: bool = false
 
 
 func _ready() -> void:
@@ -113,10 +118,10 @@ func _ready() -> void:
 	terminal.connect("mission_abandoned", _on_mission_abandoned)
 	terminal.connect("upgrade_purchased", _on_upgrade_purchased)
 	player.connect("docked", _on_player_docked)
+	var menu: Control = hud.get("pause_menu")
+	menu.connect("new_game_requested", _on_new_game_requested)
 
-	var spawn := _find_spawn_station()
-	if spawn != null:
-		player.call("dock_at", spawn, true)
+	load_saved_game(SaveGameScript.read(save_path) if not save_path.is_empty() else {})
 	_spawn_done = true
 	chase_camera.call("set_target", player)
 	if show_title_on_start:
@@ -145,6 +150,61 @@ func _spawn_ecosystem() -> void:
 		org.connect("pilot_entered_pad", Callable(player, "on_pad_entered"))
 		org.connect("pilot_exited_pad", Callable(player, "on_pad_exited"))
 		organisms.append(org)
+
+
+## Ripristina una partita salvata ({} o dati rotti = partita nuova): progressi, potenziamenti
+## montati, pilota attraccato all'habitat salvato (o a quello iniziale), bersaglio sul contratto.
+func load_saved_game(data: Dictionary) -> void:
+	_save_loaded = false
+	missions.progress_from_dict(data.get("progress", {}))
+	player.call("apply_upgrade_modifiers", missions.compute_modifiers())
+	var station := _station_by_id(str(data.get("station_id", "")))
+	if station == null or not bool(player.call("is_safe_respawn_station", station)):
+		station = _find_spawn_station()
+	if station != null:
+		player.set("last_station", station)
+		player.call("respawn")
+	var objective := missions.get_objective_station_id()
+	if objective.is_empty():
+		hud.call("clear_target")
+	else:
+		hud.call("select_target_station_by_id", objective)
+	hud.call("update_mission_panel")
+	_save_loaded = true
+	save_progress()
+
+
+## Scrive i progressi su disco (dopo il caricamento e solo se save_path non e' vuoto).
+func save_progress() -> void:
+	if save_path.is_empty() or not _save_loaded:
+		return
+	var st: Variant = player.get("last_station")
+	var sid := ""
+	if st is Node3D and is_instance_valid(st) and (st as Node3D).get("habitat_id") != null:
+		sid = str((st as Node3D).get("habitat_id"))
+	var err := SaveGameScript.write(save_path, {"version": SaveGameScript.VERSION, "progress": missions.progress_to_dict(), "station_id": sid})
+	if err != OK:
+		push_warning("Save failed (error %d): %s" % [err, save_path])
+
+
+## "New game" dal menu pausa: via il salvataggio, progressi azzerati, ripartenza dall'habitat iniziale.
+func _on_new_game_requested() -> void:
+	if not save_path.is_empty():
+		SaveGameScript.erase(save_path)
+	load_saved_game({})
+	var menu: Variant = hud.get("pause_menu")
+	if menu != null:
+		menu.call("reset_stats")
+	hud.call("show_message", "New game: progress reset", Color(0.9, 0.9, 0.9))
+
+
+func _station_by_id(habitat_id: String) -> Node3D:
+	if habitat_id.is_empty():
+		return null
+	for s in stations:
+		if str(s.get("habitat_id")) == habitat_id:
+			return s
+	return null
 
 
 func _find_spawn_station() -> Node3D:
@@ -217,6 +277,7 @@ func _handle_mission_event(event: Dictionary) -> void:
 		"failed":
 			hud.call("show_message", "CONTRACT FAILED: cargo lost", Color(1.0, 0.45, 0.35))
 	hud.call("update_mission_panel")
+	save_progress()
 
 
 func _habitat_name(habitat_id: String) -> String:
@@ -235,11 +296,13 @@ func _on_mission_accepted(mission_id: String) -> void:
 	else:
 		hud.call("show_message", "Contract accepted: pick up at %s" % _habitat_name(target_id), Color(1.0, 0.85, 0.4))
 	hud.call("update_mission_panel")
+	save_progress()
 
 
 func _on_mission_abandoned() -> void:
 	hud.call("show_message", "Contract abandoned", Color(0.85, 0.85, 0.85))
 	hud.call("update_mission_panel")
+	save_progress()
 
 
 func _on_upgrade_purchased(upgrade_id: String) -> void:
@@ -247,6 +310,7 @@ func _on_upgrade_purchased(upgrade_id: String) -> void:
 	var u := missions.get_upgrade(upgrade_id)
 	hud.call("show_message", "UPGRADE INSTALLED: %s" % str(u.get("name", upgrade_id)), Color(0.6, 1.0, 0.6))
 	hud.call("update_mission_panel")
+	save_progress()
 
 
 func _on_player_died(cause: String, station_name: String) -> void:

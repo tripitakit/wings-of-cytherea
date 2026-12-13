@@ -50,6 +50,9 @@ const DEFAULT_UPGRADES: Array = [
 	{"id": "illegal_governor_cut", "category": "illegal_tweaks", "name": "Removed Turbine Governor (+15% Thrust)", "cost": 580, "market": "illegal", "effects": {"thrust_mult": 1.15, "acid_wear_mult": 1.1}},
 ]
 
+## Tetto dei crediti (protegge da salvataggi alterati).
+const MAX_CREDITS: int = 1000000000
+
 var credits: int = 0
 var completed_mission_ids: Array = []
 var purchased_upgrade_ids: Array = []
@@ -90,6 +93,41 @@ func reset_progress() -> void:
 	purchased_upgrade_ids.clear()
 	active_mission_id = ""
 	active_stage = Stage.NONE
+
+
+## Progressi da salvare su disco.
+func progress_to_dict() -> Dictionary:
+	return {"credits": credits, "completed_mission_ids": completed_mission_ids.duplicate(),
+		"purchased_upgrade_ids": purchased_upgrade_ids.duplicate(), "active_mission_id": active_mission_id,
+		"active_stage": active_stage}
+
+
+## Ripristina i progressi salvati. Scarta id sconosciuti, doppioni e valori non validi.
+func progress_from_dict(data: Variant) -> void:
+	reset_progress()
+	if not (data is Dictionary):
+		return
+	var d: Dictionary = data
+	var c: Variant = d.get("credits", 0)
+	if (c is int or c is float) and is_finite(float(c)):
+		credits = int(clampf(float(c), 0.0, float(MAX_CREDITS)))
+	for id: Variant in _as_array(d.get("completed_mission_ids", [])):
+		if id is String and not get_mission(id).is_empty() and not (id in completed_mission_ids):
+			completed_mission_ids.append(id)
+	for id: Variant in _as_array(d.get("purchased_upgrade_ids", [])):
+		if id is String and not get_upgrade(id).is_empty() and not (id in purchased_upgrade_ids):
+			purchased_upgrade_ids.append(id)
+	var active: Variant = d.get("active_mission_id", "")
+	var stage: Variant = d.get("active_stage", Stage.NONE)
+	var stage_i := int(stage) if (stage is int or stage is float) else Stage.NONE
+	if active is String and not get_mission(active).is_empty() and not is_mission_completed(active) \
+			and stage_i in [Stage.PICKUP, Stage.DELIVERY]:
+		active_mission_id = active
+		active_stage = stage_i
+
+
+static func _as_array(v: Variant) -> Array:
+	return v if v is Array else []
 
 
 # --- Catalogo ------------------------------------------------------------------------

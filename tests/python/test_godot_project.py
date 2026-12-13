@@ -47,6 +47,7 @@ SPEC_SCRIPTS = {
     "src/cockpit_dashboard.gd": ("CockpitDashboard", "Control"),
     "src/instrument_panel.gd": ("InstrumentPanel", "Control"),
     "src/mission_system.gd": ("MissionSystem", "RefCounted"),
+    "src/save_game.gd": ("SaveGame", "RefCounted"),
     "src/station_terminal.gd": ("StationTerminal", "Control"),
     "src/upgrade_card.gd": ("UpgradeCard", "PanelContainer"),
     "src/nav_terminal.gd": ("NavTerminal", "Control"),
@@ -1770,7 +1771,10 @@ def test_player_rig_source():
 
 
 def test_main_spawns_standing():
-    assert 'player.call("dock_at", spawn, true)' in read("src/main.gd")
+    # Partenza (e caricamento) tramite respawn, che attracca subito in piedi.
+    load = func_body(read("src/main.gd"), "load_saved_game")
+    assert 'player.call("respawn")' in load and "_find_spawn_station()" in load
+    assert "dock_at(station, true)" in func_body(read("src/player_controller.gd"), "respawn")
 
 
 # --------------------------------------------------------------------------------

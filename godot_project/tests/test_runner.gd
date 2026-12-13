@@ -39,6 +39,7 @@ const NavTerminalScript := preload("res://src/nav_terminal.gd")
 const InstrumentPanelScript := preload("res://src/instrument_panel.gd")
 const NpcPilotScript := preload("res://src/npc_pilot.gd")
 const MeshLoftScript := preload("res://src/mesh_loft.gd")
+const SaveGameScript := preload("res://src/save_game.gd")
 const MAIN_SCENE_PATH: String = "res://scenes/main.tscn"
 const SMOKE_FRAMES: int = 90
 
@@ -182,6 +183,7 @@ func _initialize() -> void:
 	_run("wing_damage_hud_dashboard_effects", _test_wing_damage_ui)
 	_run("mission_catalog_and_json", _test_mission_catalog)
 	_run("mission_progression_and_contracts", _test_mission_progression)
+	_run("save_game_unit", _test_save_game_unit)
 	_run("market_upgrades_and_modifiers", _test_market_upgrades)
 	_run("engine_overdrive_thrust_plus_20", _test_engine_overdrive_physics)
 	_run("upgrade_suit_and_radar_modifiers", _test_upgrade_suit_radar)
@@ -196,6 +198,9 @@ func _initialize() -> void:
 		_check(bool(_scene.get("show_title_on_start")), "schermata iniziale attiva di default")
 		# La schermata iniziale metterebbe in pausa la scena condivisa dai test.
 		_scene.set("show_title_on_start", false)
+		_check(str(_scene.get("save_path")) == SaveGameScript.DEFAULT_PATH, "di default il gioco salva su user://savegame.json")
+		# I test non leggono ne' scrivono il salvataggio del giocatore.
+		_scene.set("save_path", "")
 		root.add_child(_scene)
 	else:
 		_finish()
@@ -276,6 +281,7 @@ func _process(_delta: float) -> bool:
 		_run("nav_terminal_ui", _test_nav_terminal_scene)
 		_run("mission_end_to_end_flow", _test_mission_flow_scene)
 		_run("mission_failure_on_death_in_scene", _test_mission_death_scene)
+		_run("save_game_in_scene", _test_save_game_scene)
 		_finish()
 		return true
 	return false
@@ -3165,8 +3171,8 @@ func _test_target_cycling() -> void:
 	var H := HudControllerScript
 	_check(H.altitude_delta_text(1.34, 5000.0) == "+1.3 km", "lontano: dislivello in km (%s)" % H.altitude_delta_text(1.34, 5000.0))
 	_check(H.altitude_delta_text(-0.34, 1000.0) == "-0.3 km", "a 1000 m ancora in km")
-	_check(H.altitude_delta_text(0.25, 800.0) == "+250 m", "entro 1000 m: dislivello in metri (%s)" % H.altitude_delta_text(0.25, 800.0))
-	_check(H.altitude_delta_text(-0.0421, 120.0) == "-42 m", "entro 1000 m: metri negativi")
+	_check(H.altitude_delta_text(0.25, 800.0) == "+10 m", "entro 1000 m: dislivello in metri del mondo 3D, 40 m/km (%s)" % H.altitude_delta_text(0.25, 800.0))
+	_check(H.altitude_delta_text(-0.0421, 120.0) == "-2 m", "entro 1000 m: metri negativi")
 	_check(H.altitude_delta_text(0.0, 50.0) == "+0 m", "stessa quota: +0 m")
 	_check(HudControllerScript.clock_direction(0.0, Vector3.ZERO, Vector3(10, 0, 0)) == 3, "bersaglio a destra: ore 3")
 	_check(HudControllerScript.clock_direction(90.0, Vector3.ZERO, Vector3(10, 0, 0)) == 12, "muso a Est: bersaglio a Est davanti")
@@ -9148,3 +9154,128 @@ func _test_title_and_help_scene() -> void:
 	_check(not hs.is_open() and menu.visible, "[H] ignorato col menu pausa aperto")
 	menu.call("set_paused", false)
 	_check(not get_paused(), "pausa chiusa")
+
+
+func _test_save_game_unit() -> void:
+	_check(SaveGameScript.DEFAULT_PATH == "user://savegame.json", "percorso del salvataggio")
+	var m := MissionSystemScript.new()
+	var uid := str((m.upgrades[0] as Dictionary)["id"])
+	m.credits = 750
+	m.completed_mission_ids = ["smuggle_medicines_01"]
+	m.purchased_upgrade_ids = [uid]
+	m.accept_mission("courier_charts_01")
+	var d := m.progress_to_dict()
+	# Dopo JSON gli interi diventano float: il caricamento deve reggere.
+	for src: Variant in [d, JSON.parse_string(JSON.stringify(d))]:
+		var n := MissionSystemScript.new()
+		n.progress_from_dict(src)
+		_check(n.credits == 750 and n.completed_mission_ids == ["smuggle_medicines_01"] and n.purchased_upgrade_ids == [uid], "progressi ripristinati")
+		_check(n.active_mission_id == "courier_charts_01" and n.active_stage == MissionSystemScript.Stage.PICKUP, "contratto in corso ripristinato con la sua fase")
+		_check(n.credits is int, "crediti interi")
+	var g := MissionSystemScript.new()
+	g.progress_from_dict({"credits": -5, "completed_mission_ids": ["nope", 3, "smuggle_medicines_01", "smuggle_medicines_01"],
+		"purchased_upgrade_ids": "x", "active_mission_id": "nope", "active_stage": 1})
+	_check(g.credits == 0 and g.completed_mission_ids == ["smuggle_medicines_01"] and g.purchased_upgrade_ids.is_empty(), "dati sporchi: scartati gli id sconosciuti e i doppioni")
+	_check(g.active_mission_id.is_empty() and g.active_stage == MissionSystemScript.Stage.NONE, "contratto sconosciuto scartato")
+	g.progress_from_dict({"completed_mission_ids": ["smuggle_medicines_01"], "active_mission_id": "smuggle_medicines_01", "active_stage": 2})
+	_check(g.active_mission_id.is_empty(), "contratto gia' completato non torna attivo")
+	g.progress_from_dict({"active_mission_id": "courier_charts_01", "active_stage": 7, "credits": "abc"})
+	_check(g.active_mission_id.is_empty() and g.credits == 0, "fase non valida e crediti non numerici scartati")
+	g.progress_from_dict({"credits": 1e15})
+	_check(g.credits == MissionSystemScript.MAX_CREDITS, "crediti limitati")
+	# File su disco.
+	var path := "user://_test_savegame.json"
+	SaveGameScript.erase(path)
+	_check(SaveGameScript.read(path).is_empty(), "file assente: nessun dato")
+	_check(SaveGameScript.write(path, {"version": SaveGameScript.VERSION, "progress": d, "station_id": "shadow_cove"}) == OK, "scrittura riuscita")
+	var back := SaveGameScript.read(path)
+	_check(str(back.get("station_id", "")) == "shadow_cove" and int(back.get("version", 0)) == SaveGameScript.VERSION, "rilettura (%s)" % back)
+	_check(not FileAccess.file_exists(path + ".tmp"), "nessun file temporaneo lasciato")
+	for junk: String in ["{rotto", "[1, 2]", ""]:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string(junk)
+		f.close()
+		_check(SaveGameScript.read(path).is_empty(), "file rotto (%s): nessun dato" % junk)
+	SaveGameScript.erase(path)
+	_check(not FileAccess.file_exists(path), "file cancellato")
+
+
+func _test_save_game_scene() -> void:
+	var hud := _scene.get_node("HUD")
+	var player := _scene.get_node("Player")
+	var missions: MissionSystemScript = _scene.get("missions")
+	var path := "user://_test_scene_save.json"
+	SaveGameScript.erase(path)
+	_scene.set("save_path", path)
+	if int(player.get("state")) == 2:
+		player.call("respawn")
+	_reset_mission_state(player, missions)
+	var windward := _habitat_by_id("windward_rest")
+	var port := _habitat_by_id("shadow_cove")
+	player.call("dock_at", windward, true)
+	# Contratto accettato: salvato subito.
+	missions.accept_mission("smuggle_medicines_01", "windward_rest")
+	_scene.call("_on_mission_accepted", "smuggle_medicines_01")
+	var saved := SaveGameScript.read(path)
+	var prog: Dictionary = saved.get("progress", {})
+	_check(str(prog.get("active_mission_id", "")) == "smuggle_medicines_01", "contratto accettato: salvato (%s)" % saved)
+	_check(str(saved.get("station_id", "")) == "windward_rest", "habitat di ripartenza salvato")
+	# Acquisto: salvato con i crediti rimasti.
+	var uid := str((missions.upgrades[0] as Dictionary)["id"])
+	missions.credits = 900
+	missions.purchased_upgrade_ids.append(uid)
+	_scene.call("_on_upgrade_purchased", uid)
+	prog = SaveGameScript.read(path).get("progress", {})
+	_check(uid in (prog.get("purchased_upgrade_ids", []) as Array) and int(prog.get("credits", 0)) == 900, "acquisto salvato")
+	# Consegna all'attracco: salvata.
+	player.call("dock_at", port, true)
+	saved = SaveGameScript.read(path)
+	prog = saved.get("progress", {})
+	_check(int(prog.get("credits", 0)) == 1200 and "smuggle_medicines_01" in (prog.get("completed_mission_ids", []) as Array), "consegna salvata (%s)" % prog)
+	var last: Node3D = player.get("last_station")
+	_check(str(saved.get("station_id", "")) == str(last.get("habitat_id")), "ultimo habitat sicuro salvato")
+	# Morte con contratto in corso: il fallimento e' salvato.
+	missions.accept_mission("courier_charts_01", "")
+	_scene.call("_on_mission_accepted", "courier_charts_01")
+	player.call("_die", SuitSystemsScript.Status.IMPACT)
+	prog = SaveGameScript.read(path).get("progress", {})
+	_check(str(prog.get("active_mission_id", "x")).is_empty() and int(prog.get("credits", 0)) == 1200, "morte: contratto fallito salvato, crediti tenuti")
+	player.call("respawn")
+	# Caricamento: progressi, potenziamenti montati e ripartenza dall'habitat salvato.
+	var data := SaveGameScript.read(path)
+	data["station_id"] = "shadow_cove"
+	data["progress"]["active_mission_id"] = "courier_charts_01"
+	data["progress"]["active_stage"] = MissionSystemScript.Stage.DELIVERY
+	_reset_mission_state(player, missions)
+	player.call("dock_at", windward, true)
+	_scene.call("load_saved_game", data)
+	_check(missions.credits == 1200 and missions.is_mission_completed("smuggle_medicines_01") and uid in missions.purchased_upgrade_ids, "caricamento: progressi")
+	_check((player.get("upgrade_modifiers") as Dictionary) == missions.compute_modifiers(), "caricamento: potenziamenti montati")
+	_check(player.get("current_station") == port and int(player.get("state")) == 0, "caricamento: attraccato all'habitat salvato")
+	var target: Variant = hud.call("get_selected_target")
+	_check(target != null and str((target as Node3D).get("habitat_id")) == "fairwind_exchange", "caricamento: bersaglio sull'obiettivo del contratto")
+	_check(str(hud.get("instrument_panel").call("mission_text")).contains("1200 CR"), "caricamento: targa aggiornata")
+	# Salvataggio vuoto o rotto: partenza da zero all'habitat iniziale.
+	_scene.call("load_saved_game", {"station_id": "nope", "progress": "rotto"})
+	_check(missions.credits == 0 and missions.completed_mission_ids.is_empty() and player.get("current_station") == windward, "dati rotti: partita nuova a Windward Rest")
+	# Nuova partita dal menu pausa, con conferma.
+	_scene.call("load_saved_game", data)
+	var menu: Control = hud.get("pause_menu")
+	var btn: Button = menu.get("new_game_button")
+	_check(btn != null and btn.text == "New game", "pulsante New game nel menu pausa")
+	menu.call("set_paused", true)
+	btn.emit_signal("pressed")
+	_check(missions.credits == 1200 and btn.text.contains("Confirm"), "primo click: chiede conferma")
+	menu.call("set_paused", false)
+	menu.call("set_paused", true)
+	_check(btn.text == "New game", "chiudendo il menu la conferma si annulla")
+	btn.emit_signal("pressed")
+	btn.emit_signal("pressed")
+	_check(missions.credits == 0 and missions.completed_mission_ids.is_empty() and missions.purchased_upgrade_ids.is_empty(), "nuova partita: progressi azzerati")
+	_check(not bool(menu.get("is_paused_menu")) and not _scene.get_tree().paused, "nuova partita: menu chiuso")
+	_check(player.get("current_station") == windward and int(player.get("state")) == 0, "nuova partita: attraccato a Windward Rest")
+	prog = SaveGameScript.read(path).get("progress", {})
+	_check(int(prog.get("credits", -1)) == 0 and (prog.get("completed_mission_ids", ["x"]) as Array).is_empty(), "nuova partita: salvataggio azzerato")
+	SaveGameScript.erase(path)
+	_scene.set("save_path", "")
+	_reset_mission_state(player, missions)
