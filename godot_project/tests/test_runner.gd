@@ -92,6 +92,7 @@ func _initialize() -> void:
 	_run("aviator_npc_balloon", _test_aviator_npc_balloon)
 	_run("attitude_step_shared", _test_attitude_step_shared)
 	_run("stall_tolerance", _test_stall_tolerance)
+	_run("full_pull_to_vertical", _test_full_pull_to_vertical)
 	_run("npc_pilot_cruise", _test_npc_pilot_cruise)
 	_run("npc_pilot_takeoff", _test_npc_pilot_takeoff)
 	_run("npc_pilot_docking", _test_npc_pilot_docking)
@@ -8486,41 +8487,43 @@ func _test_stall_tolerance() -> void:
 	_approx(F.STALL_AOA_RAD, 0.42, 0.0, "stallo a ~24 gradi")
 	var dt := 1.0 / 60.0
 	var nose := func(b: Basis) -> float: return (-b.z).y
-	# AoA NaN: identico a prima (gli NPC non lo passano).
-	var b0: Basis = P.step_attitude(Basis(), 0.7, 0.2, false, false, 1.0, dt)
-	var b1: Basis = P.step_attitude(Basis(), 0.7, 0.2, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, NAN)
-	_check(b0.is_equal_approx(b1), "aoa NaN: assetto invariato")
-	# B: vicino allo stallo il muso su perde forza (fino al 35%); il muso giu' no.
-	var far_up: float = nose.call(P.step_attitude(Basis(), 1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(5.0)))
-	var near_up: float = nose.call(P.step_attitude(Basis(), 1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, F.STALL_AOA_RAD))
-	_approx(near_up / far_up, 0.35, 0.02, "al limite dello stallo il comando vale il 35%% (%.2f)" % (near_up / far_up))
-	var down_far: float = nose.call(P.step_attitude(Basis(), -1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(5.0)))
-	var down_near: float = nose.call(P.step_attitude(Basis(), -1.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, F.STALL_AOA_RAD))
-	_approx(down_near, down_far, 0.000001, "muso giu' sempre pieno")
-	# C: senza comando il muso scende se l'incidenza supera 8 gradi.
-	var hi: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
-	var lo: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(2.0)))
-	var trim: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, P.PITCH_TRIM_AOA_RAD))
-	_check(hi < -0.0001, "incidenza alta: il muso scende (%.5f)" % hi)
-	# Solo verso il basso: alzare il muso da solo renderebbe le termiche molto piu' redditizie.
-	_approx(lo, 0.0, 0.000001, "incidenza bassa: il muso non si alza da solo (%.5f)" % lo)
-	_approx(trim, 0.0, 0.000001, "all'incidenza di planata il muso sta fermo")
-	var huge: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, 1.0, 1.15, 1.47, 1.1, 0.7, 1.2))
-	_approx(asin(-huge), P.PITCH_STABILITY_MAX_RATE, 0.001, "rotazione di stabilita' limitata a 0.6 rad/s")
-	var with_input: float = nose.call(P.step_attitude(Basis(), 0.5, 0.0, false, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
-	_check(with_input > 0.0, "con il comando decide il pilota")
-	var ball: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, false, true, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
-	_approx(ball, 0.0, 0.000001, "col pallone niente stabilita'")
+	# Nessun vincolo sul comando: pieno anche vicino allo stallo (il margine viene dalla soglia).
+	var full: float = nose.call(P.step_attitude(Basis(), 1.0, 0.0, false, false, 1.0, dt))
+	_approx(asin(full), 1.15 * dt, 0.0001, "muso su: comando pieno")
 	var st_plain: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, true, false, 1.0, dt))
-	var st_aoa: float = nose.call(P.step_attitude(Basis(), 0.0, 0.0, true, false, 1.0, dt, 1.15, 1.47, 1.1, 0.7, deg_to_rad(15.0)))
-	_approx(st_aoa, st_plain, 0.000001, "in stallo solo la coppia di recupero")
-	# Planata simulata a 52 km: un colpo di 0.5 s non stalla, mezzo comando tenuto 3 s si'.
-	var tap := _stall_sim(func(t: float) -> float: return 1.0 if t < 0.5 else 0.0, 10.0)
-	_check(tap < 0.0, "muso su 0.5 s: nessuno stallo (%.2f s)" % tap)
+	_check(st_plain < 0.0, "in stallo la coppia di recupero abbassa il muso")
+	# Planata simulata a 52 km: mezzo comando tenuto 3 s stalla, planata libera no.
 	var hold := _stall_sim(func(t: float) -> float: return 0.5 if t < 3.0 else 0.0, 10.0)
 	_check(hold > 0.0, "mezzo comando 3 s: stallo ancora possibile (%.2f s)" % hold)
 	var free := _stall_sim(func(_t: float) -> float: return 0.0, 20.0)
 	_check(free < 0.0, "planata senza comandi: nessuno stallo")
+
+
+## Bug: il comando morbido e la stabilita' di beccheggio impedivano la richiamata fino alla
+## verticale (usata per l'attracco). Il pilota deve poter cabrare liberamente.
+func _test_full_pull_to_vertical() -> void:
+	var m := AtmosphereModelScript.new()
+	var fp := FlightPhysicsScript.new()
+	fp.turbulence_enabled = false
+	var b := Basis()
+	var v := Vector3(0.0, -1.5, -30.0)
+	var dt := 1.0 / 60.0
+	var aoa := NAN
+	var stalled := false
+	var max_nose := -1.0
+	var t := 0.0
+	while t < 3.0:
+		b = PlayerControllerScript.step_attitude(b, 1.0, 0.0, stalled, false, 1.0, dt)
+		var r: Dictionary = fp.compute_step(v, b, m.sample(52.0), 0.0, false, dt)
+		stalled = bool(r["is_stalled_aoa"])
+		aoa = deg_to_rad(float(r["aoa_deg"]))
+		v = r["velocity"]
+		max_nose = maxf(max_nose, (-b.z).y)
+		t += dt
+	_check(max_nose > 0.97, "tirando a fondo il muso arriva in verticale (max %.2f)" % max_nose)
+	# Senza comando il gioco non muove il muso da solo (fuori dallo stallo).
+	var still: Basis = PlayerControllerScript.step_attitude(Basis(), 0.0, 0.0, false, false, 1.0, dt)
+	_approx((-still.z).y, 0.0, 0.000001, "senza comando e fuori stallo: muso fermo")
 
 
 ## Planata a 52 km da 30 m/s con il profilo di comando dato: secondi in stallo (-1 se mai).
@@ -8536,8 +8539,7 @@ func _stall_sim(profile: Callable, secs: float) -> float:
 	var aoa := NAN
 	var stalled := false
 	while t < secs:
-		b = PlayerControllerScript.step_attitude(b, float(profile.call(t)), 0.0, stalled, false, 1.0, dt,
-			1.15, 1.47, 1.1, 0.7, aoa)
+		b = PlayerControllerScript.step_attitude(b, float(profile.call(t)), 0.0, stalled, false, 1.0, dt)
 		var r: Dictionary = fp.compute_step(v, b, m.sample(52.0), 0.0, false, dt)
 		stalled = bool(r["is_stalled_aoa"])
 		aoa = deg_to_rad(float(r["aoa_deg"]))

@@ -1923,12 +1923,10 @@ def test_player_stall_recovery_and_telemetry():
     assert "stalled_aoa and not balloon" in att
     assert "STALL_RECOVERY_PITCH_RATE" in att and "STALL_RECOVERY_NOSE_Y" in att
     assert c["STALL_RECOVERY_PITCH_RATE"] == 0.55 and c["STALL_RECOVERY_NOSE_Y"] == -0.15
-    # Tolleranza allo stallo: comando morbido vicino alla soglia e muso che segue il flusso.
-    assert c["STALL_SOFT_BAND_RAD"] == 0.14 and c["STALL_SOFT_MIN"] == 0.35
-    assert c["PITCH_TRIM_AOA_RAD"] == pytest.approx(0.1396, abs=0.0001)
-    assert c["PITCH_STABILITY_GAIN"] == 1.5 and c["PITCH_STABILITY_MAX_RATE"] == 0.6
-    assert "aoa_rad: float = NAN" in text
-    assert "float(last_flight.get(\"aoa_deg\", NAN))" in body or "deg_to_rad(float(last_flight.get(\"aoa_deg\"" in body
+    # Margine sullo stallo solo dalla soglia (24 gradi): nessun vincolo sul comando del pilota.
+    for gone in ("STALL_SOFT_BAND_RAD", "STALL_SOFT_MIN", "PITCH_TRIM_AOA_RAD", "PITCH_STABILITY_GAIN", "PITCH_STABILITY_MAX_RATE"):
+        assert gone not in c, gone
+    assert "aoa_rad" not in att
     tele = func_body(text, "_emit_telemetry")
     assert '"aoa_deg"' in tele and '"is_stalled_aoa"' in tele
 

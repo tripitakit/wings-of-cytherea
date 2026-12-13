@@ -25,3 +25,11 @@ by a sustained pull (mechanic unchanged).
 
 **Expected (simulated).** 0.5 s pull: no stall (was 1.2 s); 1 s: 0.1 s (was 3.5 s); 2 s: 1.4 s
 (was 9.7 s); half stick held 3 s: still stalls.
+
+## Update 2026-12-13: B and C removed
+
+B and C stopped the player from pulling up to the vertical (used for docking) and made the
+nose drop by itself. The user wants full freedom of manoeuvre, only more margin before the
+stall. Kept: A (threshold 24°) and the old stall recovery torque. Removed: the soft pitch
+command, the pitch stability and the `aoa_rad` parameter of `step_attitude`. A quick full
+pull of 0.5 s now stalls briefly again (about 1 s); this is accepted.
