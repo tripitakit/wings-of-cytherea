@@ -3520,14 +3520,34 @@ func _test_instrument_panel_unit() -> void:
 	for h: float in [884.0, 1064.0]:
 		var mr: Rect2 = P.mission_plaque_rect(Vector2(248.0, h))
 		_check(mr.position.y >= CockpitDashboardScript.DASHBOARD_SIZE.y and mr.end.y <= P.radar_position(Vector2(248.0, h)).y - 10.0, "targa contratto tra cruscotto e radar (alto %.0f): %s" % [h, mr])
-		_check(mr.size.y >= 90.0 and mr.position.x >= 8.0 and mr.end.x <= 240.0, "targa contratto abbastanza grande e dentro il pannello")
+		_check(mr.size.y >= 50.0 and mr.size.y <= 64.0 and mr.position.x >= 8.0 and mr.end.x <= 240.0, "targa contratto compatta e dentro il pannello (%.0f)" % mr.size.y)
+		# Fila dei badge degli upgrade: tra cruscotto e targa, larga abbastanza per tutti.
+		var br: Rect2 = P.badge_row_rect(Vector2(248.0, h))
+		_check(br.position.y >= CockpitDashboardScript.DASHBOARD_SIZE.y and br.end.y <= mr.position.y, "badge sopra la targa (alto %.0f): %s" % [h, br])
+		var all_fit := true
+		for i in range(MissionSystemScript.DEFAULT_UPGRADES.size()):
+			var bc: Vector2 = P.badge_center(i, br)
+			all_fit = all_fit and br.grow(-1.0).has_point(bc + Vector2(P.BADGE_RADIUS, P.BADGE_RADIUS) * 0.98) and br.grow(-1.0).has_point(bc - Vector2(P.BADGE_RADIUS, P.BADGE_RADIUS) * 0.98)
+		_check(all_fit, "tutti i %d upgrade stanno in una fila" % MissionSystemScript.DEFAULT_UPGRADES.size())
 	var mcred := panel.get_node_or_null("MissionCredits") as Label
 	var mbody := panel.get_node_or_null("MissionBody") as Label
 	_check(mcred != null and mbody != null, "etichette della targa contratto create")
-	panel.call("set_mission_info", 300, "DELIVER to Shadow Cove\n2.4 km  ·  +300 CR")
-	_check(mcred.text == "300 CR" and mbody.text == "DELIVER to Shadow Cove\n2.4 km  ·  +300 CR", "targa: crediti e contratto")
-	_check(str(panel.call("mission_text")) == "CREDITS: 300 CR\nDELIVER to Shadow Cove\n2.4 km  ·  +300 CR", "testo completo della targa")
-	_check(mbody.autowrap_mode != TextServer.AUTOWRAP_OFF and mbody.mouse_filter == Control.MOUSE_FILTER_IGNORE, "titoli lunghi vanno a capo")
+	panel.call("set_mission_info", 300, "T1  Courier\nDELIVER Shadow Cove · 2.4 km · +300 CR")
+	_check(mcred.text == "300 CR" and mbody.text == "T1  Courier\nDELIVER Shadow Cove · 2.4 km · +300 CR", "targa: crediti e contratto")
+	_check(str(panel.call("mission_text")) == "CREDITS: 300 CR\nT1  Courier\nDELIVER Shadow Cove · 2.4 km · +300 CR", "testo completo della targa")
+	_check(mbody.autowrap_mode == TextServer.AUTOWRAP_OFF and mbody.max_lines_visible == 2 and mbody.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS,
+		"al massimo due righe, troncate coi puntini")
+	_check(mbody.mouse_filter == Control.MOUSE_FILTER_IGNORE, "targa trasparente al mouse")
+	# Badge degli upgrade installati.
+	_check(int(panel.call("badge_count")) == 0, "nessun upgrade: nessun badge")
+	panel.call("set_upgrade_badges", [{"category": "engine", "illegal": false}, {"category": "weapons", "illegal": true}])
+	_check(int(panel.call("badge_count")) == 2, "due upgrade: due badge")
+	var bl: Array = panel.get("badges")
+	_check(str(bl[0]["category"]) == "engine" and not bool(bl[0]["illegal"]) and bool(bl[1]["illegal"]), "badge: categoria e mercato")
+	panel.call("set_upgrade_badges", [{"category": "engine"}, "rotto", {"illegal": true}])
+	_check(int(panel.call("badge_count")) == 1, "voci senza categoria ignorate")
+	panel.call("set_upgrade_badges", [])
+	_check(int(panel.call("badge_count")) == 0, "badge svuotati")
 	panel.size = Vector2(248.0, 1064.0)
 	panel.notification(Control.NOTIFICATION_RESIZED)
 	_check(mbody.position.y + mbody.size.y <= P.radar_position(panel.size).y, "targa riposizionata al ridimensionamento")
@@ -8455,7 +8475,7 @@ func _test_mission_flow_scene() -> void:
 	player.call("_emit_telemetry")
 	var ipanel: Control = hud.get("instrument_panel")
 	var mtext := str(ipanel.call("mission_text"))
-	_check(mtext.contains("CREDITS: 0 CR") and mtext.contains("Smuggling: Sealed Medicine Crates") and mtext.contains("DELIVER to Shadow Cove"), "pannello: contratto e destinazione (%s)" % mtext.replace("\n", " | "))
+	_check(mtext.contains("CREDITS: 0 CR") and mtext.contains("Smuggling: Sealed Medicine Crates") and mtext.contains("DELIVER Shadow Cove") and mtext.contains("T1  +300 CR  Smuggling"), "pannello: contratto e destinazione (%s)" % mtext.replace("\n", " | "))
 	terminal.close_terminal()
 	# 2) Consegna a Shadow Cove: +300 CR e tier 2.
 	player.call("launch")
@@ -8475,6 +8495,8 @@ func _test_mission_flow_scene() -> void:
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.0), "prima dell'acquisto: spinta baseline")
 	_check(terminal.buy_upgrade("engine_overdrive_mk1"), "acquisto engine_overdrive_mk1")
 	_check(missions.credits == 50 and str(ipanel.call("mission_text")).contains("CREDITS: 50 CR"), "250 CR spesi: restano 50 CR")
+	var badges: Array = ipanel.get("badges")
+	_check(badges.size() == 1 and str(badges[0]["category"]) == "engine", "badge del motore nel pannello strumenti")
 	_check(is_equal_approx(player.physics.thrust_power_multiplier, 1.2), "player.physics.thrust_power_multiplier = 1.20")
 	_check(terminal.upgrade_state("engine_overdrive_mk1") == "Installed" and (terminal.find_child("Buy_engine_overdrive_mk1", true, false) as Button).text == "INSTALLED", "bottone INSTALLED")
 	var bought := terminal.find_child("Upgrade_engine_overdrive_mk1", true, false) as UpgradeCard
@@ -8541,7 +8563,7 @@ func _test_mission_death_scene() -> void:
 	player.call("_die", SuitSystemsScript.Status.IMPACT)
 	_check(missions.active_mission_id.is_empty() and not missions.is_mission_completed("smuggle_medicines_01") and missions.credits == 0, "morte: contratto fallito, nessun credito")
 	_check(missions.can_accept_mission("smuggle_medicines_01"), "contratto riaccettabile dopo la morte")
-	_check(str(hud.get("instrument_panel").call("mission_text")).contains("No active contract"), "pannello: nessun contratto attivo")
+	_check(str(hud.get("instrument_panel").call("mission_text")).contains("No contract"), "pannello: nessun contratto attivo")
 	_check(str(hud.get("_message_label").text).contains("CONTRACT FAILED") or hud.get("_game_over").visible, "messaggio di fallimento")
 	player.call("respawn")
 	_check(int(player.get("state")) == 0 and missions.active_mission_id.is_empty(), "rinascita senza contratto")
@@ -9338,6 +9360,7 @@ func _test_save_game_scene() -> void:
 	var target: Variant = hud.call("get_selected_target")
 	_check(target != null and str((target as Node3D).get("habitat_id")) == "fairwind_exchange", "caricamento: bersaglio sull'obiettivo del contratto")
 	_check(str(hud.get("instrument_panel").call("mission_text")).contains("1200 CR"), "caricamento: targa aggiornata")
+	_check(int(hud.get("instrument_panel").call("badge_count")) == missions.purchased_upgrade_ids.size() and missions.purchased_upgrade_ids.size() > 0, "caricamento: badge degli upgrade")
 	# Salvataggio vuoto o rotto: partenza da zero all'habitat iniziale.
 	_scene.call("load_saved_game", {"station_id": "nope", "progress": "rotto"})
 	_check(missions.credits == 0 and missions.completed_mission_ids.is_empty() and player.get("current_station") == windward, "dati rotti: partita nuova a Windward Rest")
