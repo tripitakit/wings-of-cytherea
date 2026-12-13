@@ -10,7 +10,7 @@ const RADAR_SIZE: Vector2 = Vector2(180.0, 180.0)
 const RADAR_RANGE_M: float = 1400.0
 const RADAR_RADIUS_PX: float = 78.0
 const ALT_DELTA_THRESHOLD_KM: float = 0.3
-const WORLD_Y_PER_KM: float = 40.0
+const WORLD_Y_PER_KM: float = preload("res://src/atmosphere_model.gd").WORLD_Y_PER_KM
 const ALTITUDE_MIN_KM: float = 40.0
 
 const BRASS: Color = Color(0.85, 0.66, 0.3)

@@ -44,7 +44,7 @@ const HIT_DEPTH_EXPONENT: float = 0.2
 const PULSE_AMPLITUDE: float = 0.15
 const PULSE_SPEED: float = 0.7
 
-const WORLD_Y_PER_KM: float = 40.0
+const WORLD_Y_PER_KM: float = preload("res://src/atmosphere_model.gd").WORLD_Y_PER_KM
 const ALTITUDE_MIN_KM: float = 40.0
 
 const KIND_STORM_VORTEX: String = "storm_vortex"

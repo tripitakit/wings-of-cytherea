@@ -415,7 +415,7 @@ func _update_target_label(data: Dictionary) -> void:
 
 
 ## Dislivello col bersaglio: in km di quota da lontano; entro NEAR_TARGET_M in orizzontale in
-## metri del mondo 3D (scala verticale compressa, 40 m per km), come la distanza.
+## metri del mondo 3D (scala verticale compressa, WORLD_Y_PER_KM m per km), come la distanza.
 static func altitude_delta_text(delta_km: float, horizontal_m: float) -> String:
 	if horizontal_m < NEAR_TARGET_M:
 		return "%+.0f m" % (delta_km * AtmosphereModelScript.WORLD_Y_PER_KM)
